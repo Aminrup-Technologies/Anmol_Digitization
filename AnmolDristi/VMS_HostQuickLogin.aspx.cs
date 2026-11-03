@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data.SqlClient;
 using System.Configuration;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Web.UI.WebControls;
 using AnmolDristi.DAL;
 
@@ -12,6 +13,13 @@ namespace AnmolDristi
     {
         string connStr = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
         private readonly VmsVisitorManagementRepository _repository = new VmsVisitorManagementRepository();
+
+        private const string VisitorPhotoFallbackUrl = "~/WebData/No_Image.jpg";
+
+        // Must match the paths VMS_Registration.PersistSelfie writes; anything else falls back.
+        private static readonly Regex VisitorPhotoPathPattern = new Regex(
+            @"^/Uploads/VisitorPhotos/[A-Za-z0-9_\-]+\.(png|jpe?g)\z",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -33,7 +41,7 @@ namespace AnmolDristi
                 // Token host + LogID already verified; 07A row bind + live Active host required
                 // before any visitor PII columns are returned.
                 string query = @"
-                    SELECT v.VisitorName, v.VisitorCompany, v.PurposeOfVisit, v.ApprovalStatus, 
+                    SELECT v.VisitorName, v.VisitorCompany, v.PurposeOfVisit, v.ApprovalStatus, v.PhotoPath,
                            ISNULL(NULLIF(v.VisitorMobile, ''), v.VisitorEmail) AS ContactInfo,
                            ISNULL(v.ScheduleType, 'SingleDay') AS ScheduleType,
                            v.RequestedValidFrom, v.RequestedValidUpto,
@@ -80,6 +88,7 @@ namespace AnmolDristi
 
                             if (approvalStatus == "Pending")
                             {
+                                imgVisitorPhoto.ImageUrl = ResolveVisitorPhotoUrl(sdr["PhotoPath"]);
                                 lblVisName.Text = sdr["VisitorName"].ToString();
                                 lblCompany.Text = sdr["VisitorCompany"].ToString();
                                 lblPurpose.Text = sdr["PurposeOfVisit"].ToString();
@@ -139,6 +148,22 @@ namespace AnmolDristi
                         validTo);
                 }
             }
+        }
+
+        /// <summary>
+        /// Maps a stored PhotoPath ("/Uploads/VisitorPhotos/...") to an app-relative URL so it
+        /// resolves under a virtual directory, matching Server.MapPath("~" + photoPath) in
+        /// VMS_Registration. Missing or unexpected paths use the tracked fallback image.
+        /// </summary>
+        private static string ResolveVisitorPhotoUrl(object photoPathValue)
+        {
+            string photoPath = photoPathValue == null || photoPathValue == DBNull.Value
+                ? string.Empty
+                : photoPathValue.ToString().Trim();
+
+            return VisitorPhotoPathPattern.IsMatch(photoPath)
+                ? "~" + photoPath
+                : VisitorPhotoFallbackUrl;
         }
 
         private void BindPendingVisitDays(SqlConnection con, int visitId, string scheduleType)

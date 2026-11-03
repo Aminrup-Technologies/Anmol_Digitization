@@ -8,6 +8,7 @@
     <style>
         body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #F7F7F7; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; margin: 0; padding: 20px 0; box-sizing: border-box; }
         .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); width: 100%; max-width: 450px; text-align: center; }
+        .visitor-photo { display: block; width: 120px; height: 120px; max-width: 40vw; max-height: 40vw; margin: 0 auto 15px auto; border-radius: 50%; object-fit: cover; border: 4px solid #1ABB9C; }
         .visitor-name { color: #1ABB9C; font-size: 24px; font-weight: bold; margin-bottom: 5px; }
         .visitor-details { color: #73879C; font-size: 16px; margin-bottom: 25px; line-height: 1.6; }
         .btn { border: none; padding: 15px 20px; border-radius: 4px; cursor: pointer; width: 48%; font-size: 16px; font-weight: bold; color: white; }
@@ -45,6 +46,7 @@
             <hr style="border: 0; border-top: 1px solid #eee; margin-bottom: 20px;" />
 
             <asp:Panel ID="pnlAction" runat="server" Visible="false">
+                <asp:Image ID="imgVisitorPhoto" runat="server" CssClass="visitor-photo" AlternateText="Photo of the visitor requesting approval" />
                 <div class="visitor-name">
                     <asp:Label ID="lblVisName" runat="server"></asp:Label>
                 </div>
