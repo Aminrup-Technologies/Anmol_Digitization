@@ -2158,7 +2158,7 @@ namespace AnmolDristi.DAL
                 }
             }
 
-            Dictionary<string, PlantDayTiming> timings = VmsVisitScheduleHelper.LoadPlantTimings(branchId, con, trans, lockPlantTimings: true);
+            Dictionary<string, PlantDayTiming> timings = VmsVisitScheduleHelper.LoadPlantTimings(branchId, con, trans);
             var blocked = new List<string>();
             if (end < start)
                 end = start;
