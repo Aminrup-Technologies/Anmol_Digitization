@@ -43,4 +43,16 @@ namespace AnmolDristi.ITSM.BLL
 
         public string DownloadName { get; set; }
     }
+
+    /// <summary>
+    /// A resolution-file rule refused the upload. The message is shown to the
+    /// user. Other metadata failures stay on the generic save reason.
+    /// </summary>
+    public sealed class ResolutionAttachmentRejectedException : InvalidOperationException
+    {
+        public ResolutionAttachmentRejectedException(string message)
+            : base(message)
+        {
+        }
+    }
 }

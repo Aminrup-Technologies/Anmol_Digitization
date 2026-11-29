@@ -103,6 +103,22 @@ namespace AnmolDristi.ITSM.BLL
             return fullPath;
         }
 
+        /// <summary>
+        /// Deletes one stored file that is already under the attachment root.
+        /// A path outside the root is refused. The path is not traced.
+        /// </summary>
+        public static bool DeleteStoredFile(string attachmentRoot, string relativePath)
+        {
+            string fullPath;
+            if (!TryCombineUnderRoot(attachmentRoot, relativePath, false, out fullPath))
+            {
+                return false;
+            }
+
+            DeleteIfExists(fullPath);
+            return !File.Exists(fullPath);
+        }
+
         private static bool WriteOne(
             string attachmentRoot,
             int ticketId,
@@ -179,16 +195,27 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
-            if (!TryInsert(insertMetadata, relative, validation.DisplayName, ticketId))
+            var metadataError = TryInsert(
+                insertMetadata,
+                relative,
+                validation.DisplayName,
+                ticketId);
+            if (metadataError != null)
             {
                 DeleteIfExists(fullPath);
+                var rejected = metadataError as ResolutionAttachmentRejectedException;
+                if (rejected != null && !string.IsNullOrEmpty(rejected.Message))
+                {
+                    failureReason = rejected.Message;
+                }
+
                 return false;
             }
 
             return true;
         }
 
-        private static bool TryInsert(
+        private static Exception TryInsert(
             MetadataInsert insertMetadata,
             string relativePath,
             string displayName,
@@ -199,31 +226,31 @@ namespace AnmolDristi.ITSM.BLL
                 var error = insertMetadata(relativePath, displayName);
                 if (error == null)
                 {
-                    return true;
+                    return null;
                 }
 
                 TraceFailure(ticketId, displayName, error);
-                return false;
+                return error;
             }
             catch (IOException ex)
             {
                 TraceFailure(ticketId, displayName, ex);
-                return false;
+                return ex;
             }
             catch (UnauthorizedAccessException ex)
             {
                 TraceFailure(ticketId, displayName, ex);
-                return false;
+                return ex;
             }
             catch (DataException ex)
             {
                 TraceFailure(ticketId, displayName, ex);
-                return false;
+                return ex;
             }
             catch (InvalidOperationException ex)
             {
                 TraceFailure(ticketId, displayName, ex);
-                return false;
+                return ex;
             }
         }
 

@@ -21,8 +21,16 @@ namespace AnmolDristi.ITSM.AttachmentTests
             MetadataFailureDeletesOnlyThatSample();
             ThrownMetadataFailureDeletesTheSample();
             DownloadAuthorizationRules();
+            InlinePreviewAllowlist();
             MissingAndUnauthorizedDownloadsShare404();
             AllowlistUsesTheFinalExtension();
+            ResolutionWithoutAFileStoresNothing();
+            ResolutionLimitsMatchCreationLimits();
+            ResolutionRulesCoverTenantActorAndReresolution();
+            ResolutionAuditTextFitsAndDoesNotStoreThePath();
+            ResolutionFileFailureLeavesTheCreationFile();
+            ResolutionReplaceDeletesOnlyThePreviousFile();
+            ResolutionRuleFailureIsShownToTheUser();
 
             if (_failures == 0)
             {
@@ -293,6 +301,21 @@ namespace AnmolDristi.ITSM.AttachmentTests
                 "a blank actor is denied");
         }
 
+        private static void InlinePreviewAllowlist()
+        {
+            Expect(AttachmentAccessRules.CanPreviewInline("shot.png"), "png is shown in the portal");
+            Expect(AttachmentAccessRules.CanPreviewInline("shot.JPEG"), "jpeg check ignores case");
+            Expect(AttachmentAccessRules.IsImageFile("diagram.webp"), "webp is an image preview");
+            Expect(AttachmentAccessRules.CanPreviewInline("note.pdf"), "pdf is shown in the portal");
+            Expect(!AttachmentAccessRules.IsImageFile("note.pdf"), "pdf is not treated as an image");
+            Expect(!AttachmentAccessRules.CanPreviewInline("page.html"), "html stays a download");
+            Expect(!AttachmentAccessRules.CanPreviewInline("icon.svg"), "svg stays a download");
+            Expect(!AttachmentAccessRules.CanPreviewInline("files.zip"), "zip stays a download");
+            Expect(!AttachmentAccessRules.CanPreviewInline(null), "a missing name is not previewed");
+            Expect(AttachmentAccessRules.ContentDisposition(true) == "inline", "portal view uses inline");
+            Expect(AttachmentAccessRules.ContentDisposition(false) == "attachment", "download uses attachment");
+        }
+
         private static void MissingAndUnauthorizedDownloadsShare404()
         {
             var missing = AttachmentAccessRules.ConcealDownload(false, true);
@@ -338,6 +361,209 @@ namespace AnmolDristi.ITSM.AttachmentTests
         private static Stream StreamOf(long length)
         {
             return new RepeatStream(length);
+        }
+
+        private static void ResolutionWithoutAFileStoresNothing()
+        {
+            using (var root = new TempRoot())
+            {
+                var failures = AttachmentUploadService.SaveFiles(root.Path, 80, null, InsertOk);
+                Expect(failures.Count == 0, "resolution with no file reports no failures");
+                Expect(!Directory.Exists(Path.Combine(root.Path, "80")), "resolution with no file creates no directory");
+                Expect(
+                    ResolutionAttachmentRules.Decide(null, null, DateTime.UtcNow)
+                    == ResolutionAttachmentRules.WriteKind.Insert,
+                    "a ticket with no resolution row inserts when a file is later supplied");
+            }
+        }
+
+        private static void ResolutionLimitsMatchCreationLimits()
+        {
+            var longName = new string('n', 252) + ".pdf";
+            Expect(longName.Length == 256, "the 256-character sample is 256 characters");
+            var rejected = AttachmentValidationService.Validate(longName, 4);
+            Expect(!rejected.IsValid && rejected.Reason == AttachmentValidationService.ReasonName,
+                "a 256-character name is rejected");
+
+            var zip = AttachmentValidationService.Validate("notes.zip", 4);
+            Expect(!zip.IsValid && zip.Reason == AttachmentValidationService.ReasonType,
+                "zip stays disallowed for a resolution file");
+
+            var over = AttachmentValidationService.Validate("over.pdf", AttachmentValidationService.MaxBytes + 1);
+            Expect(!over.IsValid && over.Reason == AttachmentValidationService.ReasonSize,
+                "one byte over 20 MiB is rejected");
+
+            var exactName = new string('n', 251) + ".pdf";
+            var accepted = AttachmentValidationService.Validate(exactName, AttachmentValidationService.MaxBytes);
+            Expect(accepted.IsValid && accepted.DisplayName.Length == 255,
+                "a 255-character name at 20 MiB is accepted");
+        }
+
+        private static void ResolutionRulesCoverTenantActorAndReresolution()
+        {
+            Expect(ResolutionAttachmentRules.AuthorizeCompany(null) == ResolutionAttachmentRules.NotFound,
+                "a missing actor company is not found");
+            Expect(ResolutionAttachmentRules.AuthorizeCompany(0) == ResolutionAttachmentRules.NotFound,
+                "a non-positive actor company is not found");
+            Expect(ResolutionAttachmentRules.AuthorizeCompany(4) == null,
+                "a positive actor company passes the company gate");
+
+            Expect(
+                ResolutionAttachmentRules.AuthorizeActor("agent", "other", "Resolved")
+                == ResolutionAttachmentRules.NotAssignee,
+                "a requester or other agent cannot store the resolution file");
+            Expect(
+                ResolutionAttachmentRules.AuthorizeActor("agent", "agent", "In Progress")
+                == ResolutionAttachmentRules.NotResolved,
+                "upload is refused while In Progress after reopen");
+            Expect(
+                ResolutionAttachmentRules.AuthorizeActor("agent", "agent", "Closed")
+                == ResolutionAttachmentRules.NotResolved,
+                "upload is refused after Closed");
+            Expect(
+                ResolutionAttachmentRules.AuthorizeActor("agent", "agent", "Resolved") == null,
+                "the current assignee can store a file while Resolved");
+
+            var resolvedOn = new DateTime(2026, 11, 27, 12, 0, 0);
+            var previousUpload = resolvedOn.AddHours(-2);
+            Expect(
+                ResolutionAttachmentRules.Decide(17, previousUpload, resolvedOn)
+                == ResolutionAttachmentRules.WriteKind.Update,
+                "re-resolution updates the existing row");
+            Expect(
+                ResolutionAttachmentRules.RetainedId(17, previousUpload, resolvedOn) == 17,
+                "re-resolution keeps attachment id 17");
+            Expect(
+                ResolutionAttachmentRules.Decide(17, resolvedOn, resolvedOn)
+                == ResolutionAttachmentRules.WriteKind.RefuseAlreadyStored,
+                "a second file in the same resolution interval is refused");
+            Expect(
+                ResolutionAttachmentRules.RetainedId(17, resolvedOn, resolvedOn) == null,
+                "a refused second file does not allocate another id");
+            Expect(
+                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true, false),
+                "the upload panel is hidden after reopen");
+            Expect(
+                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, false),
+                "the panel returns when the new resolution has no current file");
+            Expect(
+                !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, true),
+                "the panel hides once the current resolution file is stored");
+            Expect(
+                !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", false, false),
+                "the panel stays hidden for a user who is not the assignee");
+        }
+
+        private static void ResolutionAuditTextFitsAndDoesNotStoreThePath()
+        {
+            var name = new string('a', 251) + ".pdf";
+            var detail = ResolutionAttachmentRules.AuditDetail(name);
+            Expect(detail == name && detail.Length == 255, "a 255-character name is stored intact");
+            Expect(detail.Length <= ResolutionAttachmentRules.AuditDetailMax, "the intact name fits Detail");
+            Expect(!detail.Contains("UploadedFiles") && !detail.Contains("\\"),
+                "the audit detail does not contain a storage path");
+
+            var newValue = ResolutionAttachmentRules.AuditNewValue(42);
+            Expect(newValue == "42", "audit NewValue is the attachment id");
+            Expect(!newValue.Contains(".pdf"), "audit NewValue is not the file name");
+
+            var tooLong = new string('b', 1500);
+            var shortened = ResolutionAttachmentRules.AuditDetail(tooLong);
+            Expect(shortened.Length == ResolutionAttachmentRules.AuditDetailMax,
+                "a shortened detail is exactly 1000 characters");
+            Expect(shortened.StartsWith(ResolutionAttachmentRules.ShortenedNamePrefix, StringComparison.Ordinal),
+                "the shortened detail shows that the name was cut");
+            Expect(shortened.EndsWith("...", StringComparison.Ordinal), "the shortened detail ends with an ellipsis");
+            Expect(ResolutionAttachmentRules.ShortenedNamePrefix.Length == 16, "the shortening prefix is 16 characters");
+        }
+
+        private static void ResolutionFileFailureLeavesTheCreationFile()
+        {
+            using (var root = new TempRoot())
+            {
+                var created = AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    81,
+                    new List<IncomingAttachment> { Sample("create.pdf", 5) },
+                    InsertOk);
+                Expect(created.Count == 0, "the creation file is stored before the resolution attempt");
+
+                var failed = AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    81,
+                    new List<IncomingAttachment> { Sample("resolution.pdf", 6) },
+                    (relative, display) => new InvalidOperationException("audit rolled back"));
+                Expect(failed.Count == 1 && failed[0].Reason == AttachmentValidationService.ReasonSave,
+                    "a resolution metadata failure is reported and does not undo the ticket");
+                var remaining = Directory.GetFiles(Path.Combine(root.Path, "81"));
+                Expect(remaining.Length == 1, "the creation file remains after the resolution file is deleted");
+                Expect(
+                    Path.GetFileName(remaining[0]).EndsWith(".pdf", StringComparison.OrdinalIgnoreCase),
+                    "the surviving file is the creation file under the ticket directory");
+            }
+        }
+
+        private static void ResolutionReplaceDeletesOnlyThePreviousFile()
+        {
+            using (var root = new TempRoot())
+            {
+                string oldRelative = null;
+                AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    82,
+                    new List<IncomingAttachment> { Sample("old.pdf", 4) },
+                    (relative, display) =>
+                    {
+                        oldRelative = relative;
+                        return null;
+                    });
+                AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    82,
+                    new List<IncomingAttachment> { Sample("create.pdf", 3) },
+                    InsertOk);
+
+                string newRelative = null;
+                var saved = AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    82,
+                    new List<IncomingAttachment> { Sample("new.pdf", 5) },
+                    (relative, display) =>
+                    {
+                        newRelative = relative;
+                        return null;
+                    });
+                Expect(saved.Count == 0 && newRelative != null && oldRelative != null,
+                    "the replacement bytes are stored before the previous file is deleted");
+                Expect(AttachmentUploadService.DeleteStoredFile(root.Path, oldRelative),
+                    "the previous resolution file is deleted after the metadata commit");
+                Expect(!AttachmentUploadService.DeleteStoredFile(root.Path, "../sentinel.pdf"),
+                    "a traversal path is not deleted");
+
+                var names = Directory.GetFiles(Path.Combine(root.Path, "82"))
+                    .Select(Path.GetFileName)
+                    .ToList();
+                Expect(names.Count == 2, "the creation file and the new resolution file remain");
+                Expect(!names.Contains(Path.GetFileName(oldRelative.Replace('/', Path.DirectorySeparatorChar))),
+                    "the replaced resolution file is gone");
+            }
+        }
+
+        private static void ResolutionRuleFailureIsShownToTheUser()
+        {
+            using (var root = new TempRoot())
+            {
+                var failures = AttachmentUploadService.SaveFiles(
+                    root.Path,
+                    83,
+                    new List<IncomingAttachment> { Sample("second.pdf", 4) },
+                    (relative, display) =>
+                        new ResolutionAttachmentRejectedException(ResolutionAttachmentRules.AlreadyStored));
+                Expect(failures.Count == 1 && failures[0].Reason == ResolutionAttachmentRules.AlreadyStored,
+                    "a unique-rule refusal is shown as the friendly message");
+                Expect(!Directory.Exists(Path.Combine(root.Path, "83")),
+                    "a refused resolution file is deleted");
+            }
         }
 
         private static void Expect(bool condition, string message)

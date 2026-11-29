@@ -31,6 +31,7 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\AttachmentValidationService.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\AttachmentAccessRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\AttachmentUploadService.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ResolutionAttachmentRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

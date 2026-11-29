@@ -61,13 +61,16 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var downloadName = HeaderFileName(download.DownloadName);
+            var showInline = string.Equals(context.Request.QueryString["inline"], "1", StringComparison.Ordinal)
+                && AttachmentAccessRules.CanPreviewInline(downloadName);
             context.Response.Clear();
             context.Response.StatusCode = 200;
             context.Response.ContentType = MimeMapping.GetMimeMapping(downloadName);
             context.Response.AddHeader("X-Content-Type-Options", "nosniff");
             context.Response.AddHeader(
                 "Content-Disposition",
-                "attachment; filename=\""
+                AttachmentAccessRules.ContentDisposition(showInline)
+                + "; filename=\""
                 + downloadName
                 + "\"; filename*=UTF-8''"
                 + Uri.EscapeDataString(downloadName));
