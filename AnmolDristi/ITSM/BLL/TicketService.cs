@@ -41,9 +41,6 @@ namespace AnmolDristi.ITSM.BLL
         private readonly DispatchService _dispatchService =
             new DispatchService();
 
-        private readonly SlaService _slaService =
-            new SlaService();
-
         /// <summary>
         /// Creates a ticket: resolves requester context, priority, assignee,
         /// ticket number, optional manager/IT Head approval, and queues an email notification.
@@ -147,14 +144,10 @@ namespace AnmolDristi.ITSM.BLL
                         }
 
                         var priorityId = _priorityService.CalculatePriorityId(impactId, urgencyId);
-                        var priority = context.Priorities
-                            .AsNoTracking()
-                            .FirstOrDefault(p => p.Id == priorityId);
-                        var resolutionHours = priority != null ? priority.SlaResolutionHours : 0;
                         var createdOn = DateTime.Now;
 
-                        var sla = _slaService.CalculateSla(
-                            requester.BranchId, createdOn, resolutionHours);
+                        // R7: do not call legacy SlaService (wall-clock / VMS branch key).
+                        // Due dates come only from bound TicketSlaClock rows.
                         var dispatch = DispatchService.ResolveDispatch(
                             context,
                             requester.CompanyId.Value,
@@ -340,11 +333,49 @@ namespace AnmolDristi.ITSM.BLL
                             OnEnd(onStageEnd, "IT Head approval");
                         }
 
+                        // ── R7 SLA clocks (Response + Resolution) ────────────
+                        OnBegin(onStageBegin, "SLA clock bind");
+                        var clocksBound = new SlaClockService()
+                            .BindClocksForNewTicket(context, ticket, createdOn);
+                        OnEnd(onStageEnd, "SLA clock bind");
+
+                        DateTime? notifyStart = null;
+                        DateTime? notifyDue = null;
+                        if (clocksBound)
+                        {
+                            var resolutionClock = context.TicketSlaClocks
+                                .AsNoTracking()
+                                .FirstOrDefault(c =>
+                                    c.TicketId == ticket.Id
+                                    && c.MetricCode == SlaMetricDefinition.Resolution);
+                            if (resolutionClock != null)
+                            {
+                                notifyStart = resolutionClock.ClockStart;
+                                notifyDue = resolutionClock.TargetDue;
+                            }
+                        }
+                        else
+                        {
+                            // Auditable no-policy: never invent a legacy due date.
+                            context.TicketAuditLogs.Add(new TicketAuditLog
+                            {
+                                TicketId = ticket.Id,
+                                CompanyId = ticket.CompanyId.Value,
+                                ActionType = "SlaNoPolicy",
+                                OldValue = null,
+                                NewValue = "Unbound",
+                                Detail = "No applicable R7 SLA policy/calendar; clocks not bound. Legacy SlaService due date suppressed.",
+                                ActorCode = requester.EmployeeCode,
+                                ActionedOn = createdOn
+                            });
+                            context.SaveChanges();
+                        }
+
                         // ── Notification queue ───────────────────────────────
                         OnBegin(onStageBegin, "Notification queue");
                         EnqueueTicketCreatedNotification(
                             context, ticket, requester, assigneeCode,
-                            sla.SlaStartTime, sla.DueDate);
+                            notifyStart, notifyDue);
                         OnEnd(onStageEnd, "Notification queue");
 
                         // ── Transaction commit ───────────────────────────────
@@ -512,8 +543,8 @@ namespace AnmolDristi.ITSM.BLL
             Ticket ticket,
             UserMaster requester,
             string assigneeCode,
-            DateTime slaStartTime,
-            DateTime slaDueDate)
+            DateTime? slaStartTime,
+            DateTime? slaDueDate)
         {
             var recipientEmail = requester.Email;
             var recipientName = requester.EmployeeName;
@@ -542,8 +573,15 @@ namespace AnmolDristi.ITSM.BLL
             body.Append("<p>A new ITSM ticket has been created.</p>");
             body.Append("<p><strong>Ticket:</strong> ").Append(ticket.TicketNumber).Append("<br/>");
             body.Append("<strong>Title:</strong> ").Append(System.Net.WebUtility.HtmlEncode(ticket.Title)).Append("<br/>");
-            body.Append("<strong>SLA Start:</strong> ").Append(slaStartTime.ToString("dd-MMM-yyyy HH:mm")).Append("<br/>");
-            body.Append("<strong>SLA Due:</strong> ").Append(slaDueDate.ToString("dd-MMM-yyyy HH:mm"));
+            if (slaStartTime.HasValue && slaDueDate.HasValue)
+            {
+                body.Append("<strong>SLA Start:</strong> ").Append(slaStartTime.Value.ToString("dd-MMM-yyyy HH:mm")).Append("<br/>");
+                body.Append("<strong>SLA Due:</strong> ").Append(slaDueDate.Value.ToString("dd-MMM-yyyy HH:mm"));
+            }
+            else
+            {
+                body.Append("<strong>SLA:</strong> Not configured (no applicable R7 policy)");
+            }
             body.Append("</p>");
             body.Append("<p><a href=\"").Append(ticketLink).Append("\">View ticket</a></p>");
             body.Append("<hr />");
