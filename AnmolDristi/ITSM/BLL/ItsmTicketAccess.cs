@@ -179,7 +179,7 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
-            if (string.Equals(requesterCode, actorCode, StringComparison.OrdinalIgnoreCase))
+            if (ApprovalAuthorityRules.IsOwnRequest(actorCode, requesterCode))
             {
                 return false;
             }
