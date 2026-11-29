@@ -37,6 +37,14 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         public DateTime UploadedOn { get; set; }
 
+        /// <summary>
+        /// Create or Resolution. One Resolution row per ticket is enforced
+        /// by UX_itsm_TicketAttachments_OneResolution.
+        /// </summary>
+        [Required]
+        [StringLength(20)]
+        public string AttachmentPurpose { get; set; }
+
         [ForeignKey("TicketId")]
         public virtual Ticket Ticket { get; set; }
 

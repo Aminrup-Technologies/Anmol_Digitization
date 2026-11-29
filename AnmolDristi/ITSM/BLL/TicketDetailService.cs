@@ -65,6 +65,8 @@ namespace AnmolDristi.ITSM.BLL
         public List<TicketAuditLogDto> AuditHistory { get; set; }
         public List<TicketStatusDto> AvailableStatuses { get; set; }
         public List<TicketAttachmentDto> Attachments { get; set; }
+        public bool HasResolutionAttachment { get; set; }
+        public bool HasCurrentResolutionAttachment { get; set; }
     }
 
     public class TicketAttachmentDto
@@ -72,12 +74,15 @@ namespace AnmolDristi.ITSM.BLL
         public int Id { get; set; }
         public string FileName { get; set; }
         public DateTime UploadedOn { get; set; }
+        public string AttachmentPurpose { get; set; }
+        public string UploadedByName { get; set; }
     }
 
     public class TicketCommentDto
     {
         public int Id { get; set; }
         public string CommentText { get; set; }
+        public string CreatedByCode { get; set; }
         public string CreatedByName { get; set; }
         public DateTime CreatedOn { get; set; }
         public bool IsInternal { get; set; }
@@ -265,6 +270,7 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         Id = c.Id,
                         CommentText = c.CommentText,
+                        CreatedByCode = c.CreatedByCode,
                         CreatedByName = c.CreatedBy != null
                             ? c.CreatedBy.EmployeeName
                             : c.CreatedByCode,
@@ -306,18 +312,21 @@ namespace AnmolDristi.ITSM.BLL
                                         ActionedOn = a.ActionedOn
                                     }).ToList();
 
-                dto.Attachments = context.TicketAttachments
-                    .AsNoTracking()
-                    .Where(a => a.TicketId == ticketId)
-                    .OrderBy(a => a.UploadedOn)
-                    .ThenBy(a => a.Id)
-                    .Select(a => new TicketAttachmentDto
-                    {
-                        Id = a.Id,
-                        FileName = a.FileName,
-                        UploadedOn = a.UploadedOn
-                    })
-                    .ToList();
+                dto.Attachments = (from a in context.TicketAttachments.AsNoTracking()
+                                   where a.TicketId == ticketId
+                                   join u in context.UserMasters.AsNoTracking()
+                                       on a.UploadedByCode equals u.EmployeeCode into uploaderJoin
+                                   from u in uploaderJoin.DefaultIfEmpty()
+                                   orderby a.UploadedOn, a.Id
+                                   select new TicketAttachmentDto
+                                   {
+                                       Id = a.Id,
+                                       FileName = a.FileName,
+                                       UploadedOn = a.UploadedOn,
+                                       AttachmentPurpose = a.AttachmentPurpose,
+                                       UploadedByName = u != null ? u.EmployeeName : a.UploadedByCode
+                                   }).ToList();
+                ApplyResolutionFlags(dto);
 
                 var allowedNames = TicketActionPolicy.AllowedTargetNames(
                     dto.StatusName,
@@ -336,6 +345,34 @@ namespace AnmolDristi.ITSM.BLL
                     })
                     .ToList();
                 return dto;
+            }
+        }
+
+        private static void ApplyResolutionFlags(TicketDetailDto dto)
+        {
+            dto.HasResolutionAttachment = false;
+            dto.HasCurrentResolutionAttachment = false;
+            if (dto.Attachments == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < dto.Attachments.Count; i++)
+            {
+                var attachment = dto.Attachments[i];
+                if (!string.Equals(
+                    attachment.AttachmentPurpose,
+                    ResolutionAttachmentRules.PurposeResolution,
+                    StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                dto.HasResolutionAttachment = true;
+                if (ResolutionAttachmentRules.IsCurrent(attachment.UploadedOn, dto.ResolvedOn))
+                {
+                    dto.HasCurrentResolutionAttachment = true;
+                }
             }
         }
     }
