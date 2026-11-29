@@ -45,6 +45,9 @@ namespace AnmolDristi.ITSM.BLL
         public int? ItemId { get; set; }
         public int? SupportGroupId { get; set; }
         public int? CompanyId { get; set; }
+        /// <summary>R7 Resolution clock due (null when unbound).</summary>
+        public DateTime? SlaResolutionDue { get; set; }
+        public string SlaResolutionState { get; set; }
     }
 
     public class TicketListFilter
@@ -96,7 +99,10 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(BuildQueueQuery(context, filter, companyId)).ToList();
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
             }
         }
 
@@ -117,7 +123,12 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(BuildQueueQuery(context, filter, companyId)).ToList();
+                // Opportunistic monitor pass when the open queue is loaded.
+                new SlaMonitorService().RunMonitorPass(companyId);
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
             }
         }
 
@@ -131,10 +142,13 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(
-                    BuildQueueQuery(context, filter, companyId)
-                        .Where(t => t.RequesterCode == requesterCode))
-                    .ToList();
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(
+                        BuildQueueQuery(context, filter, companyId)
+                            .Where(t => t.RequesterCode == requesterCode))
+                        .ToList());
             }
         }
 
@@ -469,6 +483,60 @@ namespace AnmolDristi.ITSM.BLL
                 .OrderBy(t => t.PrioritySortOrder)
                 .ThenByDescending(t => t.CreatedOn)
                 .ThenByDescending(t => t.Id);
+        }
+
+        private static List<TicketListItemDto> AttachResolutionClocks(
+            ItsmDbContext context,
+            int companyId,
+            List<TicketListItemDto> rows)
+        {
+            if (rows == null || rows.Count == 0 || companyId <= 0)
+            {
+                return rows ?? new List<TicketListItemDto>();
+            }
+
+            var ids = rows.Select(r => r.Id).ToList();
+            var clocks = context.TicketSlaClocks
+                .AsNoTracking()
+                .Where(c => c.CompanyId == companyId
+                    && ids.Contains(c.TicketId)
+                    && c.MetricCode == "Resolution")
+                .Select(c => new
+                {
+                    c.TicketId,
+                    c.TargetDue,
+                    c.BreachState,
+                    c.StoppedAt,
+                    c.PausedAt
+                })
+                .ToList()
+                .ToDictionary(c => c.TicketId);
+
+            foreach (var row in rows)
+            {
+                if (!clocks.ContainsKey(row.Id))
+                {
+                    row.SlaResolutionState = "Unbound";
+                    continue;
+                }
+
+                var clock = clocks[row.Id];
+                row.SlaResolutionDue = clock.TargetDue;
+                if (clock.StoppedAt.HasValue)
+                {
+                    row.SlaResolutionState = clock.BreachState + "/Stopped";
+                }
+                else if (clock.PausedAt.HasValue)
+                {
+                    row.SlaResolutionState = clock.BreachState + "/Paused";
+                }
+                else
+                {
+                    row.SlaResolutionState = clock.BreachState;
+                }
+            }
+
+            return rows;
         }
     }
 }

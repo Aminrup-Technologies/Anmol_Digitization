@@ -42,7 +42,6 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public class TicketUpdateService
     {
-        private const int AuditDetailMax = 1000;
         private const int ApprovalCommentMax = 500;
         public const string ConcurrencyMessage =
             "This ticket was modified by another agent. Please refresh and re-apply your changes.";
@@ -113,7 +112,7 @@ namespace AnmolDristi.ITSM.BLL
                                 "Resolution text is required when marking a ticket as Resolved.");
                         }
 
-                        if (text.Length > AuditDetailMax)
+                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
                         {
                             return TicketUpdateResult.Fail(
                                 "Resolution summary must be 1000 characters or fewer.");
@@ -122,7 +121,7 @@ namespace AnmolDristi.ITSM.BLL
                         var previous = ticket.ResolutionText == null
                             ? string.Empty
                             : ticket.ResolutionText.Trim();
-                        if (previous.Length > AuditDetailMax)
+                        if (previous.Length > ResolutionAttachmentRules.AuditDetailMax)
                         {
                             return TicketUpdateResult.Fail(
                                 "The previous resolution is longer than the audit detail can store. It was not replaced.");
@@ -159,7 +158,7 @@ namespace AnmolDristi.ITSM.BLL
                             return TicketUpdateResult.Fail("A reason is required to cancel a ticket.");
                         }
 
-                        if (text.Length > AuditDetailMax)
+                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
                         {
                             return TicketUpdateResult.Fail(
                                 "Cancellation reason must be 1000 characters or fewer.");
@@ -196,13 +195,26 @@ namespace AnmolDristi.ITSM.BLL
                                 "A reason is required to return a resolved ticket to processing.");
                         }
 
-                        if (text.Length > AuditDetailMax)
+                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
                         {
                             return TicketUpdateResult.Fail(
                                 "Reopen reason must be 1000 characters or fewer.");
                         }
 
-                        // ResolutionText and ResolvedOn stay. There is no stored SLA to restart.
+                        var windowError = ReopenWindowRules.ReopenRefusal(
+                            actorCode,
+                            ticket.RequesterCode,
+                            ticket.CompanyId,
+                            ticket.CompanyId,
+                            currentStatus.Name,
+                            ticket.ResolvedOn,
+                            now);
+                        if (windowError != null)
+                        {
+                            return TicketUpdateResult.Fail(windowError);
+                        }
+
+                        // ResolutionText, ResolvedOn, and any resolution file stay.
                         detail = text;
                     }
                     else if (targetStatus.Name == "Closed")
@@ -221,6 +233,14 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         return TicketUpdateResult.Fail(auditError);
                     }
+
+                    new SlaClockService().OnStatusChanged(
+                        context,
+                        ticket,
+                        currentStatus.Name,
+                        targetStatus.Name,
+                        actorCode,
+                        now);
 
                     NotifyStatus(context, ticket, currentStatus.Name, targetStatus.Name, holdClass);
                     return Commit(context, transaction);
@@ -380,7 +400,7 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Reassignment requires a reason.");
                     }
 
-                    if (reassignReason.Length > AuditDetailMax)
+                    if (reassignReason.Length > ResolutionAttachmentRules.AuditDetailMax)
                     {
                         return TicketUpdateResult.Fail("Reassignment reason must be 1000 characters or fewer.");
                     }
@@ -477,7 +497,7 @@ namespace AnmolDristi.ITSM.BLL
                     "Priority override requires a documented ITGC justification.");
             }
 
-            if (overrideReason.Length > AuditDetailMax)
+            if (overrideReason.Length > ResolutionAttachmentRules.AuditDetailMax)
             {
                 return TicketUpdateResult.Fail(
                     "Priority override reason must be 1000 characters or fewer.");
@@ -805,7 +825,7 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             var detail = (isInternal ? "[Internal] " : string.Empty) + text;
-            if (detail.Length > AuditDetailMax)
+            if (detail.Length > ResolutionAttachmentRules.AuditDetailMax)
             {
                 return TicketUpdateResult.Fail(
                     isInternal
@@ -860,6 +880,9 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         return TicketUpdateResult.Fail(auditError);
                     }
+
+                    new SlaClockService().OnCommentAdded(
+                        context, ticket, actorCode, isInternal, now);
 
                     return Commit(context, transaction);
                 }
@@ -1029,43 +1052,15 @@ namespace AnmolDristi.ITSM.BLL
             string actorCode,
             DateTime actionedOn)
         {
-            if (actionType != null && actionType.Length > 50)
-            {
-                return "Audit action type is too long.";
-            }
-
-            if (oldValue != null && oldValue.Length > 200)
-            {
-                return "Audit previous value is too long.";
-            }
-
-            if (newValue != null && newValue.Length > 200)
-            {
-                return "Audit new value is too long.";
-            }
-
-            if (detail != null && detail.Length > AuditDetailMax)
-            {
-                return "Audit detail must be 1000 characters or fewer.";
-            }
-
-            if (actorCode != null && actorCode.Length > 50)
-            {
-                return "Actor code is too long.";
-            }
-
-            context.TicketAuditLogs.Add(new TicketAuditLog
-            {
-                TicketId = ticket.Id,
-                CompanyId = ticket.CompanyId.Value,
-                ActionType = actionType,
-                OldValue = oldValue,
-                NewValue = newValue,
-                Detail = detail,
-                ActorCode = actorCode,
-                ActionedOn = actionedOn
-            });
-            return null;
+            return TicketAuditWriter.Add(
+                context,
+                ticket,
+                actionType,
+                oldValue,
+                newValue,
+                detail,
+                actorCode,
+                actionedOn);
         }
 
         private static TicketUpdateResult Commit(

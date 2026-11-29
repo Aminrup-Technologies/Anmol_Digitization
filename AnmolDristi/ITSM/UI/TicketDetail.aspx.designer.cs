@@ -42,12 +42,20 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblImpactUrgency;
 
         protected global::System.Web.UI.WebControls.Label lblCreatedOn;
+        protected global::System.Web.UI.WebControls.Label lblSlaResponse;
+        protected global::System.Web.UI.WebControls.Label lblSlaResolution;
 
         protected global::System.Web.UI.WebControls.Label lblDescription;
 
         protected global::System.Web.UI.WebControls.Panel pnlResolution;
 
         protected global::System.Web.UI.WebControls.Label lblResolution;
+
+        protected global::System.Web.UI.WebControls.Panel pnlResolutionUpload;
+
+        protected global::System.Web.UI.WebControls.FileUpload fuResolutionAttachment;
+
+        protected global::System.Web.UI.WebControls.Button btnUploadResolution;
 
         protected global::System.Web.UI.WebControls.Panel pnlActions;
 
@@ -100,6 +108,12 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.CheckBox chkInternal;
 
         protected global::System.Web.UI.WebControls.Button btnAddComment;
+
+        protected global::System.Web.UI.WebControls.Label lblChatCount;
+
+        protected global::System.Web.UI.WebControls.Panel pnlChatEmpty;
+
+        protected global::System.Web.UI.WebControls.Panel pnlChatCompose;
 
         protected global::System.Web.UI.WebControls.Repeater rptComments;
 

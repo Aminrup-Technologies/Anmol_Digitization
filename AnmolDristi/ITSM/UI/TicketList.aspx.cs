@@ -142,6 +142,24 @@ namespace AnmolDristi.ITSM.UI
             BindQueue();
         }
 
+        protected string FormatSlaCell(object dueObj, object stateObj)
+        {
+            var state = stateObj == null ? null : Convert.ToString(stateObj);
+            if (string.IsNullOrEmpty(state) || state == "Unbound")
+            {
+                return "—";
+            }
+
+            if (dueObj == null || dueObj == DBNull.Value)
+            {
+                return System.Web.HttpUtility.HtmlEncode(state);
+            }
+
+            var due = Convert.ToDateTime(dueObj);
+            return System.Web.HttpUtility.HtmlEncode(
+                state + " · " + due.ToString("dd-MMM HH:mm"));
+        }
+
         protected void gvTickets_RowDataBound(object sender, GridViewRowEventArgs e)
         {
             if (e.Row.RowType != DataControlRowType.DataRow)

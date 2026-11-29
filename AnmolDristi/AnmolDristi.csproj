@@ -258,6 +258,7 @@
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />
     <Content Include="ITSM\UI\CategoryConfig.aspx" />
     <Content Include="ITSM\UI\SupportGroupConfig.aspx" />
+    <Content Include="ITSM\UI\SlaConfig.aspx" />
     <Content Include="ITSM\MENU_INTEGRATION.md" />
     <Content Include="datamastering_home.aspx" />
     <Content Include="DebugPermissions.aspx" />
@@ -885,6 +886,14 @@
     <Compile Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.cs" />
     <Compile Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.Designer.cs">
       <DependentUpon>202611261430000_AddSupportGroups.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.Designer.cs">
+      <DependentUpon>202611262145000_AddSlaTatMonitoring.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.Designer.cs">
+      <DependentUpon>202611271610000_AddResolutionAttachmentPurpose.cs</DependentUpon>
     </Compile>
     <Compile Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.Designer.cs">
       <DependentUpon>202608240451107_AddApprovalConfiguration.cs</DependentUpon>
@@ -1567,6 +1576,18 @@
     <Compile Include="ITSM\DAL\Entities\SupportGroup.cs" />
     <Compile Include="ITSM\DAL\Entities\SupportGroupMember.cs" />
     <Compile Include="ITSM\DAL\Entities\SupportGroupMapping.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendar.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendarVersion.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaBusinessHours.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendarHoliday.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaMetricDefinition.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicy.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicyTarget.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicyPauseStatus.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaApplicability.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicySnapshot.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketSlaClock.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketSlaMonitorEvent.cs" />
     <Compile Include="ITSM\DAL\Entities\Ticket.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketComment.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketAttachment.cs" />
@@ -1585,6 +1606,11 @@
     <Compile Include="ITSM\BLL\DispatchService.cs" />
     <Compile Include="ITSM\BLL\SupportGroupRules.cs" />
     <Compile Include="ITSM\BLL\SupportGroupAdminService.cs" />
+    <Compile Include="ITSM\BLL\SlaPolicyRules.cs" />
+    <Compile Include="ITSM\BLL\SlaBusinessTimeCalculator.cs" />
+    <Compile Include="ITSM\BLL\SlaClockService.cs" />
+    <Compile Include="ITSM\BLL\SlaMonitorService.cs" />
+    <Compile Include="ITSM\BLL\SlaPolicyAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaService.cs" />
     <Compile Include="ITSM\BLL\TicketService.cs" />
     <Compile Include="ITSM\BLL\ItsmTenantContext.cs" />
@@ -1604,6 +1630,11 @@
     <Compile Include="ITSM\BLL\AttachmentValidationService.cs" />
     <Compile Include="ITSM\BLL\AttachmentAccessRules.cs" />
     <Compile Include="ITSM\BLL\AttachmentUploadService.cs" />
+    <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
+    <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
+    <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
+    <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
+    <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="ITSM\BLL\TicketAttachmentService.cs" />
     <Compile Include="ITSM\UI\ItsmAttachmentFeedback.cs" />
     <Compile Include="ITSM\UI\CreateTicket.aspx.cs">
@@ -1650,6 +1681,13 @@
     </Compile>
     <Compile Include="ITSM\UI\SupportGroupConfig.aspx.designer.cs">
       <DependentUpon>SupportGroupConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\SlaConfig.aspx.cs">
+      <DependentUpon>SlaConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\SlaConfig.aspx.designer.cs">
+      <DependentUpon>SlaConfig.aspx</DependentUpon>
     </Compile>
     <Compile Include="ClaimStatuses.cs" />
     <Compile Include="ClaimEditabilityHelper.cs" />
@@ -1859,6 +1897,12 @@
     </EmbeddedResource>
     <EmbeddedResource Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.resx">
       <DependentUpon>202611261430000_AddSupportGroups.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.resx">
+      <DependentUpon>202611262145000_AddSlaTatMonitoring.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.resx">
+      <DependentUpon>202611271610000_AddResolutionAttachmentPurpose.cs</DependentUpon>
     </EmbeddedResource>
   </ItemGroup>
   <PropertyGroup>

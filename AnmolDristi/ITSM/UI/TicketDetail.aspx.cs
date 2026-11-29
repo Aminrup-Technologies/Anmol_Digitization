@@ -17,7 +17,11 @@
 // ========================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Web;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -25,6 +29,7 @@ namespace AnmolDristi.ITSM.UI
 {
     public partial class TicketDetail : BasePage
     {
+        private string _requesterCode = string.Empty;
         protected void Page_Load(object sender, EventArgs e)
         {
             if (Session["WORKMAN"] == null
@@ -58,6 +63,8 @@ namespace AnmolDristi.ITSM.UI
         // ====================================================================
         protected void ddlTargetStatus_SelectedIndexChanged(object sender, EventArgs e)
         {
+            // A file selected in fuResolutionAttachment is ignored here.
+            // Only btnUploadResolution stores a resolution file.
             ClearMessage();
             int ticketId;
             int targetStatusId;
@@ -89,6 +96,52 @@ namespace AnmolDristi.ITSM.UI
                 "ItsmR5ActionConfirmation",
                 "window.alert('Action executed successfully.');",
                 true);
+        }
+
+        protected void btnUploadResolution_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int ticketId;
+            if (!TryGetTicketId(out ticketId))
+            {
+                return;
+            }
+
+            var posted = fuResolutionAttachment.PostedFile;
+            if (posted == null
+                || (posted.ContentLength <= 0 && string.IsNullOrWhiteSpace(posted.FileName)))
+            {
+                LoadTicket(ticketId);
+                return;
+            }
+
+            var failures = new TicketAttachmentService().SaveResolutionFile(
+                ticketId,
+                GetActorCode(),
+                Server.MapPath("~/UploadedFiles/ITSM"),
+                new List<IncomingAttachment>
+                {
+                    new IncomingAttachment
+                    {
+                        FileName = posted.FileName,
+                        DeclaredLength = posted.ContentLength,
+                        Content = posted.InputStream
+                    }
+                });
+            if (failures.Count > 0)
+            {
+                Session[ItsmAttachmentFeedback.FailureSessionKey] =
+                    new AttachmentFailureNotice
+                    {
+                        TicketId = ticketId,
+                        Failures = failures
+                    };
+                LoadTicket(ticketId);
+                return;
+            }
+
+            LoadTicket(ticketId);
+            ShowMessage("Resolution file stored.", true);
         }
 
         protected void btnTakeOwnership_Click(object sender, EventArgs e)
@@ -216,6 +269,7 @@ namespace AnmolDristi.ITSM.UI
             if (string.IsNullOrWhiteSpace(txtComment.Text))
             {
                 ShowMessage("Comment text is required.", false);
+                OpenConversation();
                 return;
             }
 
@@ -239,6 +293,7 @@ namespace AnmolDristi.ITSM.UI
             }
 
             ApplyResult(result, ticketId, "Comment added.");
+            OpenConversation();
         }
 
         private void LoadTicket(int ticketId)
@@ -275,12 +330,21 @@ namespace AnmolDristi.ITSM.UI
             lblBranch.Text = Enc(dto.BranchName);
             lblImpactUrgency.Text = Enc(dto.ImpactName) + " / " + Enc(dto.UrgencyName);
             lblCreatedOn.Text = dto.CreatedOn.ToString("dd-MMM-yyyy HH:mm");
+            BindSlaClocks(dto.Id, dto.CompanyId);
             lblDescription.Text = Enc(string.IsNullOrEmpty(dto.Description)
                 ? "(No description provided)"
                 : dto.Description);
 
             pnlResolution.Visible = !string.IsNullOrEmpty(dto.ResolutionText);
             lblResolution.Text = Enc(dto.ResolutionText);
+            pnlResolutionUpload.Visible = ResolutionAttachmentRules.CanShowUploadPanel(
+                dto.StatusName,
+                ResolutionAttachmentRules.IsAssignee(GetActorCode(), dto.AssigneeCode),
+                dto.HasCurrentResolutionAttachment);
+            if (pnlResolutionUpload.Visible)
+            {
+                Page.Form.Enctype = "multipart/form-data";
+            }
 
             lblStatusBadge.Text = Enc(dto.StatusName);
             lblStatusBadge.CssClass = StatusCss(dto.StatusName);
@@ -326,6 +390,7 @@ namespace AnmolDristi.ITSM.UI
             btnReject.Visible = dto.CanReject;
             txtRejectionReason.Visible = dto.CanReject;
             pnlActions.Visible = pnlWorkActions.Visible || pnlApprovalActions.Visible;
+            pnlChatCompose.Visible = dto.CanComment;
             txtComment.Visible = dto.CanComment;
             btnAddComment.Visible = dto.CanComment;
             chkInternal.Visible = dto.CanAddInternalNote;
@@ -334,9 +399,18 @@ namespace AnmolDristi.ITSM.UI
                 chkInternal.Checked = false;
             }
 
-            rptComments.DataSource = dto.Comments;
+            _requesterCode = dto.RequesterCode ?? string.Empty;
+            var comments = (dto.Comments ?? new List<TicketCommentDto>())
+                .OrderBy(c => c.CreatedOn)
+                .ThenBy(c => c.Id)
+                .ToList();
+            pnlChatEmpty.Visible = comments.Count == 0;
+            lblChatCount.Text = comments.Count == 0 ? string.Empty : comments.Count.ToString();
+            rptComments.DataSource = comments;
             rptComments.DataBind();
-            rptApprovals.DataSource = dto.Approvals;
+            var approvals = dto.Approvals ?? new List<TicketApprovalDto>();
+            rptApprovals.Visible = approvals.Count > 0;
+            rptApprovals.DataSource = approvals;
             rptApprovals.DataBind();
             gvAudit.DataSource = dto.AuditHistory;
             gvAudit.DataBind();
@@ -497,6 +571,230 @@ namespace AnmolDristi.ITSM.UI
             }
 
             ShowMessage(string.Join(" | ", parts), false);
+        }
+
+        private void BindSlaClocks(int ticketId, int? companyId)
+        {
+            lblSlaResponse.Text = "—";
+            lblSlaResolution.Text = "—";
+            if (!companyId.HasValue || companyId.Value <= 0)
+            {
+                return;
+            }
+
+            // Page-load monitor pass (background scheduler still deferred).
+            new SlaMonitorService().RunMonitorPass(companyId.Value);
+
+            var clocks = new SlaClockService().GetClocksForTicket(ticketId, companyId.Value);
+            foreach (var clock in clocks)
+            {
+                var text = FormatSlaClock(clock);
+                if (string.Equals(clock.MetricCode, "Response", StringComparison.OrdinalIgnoreCase))
+                {
+                    lblSlaResponse.Text = Enc(text);
+                }
+                else if (string.Equals(clock.MetricCode, "Resolution", StringComparison.OrdinalIgnoreCase))
+                {
+                    lblSlaResolution.Text = Enc(text);
+                }
+            }
+
+            if (clocks.Count == 0)
+            {
+                lblSlaResponse.Text = Enc("No SLA policy was in force when this ticket was opened.");
+                lblSlaResolution.Text = Enc("No SLA policy was in force when this ticket was opened.");
+            }
+        }
+
+        private static string FormatSlaClock(TicketSlaClockDto clock)
+        {
+            if (clock == null)
+            {
+                return "—";
+            }
+
+            var lines = new List<string> { DescribeSlaState(clock) };
+            lines.Add("Due " + clock.TargetDue.ToString("dd-MMM-yyyy HH:mm"));
+            if (!clock.StoppedAt.HasValue
+                && !clock.PausedAt.HasValue
+                && clock.RemainingBusinessHours.HasValue)
+            {
+                lines.Add(FormatBusinessHours(clock.RemainingBusinessHours.Value) + " business hours left");
+            }
+
+            if (clock.WarningDue.HasValue && !clock.StoppedAt.HasValue)
+            {
+                lines.Add("Warning " + clock.WarningDue.Value.ToString("dd-MMM-yyyy HH:mm"));
+            }
+
+            if (clock.PausedAt.HasValue)
+            {
+                lines.Add("Paused " + clock.PausedAt.Value.ToString("dd-MMM-yyyy HH:mm"));
+            }
+
+            if (clock.StoppedAt.HasValue)
+            {
+                var reason = FriendlyStopReason(clock.StopReason);
+                lines.Add("Stopped " + clock.StoppedAt.Value.ToString("dd-MMM-yyyy HH:mm")
+                    + (reason.Length == 0 ? "" : " · " + reason));
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        private static string DescribeSlaState(TicketSlaClockDto clock)
+        {
+            if (clock.StoppedAt.HasValue)
+            {
+                if (string.Equals(clock.StopReason, SlaClockService.StopReasonResolved, StringComparison.OrdinalIgnoreCase))
+                {
+                    return "Resolved";
+                }
+
+                if (string.Equals(clock.StopReason, SlaClockService.StopReasonResponseEvent, StringComparison.OrdinalIgnoreCase))
+                {
+                    return "Response recorded";
+                }
+
+                return "Stopped";
+            }
+
+            if (clock.PausedAt.HasValue)
+            {
+                return "Paused";
+            }
+
+            if (string.Equals(clock.BreachState, "Breached", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Breached";
+            }
+
+            if (string.Equals(clock.BreachState, "Warning", StringComparison.OrdinalIgnoreCase))
+            {
+                return "At risk";
+            }
+
+            return "On track";
+        }
+
+        private static string FriendlyStopReason(string stopReason)
+        {
+            if (string.Equals(stopReason, SlaClockService.StopReasonResolved, StringComparison.OrdinalIgnoreCase))
+            {
+                return "resolved";
+            }
+
+            if (string.Equals(stopReason, SlaClockService.StopReasonResponseEvent, StringComparison.OrdinalIgnoreCase))
+            {
+                return "response recorded";
+            }
+
+            return stopReason ?? string.Empty;
+        }
+
+        private static string FormatBusinessHours(double hours)
+        {
+            if (hours <= 0)
+            {
+                return "0";
+            }
+
+            return hours.ToString("0.#");
+        }
+
+        protected bool IsRequesterMessage(object createdByCode)
+        {
+            return !string.IsNullOrEmpty(_requesterCode)
+                && string.Equals(Convert.ToString(createdByCode), _requesterCode, StringComparison.OrdinalIgnoreCase);
+        }
+
+        protected string CommentRoleLabel(object createdByCode, object isInternal)
+        {
+            if (isInternal is bool && (bool)isInternal)
+            {
+                return "Internal note";
+            }
+
+            return IsRequesterMessage(createdByCode) ? "Requester" : "Agent";
+        }
+
+        protected string AttachmentFileUrl(object id, bool inline)
+        {
+            var url = ResolveUrl("~/ITSM/UI/DownloadAttachment.ashx?id=" + id);
+            return inline ? url + "&inline=1" : url;
+        }
+
+        protected string AttachmentPreviewMarkup(object id, object fileName)
+        {
+            var name = Convert.ToString(fileName) ?? string.Empty;
+            if (!AttachmentAccessRules.IsImageFile(name))
+            {
+                var icon = AttachmentAccessRules.IsPdfFile(name) ? "fa-file-pdf-o" : "fa-file-o";
+                return "<div class=\"attach-fileicon\"><i class=\"fa " + icon + "\"></i></div>";
+            }
+
+            var url = AttachmentFileUrl(id, true);
+            var script = "return itsmOpenAttachment("
+                + JsString(url) + "," + JsString(name) + "," + JsString("image") + ");";
+            return "<button type=\"button\" class=\"attach-thumb-btn\" onclick=\""
+                + HttpUtility.HtmlAttributeEncode(script) + "\">"
+                + "<img class=\"attach-thumb\" alt=\"\" src=\""
+                + HttpUtility.HtmlAttributeEncode(url)
+                + "\" /></button>";
+        }
+
+        protected string AttachmentOpenButton(object id, object fileName)
+        {
+            var name = Convert.ToString(fileName) ?? string.Empty;
+            if (!AttachmentAccessRules.CanPreviewInline(name))
+            {
+                return string.Empty;
+            }
+
+            var kind = AttachmentAccessRules.IsImageFile(name) ? "image" : "pdf";
+            var script = "return itsmOpenAttachment("
+                + JsString(AttachmentFileUrl(id, true)) + ","
+                + JsString(name) + ","
+                + JsString(kind) + ");";
+            return "<button type=\"button\" class=\"btn btn-primary btn-xs\" onclick=\""
+                + HttpUtility.HtmlAttributeEncode(script) + "\">View</button>";
+        }
+
+        private static string JsString(string value)
+        {
+            var builder = new StringBuilder();
+            builder.Append('"');
+            if (value != null)
+            {
+                foreach (var ch in value)
+                {
+                    if (ch == '\\' || ch == '"')
+                    {
+                        builder.Append('\\');
+                        builder.Append(ch);
+                    }
+                    else if (ch == '<' )
+                    {
+                        builder.Append("\\u003c");
+                    }
+                    else if (ch != '\r' && ch != '\n')
+                    {
+                        builder.Append(ch);
+                    }
+                }
+            }
+
+            builder.Append('"');
+            return builder.ToString();
+        }
+
+        private void OpenConversation()
+        {
+            ClientScript.RegisterStartupScript(
+                GetType(),
+                "ItsmOpenConversation",
+                "itsmToggleChat(true);",
+                true);
         }
 
         private void ShowNotFound()

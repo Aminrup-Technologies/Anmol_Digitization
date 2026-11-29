@@ -31,10 +31,19 @@
         .badge-cancelled { background: #343a40; color: #fff; }
         .ticket-link { color: #007bff; text-decoration: none; font-weight: 600; }
         .ticket-link:hover { text-decoration: underline; }
-        .gvQueue { width: 100%; }
-        .gvQueue th { background: #f8f9fa; border-bottom: 2px solid #dee2e6; font-size: 13px; white-space: nowrap; }
-        .gvQueue td { vertical-align: middle; font-size: 13px; }
+        .queue-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; }
+        .gvQueue { width: 100%; table-layout: fixed; }
+        .gvQueue th { background: #f8f9fa; border-bottom: 2px solid #dee2e6; font-size: 13px; }
+        .gvQueue td { vertical-align: middle; font-size: 13px; word-wrap: break-word; }
         .gvQueue tr:hover { background: #f0f4ff; }
+        .gvQueue .col-ticket { width: 8%; }
+        .gvQueue .col-title { width: 16%; }
+        .gvQueue .col-type { width: 9%; }
+        .gvQueue .col-badge { width: 8%; }
+        .gvQueue .col-person { width: 8%; }
+        .gvQueue .col-when { width: 9%; }
+        .gvQueue .col-sla { width: 8%; }
+        .gvQueue .col-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     </style>
 </asp:Content>
 
@@ -131,6 +140,7 @@
                         </div>
 
                         <!-- Ticket Grid -->
+                        <div class="queue-table-wrap">
                         <asp:GridView ID="gvTickets" runat="server"
                             CssClass="table table-striped table-bordered gvQueue"
                             AutoGenerateColumns="false"
@@ -139,39 +149,56 @@
                             OnPageIndexChanging="gvTickets_PageIndexChanging"
                             OnRowDataBound="gvTickets_RowDataBound">
                             <Columns>
-                                <asp:TemplateField HeaderText="Ticket #">
+                                <asp:TemplateField HeaderText="Ticket #" HeaderStyle-CssClass="col-ticket" ItemStyle-CssClass="col-ticket">
                                     <ItemTemplate>
                                         <a href='TicketDetail.aspx?id=<%# Eval("Id") %>' class="ticket-link">
                                             <%# System.Web.HttpUtility.HtmlEncode(Eval("TicketNumber")) %>
                                         </a>
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:BoundField DataField="Title" HeaderText="Title"
-                                    ItemStyle-CssClass="text-truncate" />
-                                <asp:BoundField DataField="RequestTypeName" HeaderText="Type" />
-                                <asp:TemplateField HeaderText="Priority">
+                                <asp:TemplateField HeaderText="Title" HeaderStyle-CssClass="col-title" ItemStyle-CssClass="col-title">
+                                    <ItemTemplate>
+                                        <span title="<%# System.Web.HttpUtility.HtmlAttributeEncode(Convert.ToString(Eval("Title"))) %>">
+                                            <%# System.Web.HttpUtility.HtmlEncode(Eval("Title")) %>
+                                        </span>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
+                                <asp:BoundField DataField="RequestTypeName" HeaderText="Type"
+                                    HeaderStyle-CssClass="col-type" ItemStyle-CssClass="col-type" />
+                                <asp:TemplateField HeaderText="Priority" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
                                     <ItemTemplate>
                                         <asp:Label ID="lblPriorityBadge" runat="server" CssClass="badge-priority"
                                             Text='<%# System.Web.HttpUtility.HtmlEncode(Eval("PriorityName")) %>' />
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:TemplateField HeaderText="Status">
+                                <asp:TemplateField HeaderText="Status" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
                                     <ItemTemplate>
                                         <asp:Label ID="lblStatusBadge" runat="server" CssClass="badge-status"
                                             Text='<%# System.Web.HttpUtility.HtmlEncode(Eval("StatusName")) %>' />
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:BoundField DataField="RequesterName" HeaderText="Requester" />
-                                <asp:BoundField DataField="AssigneeName" HeaderText="Assignee" />
-                                <asp:BoundField DataField="CategoryName" HeaderText="Category" />
-                                <asp:BoundField DataField="BranchName" HeaderText="Branch" />
+                                <asp:BoundField DataField="RequesterName" HeaderText="Requester"
+                                    HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
+                                <asp:BoundField DataField="AssigneeName" HeaderText="Assignee"
+                                    HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
+                                <asp:BoundField DataField="CategoryName" HeaderText="Category"
+                                    HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
+                                <asp:BoundField DataField="BranchName" HeaderText="Branch"
+                                    HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
                                 <asp:BoundField DataField="CreatedOn" HeaderText="Created"
-                                    DataFormatString="{0:dd-MMM-yyyy HH:mm}" />
+                                    DataFormatString="{0:dd-MMM-yyyy HH:mm}"
+                                    HeaderStyle-CssClass="col-when" ItemStyle-CssClass="col-when" />
+                                <asp:TemplateField HeaderText="SLA Resolution" HeaderStyle-CssClass="col-sla" ItemStyle-CssClass="col-sla">
+                                    <ItemTemplate>
+                                        <%# FormatSlaCell(Eval("SlaResolutionDue"), Eval("SlaResolutionState")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
                             </Columns>
                             <PagerSettings Mode="NumericFirstLast" PageButtonCount="5"
                                 FirstPageText="&laquo;" LastPageText="&raquo;" />
                             <PagerStyle CssClass="pagination-sm" />
                         </asp:GridView>
+                        </div>
                     </div>
                 </div>
             </div>
