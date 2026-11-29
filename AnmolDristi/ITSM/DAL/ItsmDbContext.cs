@@ -79,6 +79,32 @@ namespace AnmolDristi.ITSM.DAL
         /// </summary>
         public DbSet<ApprovalConfiguration> ApprovalConfigurations { get; set; }
 
+        // --- R7 SLA / TAT (itsm schema) ---
+
+        public DbSet<SlaCalendar> SlaCalendars { get; set; }
+
+        public DbSet<SlaCalendarVersion> SlaCalendarVersions { get; set; }
+
+        public DbSet<SlaBusinessHours> SlaBusinessHours { get; set; }
+
+        public DbSet<SlaCalendarHoliday> SlaCalendarHolidays { get; set; }
+
+        public DbSet<SlaMetricDefinition> SlaMetricDefinitions { get; set; }
+
+        public DbSet<SlaPolicy> SlaPolicies { get; set; }
+
+        public DbSet<SlaPolicyTarget> SlaPolicyTargets { get; set; }
+
+        public DbSet<SlaPolicyPauseStatus> SlaPolicyPauseStatuses { get; set; }
+
+        public DbSet<SlaApplicability> SlaApplicabilities { get; set; }
+
+        public DbSet<SlaPolicySnapshot> SlaPolicySnapshots { get; set; }
+
+        public DbSet<TicketSlaClock> TicketSlaClocks { get; set; }
+
+        public DbSet<TicketSlaMonitorEvent> TicketSlaMonitorEvents { get; set; }
+
         // --- ITSM transactional ---
 
         public DbSet<Ticket> Tickets { get; set; }

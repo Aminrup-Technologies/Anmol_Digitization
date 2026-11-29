@@ -50,6 +50,15 @@ BEGIN
 END
 GO
 
+IF NOT EXISTS (SELECT 1 FROM dbo.Permission WHERE PermissionKey = N'UI.ITSM_SlaConfig.View')
+BEGIN
+    INSERT INTO dbo.Permission
+    (PermissionKey, PermissionName, PermissionType, PagePath, ControlId, IsObsolete)
+    VALUES
+    (N'UI.ITSM_SlaConfig.View', N'ITSM SLA configuration navigation', N'UI', N'ITSM/UI/SlaConfig.aspx', N'ITSM_SlaConfig', 0);
+END
+GO
+
 -- ============================================================================
 -- Business/Page Permissions (enforced via BasePage.HasPermission/RequirePermission)
 -- ============================================================================
@@ -63,5 +72,14 @@ BEGIN
     (PermissionKey, PermissionName, PermissionType, PagePath, ControlId, IsObsolete)
     VALUES
     (N'ITSM.ApprovalConfig.Manage', N'ITSM approval configuration management', N'ITSM', N'ITSM/UI/ApprovalConfig.aspx', NULL, 0);
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Permission WHERE PermissionKey = N'ITSM.SlaConfig.Manage')
+BEGIN
+    INSERT INTO dbo.Permission
+    (PermissionKey, PermissionName, PermissionType, PagePath, ControlId, IsObsolete)
+    VALUES
+    (N'ITSM.SlaConfig.Manage', N'ITSM SLA configuration management', N'ITSM', N'ITSM/UI/SlaConfig.aspx', NULL, 0);
 END
 GO

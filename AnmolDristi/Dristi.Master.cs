@@ -257,15 +257,17 @@ namespace AnmolDristi
             SetupSwitchUserBannerAndMenu();
 
             // ITSM module is visible to every authenticated employee.
-            // Individual ITSM capabilities remain gated by their own UI.*.View keys.
-            // ITSM_CategoryConfig is not forced visible. It stays hidden until
-            // UI.ITSM_CategoryConfig.View is granted to ITSMAdmin.
+            // Ticket Queue, Create Ticket, and SLA Config are shown in the ITSM menu.
+            // Category Config and Approval Config stay hidden until their UI.*.View
+            // keys are granted. SLA Config actions still require ITSM.SlaConfig.Manage.
             if (ITSM_Module != null)
                 ITSM_Module.Visible = true;
             if (ITSM_TicketList != null)
                 ITSM_TicketList.Visible = true;
             if (ITSM_CreateTicket != null)
                 ITSM_CreateTicket.Visible = true;
+            if (ITSM_SlaConfig != null)
+                ITSM_SlaConfig.Visible = true;
         }
 
         /// <summary>
@@ -565,6 +567,8 @@ namespace AnmolDristi
 
                 // 4) Emit client-side script to notify other tabs and redirect
                 string clientScript = @"
+            window.__signingOut = true;
+            if (typeof showSigningOut === 'function') { showSigningOut(); }
             try { localStorage.setItem('app_logout', JSON.stringify({ ts: Date.now(), reason: 'user_logout' })); } catch(e) {}
             try { sessionStorage.removeItem('ActiveLoginToken'); sessionStorage.removeItem('ActiveSessionId'); } catch(e) {}
             setTimeout(function(){ window.location.href = window.__loginUrl; }, 150);";
