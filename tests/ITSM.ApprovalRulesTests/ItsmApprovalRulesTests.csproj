@@ -26,6 +26,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

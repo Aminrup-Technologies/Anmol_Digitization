@@ -1632,6 +1632,8 @@
     <Compile Include="ITSM\BLL\AttachmentAccessRules.cs" />
     <Compile Include="ITSM\BLL\AttachmentUploadService.cs" />
     <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
+    <Compile Include="ITSM\BLL\ResolutionSummaryRules.cs" />
+    <Compile Include="ITSM\BLL\RejectionStatusRules.cs" />
     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />

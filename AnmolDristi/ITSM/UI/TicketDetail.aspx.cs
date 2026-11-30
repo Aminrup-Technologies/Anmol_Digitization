@@ -369,7 +369,9 @@ namespace AnmolDristi.ITSM.UI
             ddlTargetStatus.Items.Add(new ListItem("-- Select Action --", string.Empty));
             foreach (var status in dto.AvailableStatuses)
             {
-                ddlTargetStatus.Items.Add(new ListItem(status.Name, status.Id.ToString()));
+                // R9: Resolved → In Progress is labeled Reopen for the requester.
+                var actionLabel = TicketActionPolicy.ActionDisplayName(dto.StatusName, status.Name);
+                ddlTargetStatus.Items.Add(new ListItem(actionLabel, status.Id.ToString()));
             }
 
             divResolution.Visible = true;

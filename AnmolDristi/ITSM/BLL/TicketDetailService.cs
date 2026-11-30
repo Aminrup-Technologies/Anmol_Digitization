@@ -333,7 +333,11 @@ namespace AnmolDristi.ITSM.BLL
                     dto.IsTerminal,
                     actorCode,
                     dto.RequesterCode,
-                    dto.AssigneeCode);
+                    dto.AssigneeCode,
+                    authorizedCompanyId,
+                    dto.CompanyId,
+                    dto.ResolvedOn,
+                    DateTime.Now);
                 dto.AvailableStatuses = context.TicketStatuses
                     .AsNoTracking()
                     .Where(s => s.IsActive && allowedNames.Contains(s.Name))

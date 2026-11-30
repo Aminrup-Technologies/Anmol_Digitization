@@ -28,6 +28,7 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             NonTeamLeaderCannotClaim();
             ActiveTeamLeaderCanClaim();
             ActiveTeamLeaderCanAssignActiveMember();
+            TeamLeaderMaySelfAssignViaClaim();
             DeactivateBlockedWhileUnresolvedTicketsReferenceGroup();
             // Critical gaps called out by independent review:
             HrInactiveTeamLeaderCannotSatisfyActiveGroup();
@@ -213,6 +214,33 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             var ok = SupportGroupRules.CanTeamLeaderAssignMember(
                 members, 9, "TL1", "M2", 1, null);
             Expect(ok, "14 active TL can assign active member");
+        }
+
+        private static void TeamLeaderMaySelfAssignViaClaim()
+        {
+            // R6: no automatic assignee on group win; manual Take ownership
+            // (self-claim) is allowed for the active TL only — not auto-assign.
+            var outcome = SupportGroupRules.ResolveDispatch(
+                1, 10, 100, 200, null,
+                new[] { Map(1, 1, 10, 100, 200, 9) },
+                NoneIndividuals());
+            Expect(outcome.AssigneeCode == null && outcome.SupportGroupId == 9,
+                "18 group win does not auto-assign");
+
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null),
+                "18 active TL may manually self-assign via claim");
+            Expect(
+                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
+                "18 non-TL member cannot self-assign");
+            Expect(
+                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null),
+                "18 TL may assign the unassigned ticket to self");
         }
 
         private static void DeactivateBlockedWhileUnresolvedTicketsReferenceGroup()
