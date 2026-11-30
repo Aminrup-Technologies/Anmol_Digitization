@@ -5,7 +5,7 @@
 | **Date** | 2026-11-30 |
 | **Branch** | `cursor/itsm-category-order-filters` |
 | **Parent / baseline** | `9183c9c` (Phase 1 Local UAT closure documentation) |
-| **Stabilization commit** | **PENDING AUTHORIZATION** — fill SHA after owner-approved commit |
+| **Stabilization commit** | `dc66edd1c776d3b3fc5e23d42302ada4e6f2b9ca` (`dc66edd`) |
 | **UAT status** | **Incomplete.** Do not treat Local UAT or business acceptance as closed. Baseline counts remain **28 PASS / 0 FAIL / 4 BLOCKED / 6 NOT TESTED** until the tester records fresh evidence. |
 
 Companions:
