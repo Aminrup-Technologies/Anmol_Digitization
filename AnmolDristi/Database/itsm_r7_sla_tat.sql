@@ -32,26 +32,33 @@ GO
 DECLARE @AdminRoleId INT;
 SELECT @AdminRoleId = RoleId FROM dbo.Role WHERE RoleKey = N'ITSMAdmin';
 
-IF @AdminRoleId IS NOT NULL
+-- Fail closed: do not leave permissions seeded without a role grant target.
+IF @AdminRoleId IS NULL
 BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM dbo.RolePermission rp
-        INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
-        WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'UI.ITSM_SlaConfig.View'
-    )
-    BEGIN
-        INSERT INTO dbo.RolePermission (RoleId, PermissionId)
-        SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'UI.ITSM_SlaConfig.View';
-    END
+    RAISERROR(
+        N'itsm_r7_sla_tat.sql: RoleKey ITSMAdmin was not found. Permission keys were seeded, but role grants were not applied. Create or restore ITSMAdmin, then re-run this script.',
+        16,
+        1);
+    RETURN;
+END
 
-    IF NOT EXISTS (
-        SELECT 1 FROM dbo.RolePermission rp
-        INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
-        WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'ITSM.SlaConfig.Manage'
-    )
-    BEGIN
-        INSERT INTO dbo.RolePermission (RoleId, PermissionId)
-        SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'ITSM.SlaConfig.Manage';
-    END
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.RolePermission rp
+    INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
+    WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'UI.ITSM_SlaConfig.View'
+)
+BEGIN
+    INSERT INTO dbo.RolePermission (RoleId, PermissionId)
+    SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'UI.ITSM_SlaConfig.View';
+END
+
+IF NOT EXISTS (
+    SELECT 1 FROM dbo.RolePermission rp
+    INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
+    WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'ITSM.SlaConfig.Manage'
+)
+BEGIN
+    INSERT INTO dbo.RolePermission (RoleId, PermissionId)
+    SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'ITSM.SlaConfig.Manage';
 END
 GO

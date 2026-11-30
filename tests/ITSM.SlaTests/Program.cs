@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi.ITSM.SlaTests
@@ -34,14 +35,33 @@ namespace AnmolDristi.ITSM.SlaTests
             DuplicateWindowRejected();
             OpenAfterCloseRejected();
             BusinessHoursBetweenZeroWhenInverted();
+            OverlappingWindowsRejected();
+            NonOverlappingSameDayAccepted();
+            AdminAmbiguityIgnoresSamePolicy();
+            CompanyWideAndPriorityCompatibleDetected();
+            ApplicabilityCandidateRejectedLeavesNoNeedToPersist();
+            SoftRemovedApplicabilityIgnoredByResolution();
+            InactivePolicyEffectiveWindowRejected();
+            HalfOpenBoundaryIntervalsAccepted();
+            OverlappingIntervalsOnDifferentDaysAccepted();
+            HourDraftPreservedAcrossEncodeRoundTrip();
+            CalendarVersionCopyPreservesHoursAndHolidays();
+            PrePersistAmbiguityRejectsOverlappingWindows();
+            PrePersistAmbiguityAllowsDisjointWindows();
+            FormatPolicyRefHidesNonPositiveIds();
+            Who1SrSeedsReportingManagerOnly();
+            Who1CrNeverSeedsReportingManager();
+            Who1CrManagerFlagRedirectsToItHead();
+            Who1NormalizeClearsCrManagerFlag();
+            Who1RoleNeverGrantsApproval();
 
             if (_failures == 0)
             {
-                Console.WriteLine("All ITSM R7 SLA tests passed.");
+                Console.WriteLine("All ITSM R7 SLA / WHO-1 tests passed.");
                 return 0;
             }
 
-            Console.WriteLine(_failures + " ITSM R7 SLA test(s) failed.");
+            Console.WriteLine(_failures + " ITSM R7 SLA / WHO-1 test(s) failed.");
             return 1;
         }
 
@@ -269,6 +289,375 @@ namespace AnmolDristi.ITSM.SlaTests
             var b = new DateTime(2026, 11, 30, 10, 0, 0);
             Expect(SlaBusinessTimeCalculator.BusinessHoursBetween(a, b, cal) == 0,
                 "21 inverted between is zero");
+        }
+
+        private static void OverlappingWindowsRejected()
+        {
+            var cal = new SlaCalendarVersionDto
+            {
+                TimeZoneId = "India Standard Time",
+                Hours =
+                {
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(9),
+                        CloseTime = TimeSpan.FromHours(13)
+                    },
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(12),
+                        CloseTime = TimeSpan.FromHours(18)
+                    }
+                }
+            };
+            var err = SlaBusinessTimeCalculator.ValidateWorkingCalendar(cal);
+            Expect(err != null && err.Contains("Overlapping"), "22 overlapping windows rejected");
+        }
+
+        private static void NonOverlappingSameDayAccepted()
+        {
+            var cal = new SlaCalendarVersionDto
+            {
+                TimeZoneId = "India Standard Time",
+                Hours =
+                {
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(9),
+                        CloseTime = TimeSpan.FromHours(12)
+                    },
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(13),
+                        CloseTime = TimeSpan.FromHours(18)
+                    }
+                }
+            };
+            Expect(SlaBusinessTimeCalculator.ValidateWorkingCalendar(cal) == null,
+                "23 split-day non-overlapping windows accepted");
+        }
+
+        private static void AdminAmbiguityIgnoresSamePolicy()
+        {
+            var rows = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 1, PriorityId = 1, IsActive = true },
+                new SlaApplicabilityRow { PolicyId = 1, CategoryId = 5, IsActive = true }
+            };
+            Expect(SlaPolicyRules.DetectAdminAmbiguity(rows) == null,
+                "24 same-policy rules are not admin-ambiguous");
+        }
+
+        private static void CompanyWideAndPriorityCompatibleDetected()
+        {
+            var rows = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 1, IsActive = true },
+                new SlaApplicabilityRow { PolicyId = 2, PriorityId = 1, IsActive = true }
+            };
+            // Different specificity scores — not an admin ambiguity at equal score.
+            Expect(SlaPolicyRules.DetectAdminAmbiguity(rows) == null,
+                "25 different specificity is not admin-ambiguous");
+
+            var equal = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 1, PriorityId = 1, IsActive = true },
+                new SlaApplicabilityRow { PolicyId = 2, PriorityId = 1, CategoryId = null, IsActive = true }
+            };
+            Expect(SlaPolicyRules.DetectAdminAmbiguity(equal) != null,
+                "25b equal specificity compatible filters are admin-ambiguous");
+        }
+
+        private static void ApplicabilityCandidateRejectedLeavesNoNeedToPersist()
+        {
+            var existing = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 1, PriorityId = 1, IsActive = true }
+            };
+            var candidate = new SlaApplicabilityRow
+            {
+                PolicyId = 2,
+                PriorityId = 1,
+                IsActive = true
+            };
+            var err = SlaPolicyRules.ValidateApplicabilityCandidate(existing, candidate);
+            Expect(err != null && err.Contains("Ambiguous"),
+                "26 pre-persist ambiguity rejects candidate (no row to insert)");
+
+            var duplicate = new SlaApplicabilityRow
+            {
+                PolicyId = 1,
+                PriorityId = 1,
+                IsActive = true
+            };
+            Expect(SlaPolicyRules.ValidateApplicabilityCandidate(existing, duplicate) != null,
+                "26b identical dimensions on same policy rejected before persist");
+        }
+
+        private static void SoftRemovedApplicabilityIgnoredByResolution()
+        {
+            var rows = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 10, PriorityId = 1, IsActive = false },
+                new SlaApplicabilityRow { PolicyId = 20, PriorityId = 1, CategoryId = 5, IsActive = true }
+            };
+            string err;
+            var id = SlaPolicyRules.ResolvePolicyId(rows, SampleTicket(), out err);
+            Expect(id == 20 && err == null, "27 soft-removed applicability does not affect resolution");
+
+            Expect(SlaPolicyRules.ValidateApplicabilityCandidate(
+                    rows.Where(r => r.IsActive).ToList(),
+                    new SlaApplicabilityRow { PolicyId = 30, BranchId = 10, IsActive = true }) == null,
+                "27b soft-removed peers are excluded from candidate validation");
+        }
+
+        private static void InactivePolicyEffectiveWindowRejected()
+        {
+            var now = new DateTime(2026, 11, 29, 12, 0, 0);
+            Expect(!SlaPolicyRules.IsPolicyEffectiveAt(now.AddDays(1), null, now),
+                "28 future EffectiveFrom is not eligible");
+            Expect(!SlaPolicyRules.IsPolicyEffectiveAt(now.AddDays(-10), now.AddDays(-1), now),
+                "28b past EffectiveTo is not eligible");
+            Expect(SlaPolicyRules.IsPolicyEffectiveAt(now.AddDays(-1), null, now),
+                "28c open-ended window covering now is eligible");
+        }
+
+        private static void HalfOpenBoundaryIntervalsAccepted()
+        {
+            var cal = new SlaCalendarVersionDto
+            {
+                TimeZoneId = "India Standard Time",
+                Hours =
+                {
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(9),
+                        CloseTime = TimeSpan.FromHours(12)
+                    },
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(12),
+                        CloseTime = TimeSpan.FromHours(18)
+                    }
+                }
+            };
+            Expect(SlaBusinessTimeCalculator.ValidateWorkingCalendar(cal) == null,
+                "29 half-open boundary intervals (touching Close=Open) accepted");
+        }
+
+        private static void OverlappingIntervalsOnDifferentDaysAccepted()
+        {
+            var cal = new SlaCalendarVersionDto
+            {
+                TimeZoneId = "India Standard Time",
+                Hours =
+                {
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 1,
+                        OpenTime = TimeSpan.FromHours(9),
+                        CloseTime = TimeSpan.FromHours(17)
+                    },
+                    new SlaHoursWindow
+                    {
+                        DayOfWeek = 2,
+                        OpenTime = TimeSpan.FromHours(9),
+                        CloseTime = TimeSpan.FromHours(17)
+                    }
+                }
+            };
+            Expect(SlaBusinessTimeCalculator.ValidateWorkingCalendar(cal) == null,
+                "30 overlapping clock times on different days accepted");
+        }
+
+        private static void HourDraftPreservedAcrossEncodeRoundTrip()
+        {
+            var draft = new List<SlaHoursWindow>
+            {
+                new SlaHoursWindow
+                {
+                    DayOfWeek = 1,
+                    OpenTime = TimeSpan.FromHours(9),
+                    CloseTime = TimeSpan.FromHours(12)
+                },
+                new SlaHoursWindow
+                {
+                    DayOfWeek = 3,
+                    OpenTime = new TimeSpan(13, 30, 0),
+                    CloseTime = new TimeSpan(17, 0, 0)
+                }
+            };
+            var encoded = SlaBusinessTimeCalculator.EncodeHourDraft(draft);
+            var restored = SlaBusinessTimeCalculator.DecodeHourDraft(encoded);
+            Expect(restored.Count == 2
+                && restored[0].DayOfWeek == 1
+                && restored[0].OpenTime == TimeSpan.FromHours(9)
+                && restored[1].DayOfWeek == 3
+                && restored[1].OpenTime == new TimeSpan(13, 30, 0),
+                "31 hour draft survives encode/decode (unrelated postback seam)");
+        }
+
+        private static void CalendarVersionCopyPreservesHoursAndHolidays()
+        {
+            var hours = new List<SlaHoursWindow>
+            {
+                new SlaHoursWindow
+                {
+                    DayOfWeek = 1,
+                    OpenTime = TimeSpan.FromHours(9),
+                    CloseTime = TimeSpan.FromHours(18)
+                }
+            };
+            var copiedHours = SlaBusinessTimeCalculator.PlanSuccessorHours(hours);
+            Expect(copiedHours.Count == 1
+                && copiedHours[0].DayOfWeek == 1
+                && copiedHours[0].OpenTime == TimeSpan.FromHours(9),
+                "33 successor hours copy preserves windows");
+
+            var holidays = new List<Tuple<int, DateTime, string>>
+            {
+                Tuple.Create(10, new DateTime(2026, 12, 25), "Christmas"),
+                Tuple.Create(11, new DateTime(2027, 1, 1), "New Year")
+            };
+            var kept = SlaBusinessTimeCalculator.PlanSuccessorHolidays(holidays, excludeHolidayId: 10);
+            Expect(kept.Count == 1
+                && kept[0].Key == new DateTime(2027, 1, 1)
+                && kept[0].Value == "New Year",
+                "33b successor holiday copy excludes removed id and keeps others");
+
+            var all = SlaBusinessTimeCalculator.PlanSuccessorHolidays(holidays, excludeHolidayId: null);
+            Expect(all.Count == 2, "33c full holiday copy preserves both rows");
+        }
+
+        private static void PrePersistAmbiguityRejectsOverlappingWindows()
+        {
+            var from = new DateTime(2026, 1, 1);
+            var existing = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow
+                {
+                    PolicyId = 10,
+                    IsActive = true,
+                    PolicyEffectiveFrom = from,
+                    PolicyEffectiveTo = null
+                }
+            };
+            var candidate = new SlaApplicabilityRow
+            {
+                PolicyId = 0,
+                IsActive = true,
+                PolicyEffectiveFrom = new DateTime(2026, 6, 1),
+                PolicyEffectiveTo = null
+            };
+            var err = SlaPolicyRules.ValidateApplicabilityCandidate(existing, candidate);
+            Expect(err != null
+                && err.Contains("Ambiguous")
+                && !err.Contains(int.MinValue.ToString())
+                && err.Contains("the new policy"),
+                "34 overlapping company-wide windows rejected before persist without sentinel id");
+        }
+
+        private static void PrePersistAmbiguityAllowsDisjointWindows()
+        {
+            var existing = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow
+                {
+                    PolicyId = 10,
+                    IsActive = true,
+                    PolicyEffectiveFrom = new DateTime(2026, 1, 1),
+                    PolicyEffectiveTo = new DateTime(2026, 6, 30)
+                }
+            };
+            var candidate = new SlaApplicabilityRow
+            {
+                PolicyId = 0,
+                IsActive = true,
+                PolicyEffectiveFrom = new DateTime(2026, 7, 1),
+                PolicyEffectiveTo = null
+            };
+            Expect(SlaPolicyRules.ValidateApplicabilityCandidate(existing, candidate) == null,
+                "35 disjoint effective windows allow future company-wide policy creation");
+
+            var futureOnly = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow
+                {
+                    PolicyId = 20,
+                    IsActive = true,
+                    PolicyEffectiveFrom = new DateTime(2027, 1, 1),
+                    PolicyEffectiveTo = null
+                }
+            };
+            var currentEnding = new SlaApplicabilityRow
+            {
+                PolicyId = 0,
+                IsActive = true,
+                PolicyEffectiveFrom = new DateTime(2026, 1, 1),
+                PolicyEffectiveTo = new DateTime(2026, 12, 31)
+            };
+            Expect(SlaPolicyRules.ValidateApplicabilityCandidate(futureOnly, currentEnding) == null,
+                "35b current window ending before future policy starts is not ambiguous");
+        }
+
+        private static void FormatPolicyRefHidesNonPositiveIds()
+        {
+            Expect(SlaPolicyRules.FormatPolicyRef(0) == "the new policy",
+                "36 non-positive policy id formats as the new policy");
+            Expect(SlaPolicyRules.FormatPolicyRef(int.MinValue) == "the new policy",
+                "36b int.MinValue is never surfaced as a numeric policy id");
+            Expect(SlaPolicyRules.FormatPolicyRef(42) == "policy 42",
+                "36c positive policy id keeps numeric label");
+        }
+
+        private static void Who1SrSeedsReportingManagerOnly()
+        {
+            bool seedManager;
+            bool seedItHead;
+            ApprovalAuthorityRules.ResolveSeedingFlags(
+                "SR", true, false, out seedManager, out seedItHead);
+            Expect(seedManager && !seedItHead, "WHO-1 SR Manager flag seeds Reporting Manager only");
+        }
+
+        private static void Who1CrNeverSeedsReportingManager()
+        {
+            bool seedManager;
+            bool seedItHead;
+            ApprovalAuthorityRules.ResolveSeedingFlags(
+                "CR", true, true, out seedManager, out seedItHead);
+            Expect(!seedManager && seedItHead,
+                "WHO-1 CR with both flags seeds IT Head only (no Reporting Manager)");
+        }
+
+        private static void Who1CrManagerFlagRedirectsToItHead()
+        {
+            bool seedManager;
+            bool seedItHead;
+            ApprovalAuthorityRules.ResolveSeedingFlags(
+                "CR", true, false, out seedManager, out seedItHead);
+            Expect(!seedManager && seedItHead,
+                "WHO-1 CR Manager-only flag redirects to IT Head seeding");
+        }
+
+        private static void Who1NormalizeClearsCrManagerFlag()
+        {
+            var manager = true;
+            var itHead = false;
+            var changed = ApprovalAuthorityRules.NormalizeConfigFlags("CR", ref manager, ref itHead);
+            Expect(changed && !manager && itHead,
+                "WHO-1 NormalizeConfigFlags clears CR Manager and enables IT Head");
+        }
+
+        private static void Who1RoleNeverGrantsApproval()
+        {
+            Expect(!ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey),
+                "WHO-1 role membership alone never grants approval");
         }
 
         private static SlaTicketDimensions SampleTicket()

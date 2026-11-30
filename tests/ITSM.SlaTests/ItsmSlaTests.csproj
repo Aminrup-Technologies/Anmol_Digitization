@@ -28,6 +28,7 @@
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaPolicyRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

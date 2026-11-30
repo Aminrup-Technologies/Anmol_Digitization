@@ -7,6 +7,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace AnmolDristi.ITSM.BLL
@@ -74,6 +75,23 @@ namespace AnmolDristi.ITSM.BLL
                 }
             }
 
+            for (var i = 0; i < hours.Count; i++)
+            {
+                for (var j = i + 1; j < hours.Count; j++)
+                {
+                    if (hours[i].DayOfWeek != hours[j].DayOfWeek)
+                    {
+                        continue;
+                    }
+
+                    if (hours[i].OpenTime < hours[j].CloseTime
+                        && hours[j].OpenTime < hours[i].CloseTime)
+                    {
+                        return "Overlapping business-hour windows on the same day are not allowed.";
+                    }
+                }
+            }
+
             try
             {
                 ResolveTimeZone(calendar.TimeZoneId);
@@ -88,6 +106,80 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Pure successor plan for calendar-version copy (hours preserved by value).
+        /// </summary>
+        public static List<SlaHoursWindow> PlanSuccessorHours(IEnumerable<SlaHoursWindow> source)
+        {
+            return (source ?? Enumerable.Empty<SlaHoursWindow>())
+                .Select(h => new SlaHoursWindow
+                {
+                    DayOfWeek = h.DayOfWeek,
+                    OpenTime = h.OpenTime,
+                    CloseTime = h.CloseTime
+                })
+                .ToList();
+        }
+
+        /// <summary>
+        /// Pure successor plan for holidays; optional exclude mirrors remove-on-version.
+        /// </summary>
+        public static List<KeyValuePair<DateTime, string>> PlanSuccessorHolidays(
+            IEnumerable<Tuple<int, DateTime, string>> source,
+            int? excludeHolidayId)
+        {
+            return (source ?? Enumerable.Empty<Tuple<int, DateTime, string>>())
+                .Where(h => !excludeHolidayId.HasValue || h.Item1 != excludeHolidayId.Value)
+                .Select(h => new KeyValuePair<DateTime, string>(h.Item2, h.Item3))
+                .ToList();
+        }
+
+        /// <summary>
+        /// ViewState-safe hour-draft encoding used by SlaConfig (preserve across postbacks).
+        /// </summary>
+        public static string EncodeHourDraft(IEnumerable<SlaHoursWindow> hours)
+        {
+            return string.Join(
+                ";",
+                (hours ?? Enumerable.Empty<SlaHoursWindow>()).Select(h =>
+                    h.DayOfWeek + "|"
+                    + h.OpenTime.Hours.ToString("00") + ":" + h.OpenTime.Minutes.ToString("00") + "|"
+                    + h.CloseTime.Hours.ToString("00") + ":" + h.CloseTime.Minutes.ToString("00")));
+        }
+
+        public static List<SlaHoursWindow> DecodeHourDraft(string raw)
+        {
+            var list = new List<SlaHoursWindow>();
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return list;
+            }
+
+            foreach (var line in raw.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = line.Split('|');
+                byte day;
+                TimeSpan open;
+                TimeSpan close;
+                if (parts.Length != 3
+                    || !byte.TryParse(parts[0], out day)
+                    || !TimeSpan.TryParseExact(parts[1], @"hh\:mm", CultureInfo.InvariantCulture, out open)
+                    || !TimeSpan.TryParseExact(parts[2], @"hh\:mm", CultureInfo.InvariantCulture, out close))
+                {
+                    continue;
+                }
+
+                list.Add(new SlaHoursWindow
+                {
+                    DayOfWeek = day,
+                    OpenTime = open,
+                    CloseTime = close
+                });
+            }
+
+            return list;
         }
 
         public static DateTime AddBusinessHours(

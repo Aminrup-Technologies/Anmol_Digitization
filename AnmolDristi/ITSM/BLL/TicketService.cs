@@ -32,6 +32,10 @@ namespace AnmolDristi.ITSM.BLL
     ///      Manager/ITHead approval rows are created only when the request
     ///      type flags are enabled. Supports: Manager-only, ITHead-only,
     ///      both, or neither.
+    /// When: 2026-11-30
+    /// What: WHO-1 seeding via ApprovalAuthorityRules.ResolveSeedingFlags.
+    /// Why: SR Manager = ReportingManagerCode; CR never seeds Reporting Manager
+    ///      and uses IT Head/HOD instead (including misconfigured CR Manager flag).
     /// </summary>
     public class TicketService
     {
@@ -177,12 +181,19 @@ namespace AnmolDristi.ITSM.BLL
                             context, requestType, createdOn);
                         OnEnd(onStageEnd, "Ticket number generation");
 
-                        // ── Status resolution ─────────────────────────────────
-                        var requiresManagerApproval = requestType.RequiresManagerApproval;
-                        var requiresItHeadApproval = requestType.RequiresItHeadApproval;
+                        // ── Status resolution (WHO-1 seeding flags) ───────────
+                        bool seedManagerApproval;
+                        bool seedItHeadApproval;
+                        ApprovalAuthorityRules.ResolveSeedingFlags(
+                            requestType.Code,
+                            requestType.RequiresManagerApproval,
+                            requestType.RequiresItHeadApproval,
+                            out seedManagerApproval,
+                            out seedItHeadApproval);
+
                         string itHeadCode = null;
                         var skipDuplicateItHead = false;
-                        if (requiresItHeadApproval)
+                        if (seedItHeadApproval)
                         {
                             itHeadCode = ResolveActiveItHead(context);
                             var itHeadIsActive = context.UserMasters
@@ -205,7 +216,7 @@ namespace AnmolDristi.ITSM.BLL
                                     "Requester cannot be the IT Head approver on their own ticket.");
                             }
 
-                            if (requiresManagerApproval
+                            if (seedManagerApproval
                                 && string.Equals(
                                     requester.ReportingManagerCode,
                                     itHeadCode,
@@ -216,7 +227,7 @@ namespace AnmolDristi.ITSM.BLL
                         }
 
                         var statusId = ResolveInitialStatusId(
-                            context, requiresManagerApproval || requiresItHeadApproval);
+                            context, seedManagerApproval || seedItHeadApproval);
 
                         // ── Ticket persist (SaveChanges) ──────────────────────
                         var ticket = new Ticket
@@ -261,7 +272,7 @@ namespace AnmolDristi.ITSM.BLL
                             CompanyId = ticket.CompanyId.Value,
                             ActionType = "Created",
                             OldValue = null,
-                            NewValue = (requiresManagerApproval || requiresItHeadApproval)
+                            NewValue = (seedManagerApproval || seedItHeadApproval)
                                 ? "Pending Approval" : "New",
                             Detail = createDetail,
                             ActorCode = requester.EmployeeCode,
@@ -271,8 +282,8 @@ namespace AnmolDristi.ITSM.BLL
                         context.SaveChanges();
                         OnEnd(onStageEnd, "Audit log (SaveChanges)");
 
-                        // ── Manager approval row ──────────────────────────────
-                        if (requiresManagerApproval)
+                        // ── Manager approval row (SR / non-CR WHO-1) ──────────
+                        if (seedManagerApproval)
                         {
                             if (string.IsNullOrWhiteSpace(requester.ReportingManagerCode))
                             {
@@ -309,8 +320,8 @@ namespace AnmolDristi.ITSM.BLL
                                 "Ticket " + ticket.TicketNumber + " is waiting for your approval.");
                         }
 
-                        // ── IT Head approval row ─────────────────────────────
-                        if (requiresItHeadApproval && !skipDuplicateItHead)
+                        // ── IT Head approval row (CR WHO-1 / flag-driven) ─────
+                        if (seedItHeadApproval && !skipDuplicateItHead)
                         {
                             OnBegin(onStageBegin, "IT Head approval");
                             context.TicketApprovals.Add(new TicketApproval

@@ -68,13 +68,17 @@ namespace AnmolDristi.ITSM.UI
             try
             {
                 var service = new ApprovalConfigurationService();
-                service.UpdateRequestTypeApproval(
+                var who1Normalized = service.UpdateRequestTypeApproval(
                     requestTypeId,
                     chkManager.Checked,
                     chkItHead.Checked,
                     CurrentEmployeeCode);
 
-                ShowMessage("Approval policy updated.", true);
+                ShowMessage(
+                    who1Normalized
+                        ? "Approval policy updated. Change Requests use IT Head/HOD only (Manager Approval cleared)."
+                        : "Approval policy updated.",
+                    true);
                 BindRequestTypes();
             }
             catch (Exception ex)

@@ -1609,6 +1609,7 @@
     <Compile Include="ITSM\BLL\SlaPolicyRules.cs" />
     <Compile Include="ITSM\BLL\SlaBusinessTimeCalculator.cs" />
     <Compile Include="ITSM\BLL\SlaClockService.cs" />
+    <Compile Include="ITSM\BLL\SlaCalendarConcurrency.cs" />
     <Compile Include="ITSM\BLL\SlaMonitorService.cs" />
     <Compile Include="ITSM\BLL\SlaPolicyAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaService.cs" />

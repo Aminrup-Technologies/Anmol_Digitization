@@ -1,7 +1,8 @@
 // ========================================================================
-// When: 2026-11-26
+// When: 2026-11-26 / 2026-11-29
 // What: Bind/pause/stop Response+Resolution ticket SLA clocks (R7.1).
 // Why:  Immutable snapshots at create; lifecycle hooks share one transaction.
+//       Snapshot insert serializes with calendar admin via SlaCalendarConcurrency.
 //       No System.Web.
 // ========================================================================
 
@@ -130,6 +131,16 @@ namespace AnmolDristi.ITSM.BLL
             {
                 return false;
             }
+
+            if (context.Database.CurrentTransaction == null)
+            {
+                // Caller must own the ambient transaction so locks participate in it.
+                return false;
+            }
+
+            // F2: serialize with admin calendar mutations before choosing the version
+            // that will be referenced by the immutable snapshot.
+            SlaCalendarConcurrency.LockCalendarVersionRange(context, policy.CalendarId);
 
             var calendarVersion = context.SlaCalendarVersions
                 .Include(v => v.BusinessHours)

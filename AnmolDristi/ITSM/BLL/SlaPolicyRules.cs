@@ -32,6 +32,14 @@ namespace AnmolDristi.ITSM.BLL
         public int? SupportGroupId { get; set; }
 
         public bool IsActive { get; set; }
+
+        /// <summary>
+        /// Policy effective window (optional on pure dimension rows).
+        /// When unset, admin ambiguity treats the row as open-ended.
+        /// </summary>
+        public DateTime? PolicyEffectiveFrom { get; set; }
+
+        public DateTime? PolicyEffectiveTo { get; set; }
     }
 
     public sealed class SlaTicketDimensions
@@ -178,7 +186,8 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// Admin gate: same specificity + compatible filters across different
-        /// policies ⇒ future tickets can tie. Aligns with runtime ResolvePolicyId.
+        /// policies whose effective windows overlap ⇒ future tickets can tie.
+        /// Aligns with runtime ResolvePolicyId (which only loads overlapping windows).
         /// </summary>
         public static string DetectAdminAmbiguity(IEnumerable<SlaApplicabilityRow> rows)
         {
@@ -195,6 +204,11 @@ namespace AnmolDristi.ITSM.BLL
                         continue;
                     }
 
+                    if (!ApplicabilityWindowsOverlap(list[i], list[j]))
+                    {
+                        continue;
+                    }
+
                     if (SpecificityScore(list[i]) != SpecificityScore(list[j]))
                     {
                         continue;
@@ -202,8 +216,9 @@ namespace AnmolDristi.ITSM.BLL
 
                     if (AreCompatible(list[i], list[j]))
                     {
-                        return "Ambiguous SLA applicability: policies "
-                            + list[i].PolicyId + " and " + list[j].PolicyId
+                        return "Ambiguous SLA applicability: "
+                            + FormatPolicyRef(list[i].PolicyId) + " and "
+                            + FormatPolicyRef(list[j].PolicyId)
                             + " share compatible filters at specificity "
                             + SpecificityScore(list[i]) + ".";
                     }
@@ -211,6 +226,32 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// True when two applicability rows' policy windows can both be live
+        /// for some instant. Missing From is treated as the beginning of time;
+        /// missing To remains open-ended.
+        /// </summary>
+        public static bool ApplicabilityWindowsOverlap(SlaApplicabilityRow a, SlaApplicabilityRow b)
+        {
+            if (a == null || b == null)
+            {
+                return false;
+            }
+
+            var aFrom = a.PolicyEffectiveFrom ?? DateTime.MinValue;
+            var bFrom = b.PolicyEffectiveFrom ?? DateTime.MinValue;
+            return EffectiveWindowsOverlap(aFrom, a.PolicyEffectiveTo, bFrom, b.PolicyEffectiveTo);
+        }
+
+        /// <summary>
+        /// User-facing policy label. Non-positive ids are pre-persist candidates —
+        /// never surface sentinel values such as int.MinValue.
+        /// </summary>
+        public static string FormatPolicyRef(int policyId)
+        {
+            return policyId > 0 ? ("policy " + policyId) : "the new policy";
         }
 
         /// <summary>
@@ -225,6 +266,61 @@ namespace AnmolDristi.ITSM.BLL
             var aEnd = aTo ?? DateTime.MaxValue;
             var bEnd = bTo ?? DateTime.MaxValue;
             return aFrom <= bEnd && bFrom <= aEnd;
+        }
+
+        /// <summary>
+        /// Same predicate as ticket bind: EffectiveFrom &lt;= at and open-ended or EffectiveTo &gt;= at.
+        /// </summary>
+        public static bool IsPolicyEffectiveAt(DateTime effectiveFrom, DateTime? effectiveTo, DateTime at)
+        {
+            return effectiveFrom <= at
+                && (!effectiveTo.HasValue || effectiveTo.Value >= at);
+        }
+
+        public static bool SameApplicabilityDimensions(SlaApplicabilityRow left, SlaApplicabilityRow right)
+        {
+            if (left == null || right == null)
+            {
+                return false;
+            }
+
+            return left.BranchId == right.BranchId
+                && left.RequestTypeId == right.RequestTypeId
+                && left.PriorityId == right.PriorityId
+                && left.CategoryId == right.CategoryId
+                && left.SubCategoryId == right.SubCategoryId
+                && left.ItemId == right.ItemId
+                && left.SupportGroupId == right.SupportGroupId;
+        }
+
+        /// <summary>
+        /// Pre-persist applicability gate: identical active dimensions or DetectAdminAmbiguity.
+        /// Soft-removed (IsActive=false) rows must be excluded by the caller.
+        /// Ambiguity considers effective-window overlap only.
+        /// Returns null when the candidate is acceptable.
+        /// </summary>
+        public static string ValidateApplicabilityCandidate(
+            IEnumerable<SlaApplicabilityRow> existingActive,
+            SlaApplicabilityRow candidate)
+        {
+            if (candidate == null || !candidate.IsActive)
+            {
+                return "Applicability candidate must be active.";
+            }
+
+            var existing = (existingActive ?? Enumerable.Empty<SlaApplicabilityRow>())
+                .Where(r => r != null && r.IsActive)
+                .ToList();
+
+            if (existing.Any(r => SameApplicabilityDimensions(r, candidate)
+                && r.PolicyId == candidate.PolicyId
+                && ApplicabilityWindowsOverlap(r, candidate)))
+            {
+                return "An identical active applicability rule already exists.";
+            }
+
+            var combined = new List<SlaApplicabilityRow>(existing) { candidate };
+            return DetectAdminAmbiguity(combined);
         }
 
         private static bool MatchesOptional(int? filter, int actual)

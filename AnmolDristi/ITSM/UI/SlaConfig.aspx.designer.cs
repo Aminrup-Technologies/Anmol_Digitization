@@ -13,6 +13,18 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.TextBox txtCalendarName;
         protected global::System.Web.UI.WebControls.Button btnCreateCalendar;
         protected global::System.Web.UI.WebControls.GridView gvCalendars;
+        protected global::System.Web.UI.WebControls.HiddenField hfHoursCalendarId;
+        protected global::System.Web.UI.WebControls.Label lblHoursCalendar;
+        protected global::System.Web.UI.WebControls.DropDownList ddlHourDay;
+        protected global::System.Web.UI.WebControls.TextBox txtHourOpen;
+        protected global::System.Web.UI.WebControls.TextBox txtHourClose;
+        protected global::System.Web.UI.WebControls.Button btnAddHourRow;
+        protected global::System.Web.UI.WebControls.Button btnSaveHours;
+        protected global::System.Web.UI.WebControls.GridView gvHours;
+        protected global::System.Web.UI.WebControls.TextBox txtHolidayDate;
+        protected global::System.Web.UI.WebControls.TextBox txtHolidayName;
+        protected global::System.Web.UI.WebControls.Button btnAddHoliday;
+        protected global::System.Web.UI.WebControls.GridView gvHolidays;
         protected global::System.Web.UI.WebControls.HiddenField hfPolicyId;
         protected global::System.Web.UI.WebControls.Label lblEditMode;
         protected global::System.Web.UI.WebControls.TextBox txtPolicyName;
@@ -24,5 +36,14 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Button btnCreatePolicy;
         protected global::System.Web.UI.WebControls.Button btnCancelEdit;
         protected global::System.Web.UI.WebControls.GridView gvPolicies;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityPolicy;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityPriority;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityCategory;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilitySubCategory;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityRequestType;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityBranch;
+        protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilitySupportGroup;
+        protected global::System.Web.UI.WebControls.Button btnAddApplicability;
+        protected global::System.Web.UI.WebControls.GridView gvApplicabilities;
     }
 }
