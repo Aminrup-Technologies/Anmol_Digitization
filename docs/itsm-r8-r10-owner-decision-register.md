@@ -12,7 +12,9 @@
 
 The second review’s inventory is the list. It reports **22 decisions**, plus recommended **RUNREC-1**, plus conditional **R10-7**. This file records those 24 entries and no others.
 
-Every entry is **Pending**. Owner response and decision date are blank. Nothing in the current workflow, and nothing in the plans’ description of option A, is treated here as an owner approval.
+**Baseline (compiled 2026-11-27):** every entry was **Pending**, with blank owner response and decision date. Nothing in the then-current workflow, and nothing in the plans’ description of option A, was treated as an owner approval.
+
+**Additive update 2026-11-30:** selected entries below now record **confirmed** owner/business clarifications. Unlisted entries remain **Pending**. Confirmed routing/decision text does **not** by itself mark UAT tests PASS.
 
 Where a plan and the second review use the same words, both are cited. Where the second review does not give an option, a recommendation, or a consequence, the gap is stated. It is not filled.
 
@@ -67,15 +69,16 @@ Second review §9 also says to decide, before any scheduler work: SCHED-1 (with 
 | :--- | :--- |
 | Decision ID | `R8-1-RULE` |
 | Requirement | R8 |
-| Status | Pending |
-| Owner response | |
-| Decision date | |
+| Status | **Confirmed** (decision confirmed; further matrix UAT rows may still be open) |
+| Owner response | **One active resolution attachment per ticket** (hard single-file rule). **Replacement** of that file on a later eligible upload/resolve keeps a single active resolution attachment (recorded replacement behaviour). |
+| Decision date | 2026-11-30 |
 | Decision statement | Hard filtered unique index versus advisory. If the rule is hard: update-in-place versus insert plus soft-delete. Insert-new with no delete makes re-resolution impossible (second review N3). |
 | Options | **Enforcement, plan §4.1.** Hard rule: filtered unique index on `(TicketId)` where `AttachmentPurpose = 'Resolution'` and the row is not in a deleted state. The same paragraph says this plan has no delete or soft-delete column today, and the index can be `WHERE AttachmentPurpose = N'Resolution'` only if rows are never soft-deleted. A violation is the message “a resolution file is already stored”, not a raw SQL error. Advisory: say so in the requirement; two resolution rows are an accepted race outcome; do not describe the rule as hard. **Replace, same section, also undecided.** Update the existing row in place (same `Id`), or insert a new row and soft-delete the old. |
 | FreeBuff recommendation | None on which option to pick. Sequencing: resolve together with R8-6 and LATE-1. N3 is a consistency constraint, not a selection: either update-in-place is part of this decision and the panel condition becomes “no current resolution file”, or a supersede or soft-delete marker is added. |
 | Consequences and affected plan sections | Blocks finding R8-1. Single-file behaviour does not start until this is set. The `AttachmentPurpose` column and its check constraint do not depend on it (plan §4.1, §7). The filtered unique index stays out of the migration until the hard rule is chosen (§7, §11 step 1). Plan §4.3 step 2: enforce the chosen rule inside the insert transaction; a check-then-act is banned as the only guard if the rule is hard. §5 step 7: unique-index violation text applies only if the hard rule is chosen. §8 concurrent-upload and second-upload rows change meaning under advisory. §12: deleting a resolution file is out of scope except compensation and except whatever this decision says about replace. N5: the hard-rule sentence mentions a deleted state that the plan says does not exist. |
 | Dependencies | Resolve with R8-6 and LATE-1. R8 plan §10 also lists LATE-1 as bounding how long a Resolved ticket can still receive a file. R9 plan §4.2 step 5: reopen keeps the R8 file; replacement on the next resolve is this decision. |
-| Blocks implementation | Yes. Second review §8 lists it among the R8 owner decisions that block coding. Plan §13 lists it as blocking. |
+| Blocks implementation | **Cleared for the one-active + replace rule** by the 2026-11-30 confirmation. LATE-1 / remaining R8-6 window questions may still block related eligibility work. |
+| **2026-11-30 confirmation** | Source: business/UAT closure documentation instruction (2026-11-30) stating this rule is already confirmed. Chosen enforcement: **hard one-active resolution attachment**; **replacement** recorded (single active file after replace). Does **not** alone close LATE-1 or mark every R8 UAT matrix row PASS. |
 
 ### R8-3 choice
 
@@ -116,9 +119,9 @@ Second review §9 also says to decide, before any scheduler work: SCHED-1 (with 
 | :--- | :--- |
 | Decision ID | `R8-6` |
 | Requirement | R8 |
-| Status | Pending |
-| Owner response | |
-| Decision date | |
+| Status | **Partially confirmed** — next-resolve **replacement** follows confirmed `R8-1-RULE`; reopen keep-file / LATE-1 window still **Pending** |
+| Owner response | Replacement behaviour on next eligible resolve/upload: single active resolution file (per R8-1-RULE 2026-11-30). Reopen/file-eligibility vs LATE-1 **not** newly decided here. |
+| Decision date | 2026-11-30 (replacement portion only) |
 | Decision statement | What happens to the existing resolution file on reopen and on the next resolve. Coupled to R8-1-RULE and LATE-1. |
 | Options | Plan §4.4: the previous resolution file remains, is replaced, or blocks the new file. That choice is R8-1-RULE. §8 re-resolution row: old file kept, replaced in place, or second file refused. Already specified, and not the open choice: upload is refused after status leaves Resolved (Closed, or In Progress on reopen); a later resolve opens a new eligibility interval; reopen does not delete the file inside R9’s status change unless R8-1-RULE says so. |
 | FreeBuff recommendation | None on the file’s fate. Sequencing: resolve together with R8-1-RULE and LATE-1. Second review §2: the content of “replace vs keep vs block” stays deferred to R8-1-RULE. N3: under the hard rule plus insert-new and no delete, §8’s row “the old file’s fate is visible in the list” cannot be satisfied, and the panel stays hidden because `HasResolutionAttachment` stays true. |
@@ -282,15 +285,26 @@ Second review §9 also says to decide, before any scheduler work: SCHED-1 (with 
 | :--- | :--- |
 | Decision ID | `WHO-1` |
 | Requirement | R10 |
-| Status | Pending |
-| Owner response | |
-| Decision date | |
+| Status | **Confirmed** (decision confirmed; **implementation / UAT verification pending**) |
+| Owner response | See **2026-11-30 business-owner clarification** below. Role membership alone still does **not** grant approval authority. |
+| Decision date | 2026-11-30 |
 | Decision statement | Option A: the role is RBAC only, and `ReportingManagerCode` approves. Option B: role holders approve. B is not designed. |
 | Options | **A.** Role is RBAC only. A person approves because `TicketApprovals.ApproverCode` is their employee code, not because they hold the new role. No C# role check replaces `CanApproveTicket`. **B.** Role holders become approvers. Not designed. No UAT script. A later choice of B needs a backfill of pending rows whose approver is a reporting manager, and that backfill is not in the plan (§7). |
 | FreeBuff recommendation | No option is recommended. Sequencing: decide this before any other R10 decision. If B, R10 is a different plan and plan §§4–7 are void (second review §9). N9: do not treat option A as the confirmed reading because the approved sentence “The manager approves Service Requests and Change Requests” is already true in code via `ReportingManagerCode`. The plan’s §1 argument that the sentence is already true is not an owner decision. |
 | Consequences and affected plan sections | Option B blocks the R10 plan entirely (plan §13) and voids §§4–7 (second review §9). Option A, if it were later chosen, is the basis for §1, §4.1 (no role check on `CanApproveTicket`), §4.2 (do not edit precedence), §5, §6, §7 rollback item 6, §8 “option A” row, and §11. Plan §11’s wait list names KEY-1, R10-6, and a database where `usp_CreateRole` exists, and says “Do not start option B”. It does not list WHO-1. Plan §13 does list WHO-1. N9 records that contradiction. This register does not close it by following §11. |
 | Dependencies | Before KEY-1, R10-6, UI-1, AUTH-1, QUEUE-1, R10-SCOPE, HEAD-1, IMP-1, and conditional R10-7. |
-| Blocks implementation | Yes. Second review §8 lists WHO-1 first among the R10 blockers. Plan §13: option B blocks the document entirely. N9: an implementer who follows §11 alone would build the role script under option A without this decision. That path is not authorized by this register. |
+| Blocks implementation | **Routing decision confirmed** 2026-11-30. Remaining R10 IDs (KEY-1, UI-1, AUTH-1, …) stay as sequenced. Option B remains undesigned and is **not** selected. |
+
+#### WHO-1 — dated decision entry (2026-11-30)
+
+| Field | Record |
+| :--- | :--- |
+| **Decision** | **SR:** Approval Manager = requester’s **Reporting Manager**. **CR:** Approval authority = **IT Head / HOD**. Do **not** introduce a separate **ITSM Manager** approval authority for these two paths on this clarification. Preserve: role membership alone does not grant approval; existing approver validation controls remain. |
+| **Requirement affected** | R10 / `WHO-1` |
+| **Source** | Business-owner clarification received on **2026-11-30** |
+| **Required validation** | SR → Reporting Manager route; CR → IT Head / HOD route (UAT evidence required; **do not mark PASS without evidence**) |
+| **Status** | Decision confirmed; **implementation / UAT verification pending** |
+| **Conflict notice (additive)** | Earlier WHO-1 / plan wording that effectively routes **both** SR and CR Manager-level approval to `ReportingManagerCode` is **superseded** for CR by this clarification. Prior register Options A/B text above is retained for history; the **binding** routing rule is this dated entry. Baseline Local UAT `SR26110016` evidenced SR Manager pending via reporting manager only — **not** CR IT Head/HOD routing verification under this decision. |
 
 ### KEY-1
 
@@ -521,5 +535,6 @@ R1–R7 tester acceptance is an unaccepted baseline in the second review §8. It
 - `R8-1-RULE`, `R8-6`, and `LATE-1` are marked resolve-together.
 - `AUTH-1` and `UI-1` are marked resolve-together, including the N10 decorative-role consequence.
 - `WHO-1` is marked before every other R10 decision, with option B voiding R10 plan §§4–7.
-- Owner response and decision date are blank on every entry. Status is Pending on every entry.
-- No implementation follows from this file.
+- **As of 2026-11-27 compile:** Owner response and decision date were blank on every entry; Status was Pending on every entry.
+- **As of 2026-11-30 additive update:** `R8-1-RULE` Confirmed; `R8-6` Partially confirmed (replacement); `WHO-1` Confirmed for SR Reporting Manager / CR IT Head-HOD routing (implementation/UAT verification pending). All other inventory IDs remain Pending.
+- No implementation is authorized solely by this file; UAT PASS still requires execution evidence.
