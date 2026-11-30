@@ -22,6 +22,34 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Expect(!ApprovalAuthorityRules.IsOwnRequest("1", "REQ1"),
                 "the literal code 1 is not an approver by itself");
 
+            // Finding 1 — rejection terminal status resolution (approval decision
+            // + lifecycle close). Prefer Rejected; fall back to Cancelled.
+            Expect(
+                RejectionStatusRules.ResolveTerminalStatusName(
+                    new[] { "New", "Pending Approval", "Rejected", "Closed" })
+                == RejectionStatusRules.PreferredStatus,
+                "configured approver rejection uses Rejected when active");
+            Expect(
+                RejectionStatusRules.ResolveTerminalStatusName(
+                    new[] { "New", "Pending Approval", "Cancelled", "Closed" })
+                == RejectionStatusRules.FallbackStatus,
+                "rejection falls back to Cancelled when Rejected is absent");
+            Expect(
+                RejectionStatusRules.ResolveTerminalStatusName(
+                    new[] { "New", "Pending Approval", "In Progress", "Resolved", "Closed" })
+                == null,
+                "rejection refuses when neither Rejected nor Cancelled is active");
+            Expect(
+                RejectionStatusRules.ResolveTerminalStatusName(null) == null,
+                "rejection refuses a null status catalog without inventing a row");
+
+            // WHO-1 Option A: role alone never authorizes; pending ApproverCode does.
+            Expect(!ApprovalAuthorityRules.RoleGrantsApproval("ITManager"),
+                "unauthorized role label does not grant approval");
+            Expect(
+                ApprovalAuthorityRules.IsOwnRequest("AHO464", "AHO464"),
+                "configured-approver SoD still blocks the requester");
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM approval-rule tests passed.");

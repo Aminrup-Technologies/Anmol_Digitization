@@ -318,12 +318,13 @@
             var reasonBox = document.getElementById('<%= txtResolution.ClientID %>');
             var holdBox = document.getElementById('<%= ddlHoldClass.ClientID %>');
             var needsReason = actionName === 'Resolved' || actionName === 'Cancelled'
+                || actionName === 'Reopen'
                 || (actionName === 'In Progress' && currentStatus === 'Resolved');
 
             if (needsReason) {
                 var promptLabel = actionName === 'Resolved' ? 'Resolution summary (required)'
                     : actionName === 'Cancelled' ? 'Cancellation reason (required)'
-                    : 'Reason for returning to processing (required)';
+                    : 'Reopen reason (required)';
                 var reason = window.prompt(promptLabel, reasonBox.value || '');
                 if (reason === null || !reason.trim()) {
                     select.selectedIndex = 0;

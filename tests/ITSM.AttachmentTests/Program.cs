@@ -27,6 +27,7 @@ namespace AnmolDristi.ITSM.AttachmentTests
             ResolutionWithoutAFileStoresNothing();
             ResolutionLimitsMatchCreationLimits();
             ResolutionRulesCoverTenantActorAndReresolution();
+            ResolutionSummaryIsMandatoryAndAttachmentStaysOptional();
             ResolutionAuditTextFitsAndDoesNotStoreThePath();
             ResolutionFileFailureLeavesTheCreationFile();
             ResolutionReplaceDeletesOnlyThePreviousFile();
@@ -452,6 +453,35 @@ namespace AnmolDristi.ITSM.AttachmentTests
             Expect(
                 !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", false, false),
                 "the panel stays hidden for a user who is not the assignee");
+        }
+
+        private static void ResolutionSummaryIsMandatoryAndAttachmentStaysOptional()
+        {
+            Expect(
+                ResolutionSummaryRules.Validate(null) == ResolutionSummaryRules.RequiredMessage,
+                "resolution summary is required");
+            Expect(
+                ResolutionSummaryRules.Validate("   ") == ResolutionSummaryRules.RequiredMessage,
+                "whitespace-only resolution summary is refused");
+            Expect(
+                ResolutionSummaryRules.Validate(new string('x', 1001))
+                == ResolutionSummaryRules.TooLongMessage,
+                "resolution summary above 1000 characters is refused");
+            Expect(ResolutionSummaryRules.Validate("Fixed the printer.") == null,
+                "a non-empty resolution summary is accepted");
+
+            // Sequence (R8 option b): status becomes Resolved first; optional
+            // file panel appears only afterward for the assignee.
+            Expect(
+                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true, false),
+                "attachment control is hidden before the ticket is Resolved");
+            Expect(
+                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, false),
+                "optional attachment appears after Resolved for the assignee");
+            Expect(
+                ResolutionAttachmentRules.AuthorizeActor("agent", "agent", "In Progress")
+                == ResolutionAttachmentRules.NotResolved,
+                "attachment storage is refused before Resolved");
         }
 
         private static void ResolutionAuditTextFitsAndDoesNotStoreThePath()

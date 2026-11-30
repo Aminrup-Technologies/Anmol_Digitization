@@ -87,12 +87,17 @@ namespace AnmolDristi.ITSM.BLL
                             "Cannot modify a ticket in terminal status: " + currentStatus.Name);
                     }
 
+                    var now = DateTime.Now;
                     var allowed = TicketActionPolicy.AllowedTargetNames(
                         currentStatus.Name,
                         currentStatus.IsTerminal,
                         actorCode,
                         ticket.RequesterCode,
-                        ticket.AssigneeCode);
+                        ticket.AssigneeCode,
+                        ticket.CompanyId,
+                        ticket.CompanyId,
+                        ticket.ResolvedOn,
+                        now);
                     if (!allowed.Contains(targetStatus.Name))
                     {
                         return TicketUpdateResult.Fail(
@@ -100,22 +105,15 @@ namespace AnmolDristi.ITSM.BLL
                             + "' to '" + targetStatus.Name + "'.");
                     }
 
-                    var now = DateTime.Now;
                     string detail = null;
                     var text = resolutionText == null ? string.Empty : resolutionText.Trim();
 
                     if (targetStatus.Name == "Resolved")
                     {
-                        if (text.Length == 0)
+                        var summaryError = ResolutionSummaryRules.Validate(text);
+                        if (summaryError != null)
                         {
-                            return TicketUpdateResult.Fail(
-                                "Resolution text is required when marking a ticket as Resolved.");
-                        }
-
-                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
-                        {
-                            return TicketUpdateResult.Fail(
-                                "Resolution summary must be 1000 characters or fewer.");
+                            return TicketUpdateResult.Fail(summaryError);
                         }
 
                         var previous = ticket.ResolutionText == null
@@ -744,6 +742,30 @@ namespace AnmolDristi.ITSM.BLL
                             "No pending approval found for this approver on this ticket.");
                     }
 
+                    // Resolve the terminal lifecycle status before mutating
+                    // approval rows so a missing Rejected/Cancelled catalog
+                    // entry cannot leave a partial in-memory change set.
+                    var activeStatusNames = context.TicketStatuses
+                        .AsNoTracking()
+                        .Where(s => s.IsActive)
+                        .Select(s => s.Name)
+                        .ToList();
+                    var terminalStatusName = RejectionStatusRules.ResolveTerminalStatusName(
+                        activeStatusNames);
+                    if (terminalStatusName == null)
+                    {
+                        return TicketUpdateResult.Fail(
+                            RejectionStatusRules.MissingStatusesMessage);
+                    }
+
+                    var rejectedStatus = context.TicketStatuses
+                        .FirstOrDefault(s => s.Name == terminalStatusName && s.IsActive);
+                    if (rejectedStatus == null)
+                    {
+                        return TicketUpdateResult.Fail(
+                            RejectionStatusRules.MissingStatusesMessage);
+                    }
+
                     var now = DateTime.Now;
                     approval.ApprovalStatus = "Rejected";
                     approval.ActionedOn = now;
@@ -762,16 +784,6 @@ namespace AnmolDristi.ITSM.BLL
                             "Closed because the ticket was rejected at another approval level.";
                     }
 
-                    var rejectedStatus = context.TicketStatuses
-                        .FirstOrDefault(s => s.Name == "Rejected" && s.IsActive)
-                        ?? context.TicketStatuses
-                            .FirstOrDefault(s => s.Name == "Cancelled" && s.IsActive);
-                    if (rejectedStatus == null)
-                    {
-                        return TicketUpdateResult.Fail(
-                            "Rejected is not an active status. The rejection was not saved.");
-                    }
-
                     ticket.StatusId = rejectedStatus.Id;
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = approverCode;
@@ -787,6 +799,7 @@ namespace AnmolDristi.ITSM.BLL
                         now);
                     if (auditError != null)
                     {
+                        transaction.Rollback();
                         return TicketUpdateResult.Fail(auditError);
                     }
 
