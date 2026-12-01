@@ -12,6 +12,11 @@
 // Why:  Hidden tabs must not be invocable via crafted postback.
 //       The security boundary is the authorization check inside BindQueue,
 //       not the HTML/server-control visibility.
+// When: 2026-12-01
+// What: AUTH-1 — Approvals tab when ITSM.Approval.View OR company-scoped
+//       pending ApproverCode rows (ApprovalQueueVisibilityRules). Queue
+//       contents stay GetApprovalQueue (own pending only).
+// Why: Mapped L1 could approve by id but could not discover the tab.
 // ========================================================================
 
 using System;
@@ -57,13 +62,14 @@ namespace AnmolDristi.ITSM.UI
         /// RBAC permissions. UI visibility is NOT the security boundary —
         /// each service method enforces its own predicate independently.
         /// ITSM.Queue.View gates My Queue and All Open.
-        /// ITSM.Approval.View gates Pending Approvals.
+        /// AUTH-1: Pending Approvals when ITSM.Approval.View OR the actor
+        /// has company-scoped pending ApproverCode rows. Role alone does not.
         /// My Tickets is visible to all authenticated employees.
         /// </summary>
         private void ApplyTabVisibility()
         {
             bool hasQueueView = HasPermission("ITSM.Queue.View");
-            bool hasApprovalView = HasPermission("ITSM.Approval.View");
+            bool canAccessApprovals = CanAccessApprovalsTab();
 
             tabMyQueue.Visible = hasQueueView;
             tabAllOpen.Visible = hasQueueView;
@@ -71,7 +77,7 @@ namespace AnmolDristi.ITSM.UI
             // Digitization mapped-agent unassigned queue is also shown here.
             tabUnassigned.Visible = true;
             tabMyTickets.Visible = true; // all authenticated employees
-            tabApprovals.Visible = hasApprovalView;
+            tabApprovals.Visible = canAccessApprovals;
         }
 
         /// <summary>
@@ -254,13 +260,37 @@ namespace AnmolDristi.ITSM.UI
                 case "AllOpen":
                     return HasPermission("ITSM.Queue.View");
                 case "Approvals":
-                    return HasPermission("ITSM.Approval.View");
+                    return CanAccessApprovalsTab();
                 case "Unassigned":
                 case "MyTickets":
                     return true; // membership / requester predicates are in BLL
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// AUTH-1: Approval.View (admin) or pending mapped ApproverCode in
+        /// the actor company. Does not grant Agent/Queue view or approve-all.
+        /// No broad catch — failures surface like other BLL calls on this page.
+        /// </summary>
+        private bool CanAccessApprovalsTab()
+        {
+            bool hasApprovalView = HasPermission("ITSM.Approval.View");
+            if (hasApprovalView)
+            {
+                return true;
+            }
+
+            var workman = Session["WORKMAN"] as string;
+            if (string.IsNullOrWhiteSpace(workman))
+            {
+                return false;
+            }
+
+            return ApprovalQueueVisibilityRules.CanAccessApprovalsTab(
+                hasApprovalViewPermission: false,
+                hasPendingMappedApprovals: new TicketListService().HasPendingApprovals(workman));
         }
 
         private TicketListFilter BuildFilter()

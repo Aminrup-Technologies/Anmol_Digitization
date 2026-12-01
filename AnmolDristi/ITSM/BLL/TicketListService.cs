@@ -152,6 +152,43 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// AUTH-1: true when the actor has at least one Pending
+        /// TicketApprovals row on a ticket in their company. Used with
+        /// ITSM.Approval.View to open the Approvals tab without a role grant.
+        /// Does not authorize approve — CanApproveTicket still checks the row.
+        /// Company filter is an explicit Tickets join (same as GetApprovalQueue),
+        /// not a navigation null-check that could widen or client-eval.
+        /// </summary>
+        public bool HasPendingApprovals(string approverCode)
+        {
+            if (string.IsNullOrWhiteSpace(approverCode))
+            {
+                return false;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(approverCode);
+            if (companyId <= 0)
+            {
+                return false;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                return context.TicketApprovals
+                    .AsNoTracking()
+                    .Where(a => a.ApproverCode == approverCode
+                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
+                    .Join(
+                        context.Tickets.AsNoTracking()
+                            .Where(t => t.CompanyId == companyId),
+                        approval => approval.TicketId,
+                        ticket => ticket.Id,
+                        (approval, ticket) => approval.Id)
+                    .Any();
+            }
+        }
+
         public List<TicketListItemDto> GetApprovalQueue(string approverCode)
         {
             var companyId = ItsmTenantContext.ResolveCompanyId(approverCode);
@@ -162,10 +199,14 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
+                // Own ApproverCode + Pending only; company via BuildQueueQuery.
+                // Admin Approval.View opens the tab but does not widen this set.
+                // Branch UI filter is intentionally not applied here — existing
+                // approval discovery is company + ApproverCode, not session branch.
                 var query = context.TicketApprovals
                     .AsNoTracking()
                     .Where(a => a.ApproverCode == approverCode
-                                && a.ApprovalStatus == "Pending")
+                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
                     .Join(
                         BuildQueueQuery(context, null, companyId),
                         approval => approval.TicketId,

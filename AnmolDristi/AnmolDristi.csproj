@@ -1638,6 +1638,7 @@
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
+    <Compile Include="ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
     <Compile Include="ITSM\BLL\TicketAttachmentService.cs" />
     <Compile Include="ITSM\UI\ItsmAttachmentFeedback.cs" />
     <Compile Include="ITSM\UI\CreateTicket.aspx.cs">
