@@ -3,12 +3,34 @@ using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi.ITSM.ApprovalRulesTests
 {
+    /// <summary>
+    /// Pure approval authority + AUTH-1 Approvals-tab discovery gate.
+    /// Does not exercise EF6 GetApprovalQueue / HasPendingApprovals /
+    /// CanApproveTicket. No database, IIS, or browser.
+    /// </summary>
     internal static class Program
     {
         private static int _failures;
 
         private static int Main()
         {
+            ExistingApprovalAuthorityPolicy();
+            RejectionTerminalStatusResolution();
+            Auth1ApprovalsTabDiscovery();
+
+            if (_failures == 0)
+            {
+                Console.WriteLine("All ITSM approval-rule tests passed.");
+                return 0;
+            }
+
+            Console.WriteLine(_failures + " ITSM approval-rule test(s) failed.");
+            return 1;
+        }
+
+        private static void ExistingApprovalAuthorityPolicy()
+        {
+            // Production: ApprovalAuthorityRules (WHO-1 Option A).
             Expect(!ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey),
                 "ITSM_Manager does not grant approval");
             Expect(!ApprovalAuthorityRules.RoleGrantsApproval("ITSM_Agent")
@@ -21,9 +43,16 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 "a different employee is not treated as the requester");
             Expect(!ApprovalAuthorityRules.IsOwnRequest("1", "REQ1"),
                 "the literal code 1 is not an approver by itself");
+            Expect(!ApprovalAuthorityRules.RoleGrantsApproval("ITManager"),
+                "unauthorized role label does not grant approval");
+            Expect(
+                ApprovalAuthorityRules.IsOwnRequest("AHO464", "AHO464"),
+                "configured-approver SoD still blocks the requester");
+        }
 
-            // Finding 1 — rejection terminal status resolution (approval decision
-            // + lifecycle close). Prefer Rejected; fall back to Cancelled.
+        private static void RejectionTerminalStatusResolution()
+        {
+            // Production: RejectionStatusRules (unchanged by AUTH-1).
             Expect(
                 RejectionStatusRules.ResolveTerminalStatusName(
                     new[] { "New", "Pending Approval", "Rejected", "Closed" })
@@ -42,22 +71,35 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Expect(
                 RejectionStatusRules.ResolveTerminalStatusName(null) == null,
                 "rejection refuses a null status catalog without inventing a row");
+        }
 
-            // WHO-1 Option A: role alone never authorizes; pending ApproverCode does.
-            Expect(!ApprovalAuthorityRules.RoleGrantsApproval("ITManager"),
-                "unauthorized role label does not grant approval");
+        /// <summary>
+        /// Production path under test: ApprovalQueueVisibilityRules.CanAccessApprovalsTab
+        /// (wired from TicketList.CanAccessApprovalsTab). The bool
+        /// hasPendingMappedApprovals is supplied in production by
+        /// TicketListService.HasPendingApprovals (company-scoped EF query) —
+        /// that query is not executed here.
+        /// </summary>
+        private static void Auth1ApprovalsTabDiscovery()
+        {
             Expect(
-                ApprovalAuthorityRules.IsOwnRequest("AHO464", "AHO464"),
-                "configured-approver SoD still blocks the requester");
-
-            if (_failures == 0)
-            {
-                Console.WriteLine("All ITSM approval-rule tests passed.");
-                return 0;
-            }
-
-            Console.WriteLine(_failures + " ITSM approval-rule test(s) failed.");
-            return 1;
+                ApprovalQueueVisibilityRules.CanAccessApprovalsTab(true, false),
+                "Approval.View alone opens Approvals tab");
+            Expect(
+                ApprovalQueueVisibilityRules.CanAccessApprovalsTab(true, true),
+                "Approval.View with pending flag still opens Approvals tab");
+            Expect(
+                ApprovalQueueVisibilityRules.CanAccessApprovalsTab(false, true),
+                "pending-mapped flag alone opens Approvals tab without Approval.View");
+            Expect(
+                !ApprovalQueueVisibilityRules.CanAccessApprovalsTab(false, false),
+                "neither Approval.View nor pending-mapped flag denies Approvals tab");
+            // Role is not an input to CanAccessApprovalsTab; role-only IT Manager
+            // maps to (false, false) and is denied tab discovery only.
+            Expect(
+                !ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey)
+                && !ApprovalQueueVisibilityRules.CanAccessApprovalsTab(false, false),
+                "ITSM_Manager role alone does not open Approvals tab");
         }
 
         private static void Expect(bool condition, string message)
