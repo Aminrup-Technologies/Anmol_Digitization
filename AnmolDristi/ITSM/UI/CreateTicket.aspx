@@ -34,6 +34,11 @@
               file does not cancel submit; the server reports it after
               the ticket exists.
      Why:     Attachments are optional and must not block ticket creation.
+     When:    2026-12-02
+     What:    Expanded CSS media queries for phone/tablet option cards,
+              fields, and submit row. Server-control IDs unchanged.
+     Why:     Tester Finding 3 — create flow needed denser-friendly layout
+              on 360–430px widths beyond the prior 767px card tweak.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Create Ticket" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="CreateTicket.aspx.cs"
@@ -287,12 +292,62 @@
         }
         .itsm-ct__lock-msg i { font-size: 11px; }
 
+        /* Narrow phones first (360–430 class widths) */
+        @media (max-width: 430px) {
+            .itsm-ct__options {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .itsm-ct__option {
+                min-height: 64px;
+                padding: 10px 8px;
+            }
+            .itsm-ct__option-name {
+                font-size: 12px;
+            }
+            .itsm-ct__field-input {
+                max-width: 100%;
+            }
+            .itsm-ct__actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .itsm-ct__submit,
+            .itsm-ct__cancel {
+                width: 100%;
+                text-align: center;
+            }
+        }
+
+        /* Phone + phablet through 767 */
         @media (max-width: 767px) {
             .itsm-ct__options {
-                grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+                grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
             }
-            .itsm-ct__btn { width: 100%; justify-content: flex-start; }
+            .itsm-ct__btn {
+                width: 100%;
+                justify-content: flex-start;
+            }
+            .itsm-ct__field-input {
+                max-width: 100%;
+            }
+            .itsm-ct__actions {
+                flex-wrap: wrap;
+            }
+            .itsm-ct__heading {
+                font-size: 13px;
+            }
         }
+
+        /* Tablet (covers 768×1024) */
+        @media (min-width: 768px) and (max-width: 1024px) {
+            .itsm-ct__options {
+                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            }
+            .itsm-ct__field-input {
+                max-width: 100%;
+            }
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .itsm-ct__option, .itsm-ct__btn {
                 transition: none;

@@ -14,6 +14,10 @@
               from Ticket.CompanyId. Session gate is WORKMAN + USERID + BRANCH.
      Why:    Actor CompanyId is not ticket tenant. Shared-service agents
               process authorized tickets across companies.
+     When:    2026-12-02
+     What:    Focused CSS media queries for phone/tablet detail, actions,
+              attachments, and chat drawer. Server-control IDs unchanged.
+     Why:     Tester Finding 3 — action panel and meta grid were desktop-first.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Ticket Detail" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="TicketDetail.aspx.cs"
@@ -306,6 +310,76 @@
         .chat-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
         .chat-compose { border-top: 1px solid #e5e7eb; padding: 10px; background: #f0f2f5; }
         .chat-compose .form-control { margin-bottom: 8px; }
+
+        /* Phone + phablet (covers 360×800, 390×844, 430×932) */
+        @media (max-width: 767px) {
+            .ticket-detail-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .ticket-number {
+                font-size: 16px;
+            }
+            .tenant-badge-bar {
+                flex-wrap: wrap;
+            }
+            .ticket-meta {
+                grid-template-columns: 1fr;
+            }
+            .detail-section {
+                padding: 12px;
+            }
+            .action-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .action-row .form-group,
+            .action-row .form-control,
+            .action-row select,
+            .action-row input,
+            .action-row textarea {
+                width: 100% !important;
+                max-width: 100%;
+            }
+            .attach-card {
+                width: 100%;
+                max-width: 100%;
+            }
+            .attach-viewer {
+                padding: 8px;
+            }
+            .attach-viewer-panel {
+                height: 92vh;
+                border-radius: 4px;
+            }
+            .chat-drawer {
+                width: 100%;
+            }
+            .chat-toggle {
+                top: auto;
+                bottom: 16px;
+            }
+            .audit-table {
+                display: block;
+                width: 100%;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+        }
+
+        /* Tablet (covers 768×1024) */
+        @media (min-width: 768px) and (max-width: 1024px) {
+            .ticket-meta {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .chat-drawer {
+                width: 360px;
+            }
+            .attach-card {
+                width: calc(50% - 6px);
+                max-width: 280px;
+            }
+        }
     </style>
     <script type="text/javascript">
         // R5: Selecting a status action is the trigger; mandatory input and
