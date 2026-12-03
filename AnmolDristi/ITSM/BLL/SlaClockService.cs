@@ -1,6 +1,14 @@
 // ========================================================================
 // When: 2026-11-26 / 2026-11-29
 // What: Bind/pause/stop Response+Resolution ticket SLA clocks (R7.1).
+//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause then
+//       stop every still-running clock with StopReason = terminal status.
+//       2026-12-03: ResumeClock tenant-gates calendar via SlaCalendar.CompanyId
+//       (AsNoTracking Select DTO); fail-closed for approval/status resume;
+//       stop/reject paths finalise pause without foreign due calc.
+//       2026-12-03: OnStatusChanged / OnApprovalCompleted validate every
+//       running clock's Snapshot+Policy ownership (PolicyId match) via
+//       SlaClockPolicyOwnershipRules — invalid chain aborts the transaction.
 // Why:  Immutable snapshots at create; lifecycle hooks share one transaction.
 //       Snapshot insert serializes with calendar admin via SlaCalendarConcurrency.
 //       No System.Web.
@@ -49,6 +57,8 @@ namespace AnmolDristi.ITSM.BLL
     {
         public const string StopReasonResponseEvent = "ResponseEvent";
         public const string StopReasonResolved = "Resolved";
+        // Rejection stop reasons are the terminal status name (Rejected or
+        // Cancelled) from RejectionStatusRules — see OnTicketRejected.
 
         /// <summary>
         /// Bind Response + Resolution clocks for a newly persisted ticket.
@@ -231,16 +241,11 @@ namespace AnmolDristi.ITSM.BLL
                 return;
             }
 
-            var snapshotIds = clocks.Select(c => c.SnapshotId).Distinct().ToList();
-            var snapshots = context.SlaPolicySnapshots
-                .Where(s => snapshotIds.Contains(s.Id))
-                .ToList();
-            var policyIds = snapshots.Select(s => s.PolicyId).Distinct().ToList();
-            var pauseNames = context.SlaPolicyPauseStatuses
-                .AsNoTracking()
-                .Where(p => policyIds.Contains(p.PolicyId))
-                .Select(p => new { p.PolicyId, p.StatusName })
-                .ToList();
+            var companyId = ticket.CompanyId.Value;
+            // Validates every running clock's Snapshot+Policy chain first —
+            // never continues with an empty pause list for a broken binding.
+            var pauseNamesByPolicyId = LoadValidatedPauseNamesByPolicy(
+                context, clocks, companyId);
 
             foreach (var clock in clocks)
             {
@@ -249,15 +254,12 @@ namespace AnmolDristi.ITSM.BLL
                     continue;
                 }
 
-                var snap = snapshots.FirstOrDefault(s => s.Id == clock.SnapshotId);
-                if (snap == null)
+                List<string> configured;
+                if (!pauseNamesByPolicyId.TryGetValue(clock.PolicyId, out configured))
                 {
-                    continue;
+                    configured = new List<string>();
                 }
 
-                var configured = pauseNames
-                    .Where(p => p.PolicyId == snap.PolicyId)
-                    .Select(p => p.StatusName);
                 var wasPaused = SlaPolicyRules.IsPauseStatus(configured, previousStatusName);
                 var nowPaused = SlaPolicyRules.IsPauseStatus(configured, newStatusName);
 
@@ -267,7 +269,7 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 else if (wasPaused && !nowPaused && clock.PausedAt.HasValue)
                 {
-                    ResumeClock(context, clock, now);
+                    RequireResumeClock(context, clock, now);
                 }
             }
 
@@ -283,6 +285,141 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             new SlaMonitorService().EvaluateTicketClocks(context, ticket.Id, ticket.CompanyId.Value, now);
+        }
+
+        /// <summary>
+        /// Final-approval hook: resume company-scoped clocks that were paused
+        /// under a configured pause status (typically Pending Approval) when
+        /// the ticket moves to <paramref name="newStatusName"/>. Does
+        /// <b>not</b> stop Response or Resolution — that is intentional;
+        /// <see cref="OnStatusChanged"/> must not be reused here because an
+        /// In Progress transition would stop Response for a qualifying actor.
+        /// Already-stopped clocks are untouched. Same EF context/transaction
+        /// as ApproveTicket.
+        /// </summary>
+        public void OnApprovalCompleted(
+            ItsmDbContext context,
+            Ticket ticket,
+            string previousStatusName,
+            string newStatusName,
+            DateTime now)
+        {
+            if (context == null || ticket == null || !ticket.CompanyId.HasValue)
+            {
+                return;
+            }
+
+            if (!SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                anyApprovalsStillPending: false,
+                previousStatusName: previousStatusName))
+            {
+                return;
+            }
+
+            var clocks = context.TicketSlaClocks
+                .Where(c => c.TicketId == ticket.Id && c.CompanyId == ticket.CompanyId.Value)
+                .ToList();
+            if (clocks.Count == 0)
+            {
+                return;
+            }
+
+            var companyId = ticket.CompanyId.Value;
+            // Same ownership gate as OnStatusChanged — invalid chain aborts
+            // ApproveTicket (status/approval/audit not committed).
+            var pauseNamesByPolicyId = LoadValidatedPauseNamesByPolicy(
+                context, clocks, companyId);
+
+            // Deliberately omit StopResponseClock / StopResolutionClock.
+            // SlaApprovalCompletionRules.ShouldStopResponseClock() is false.
+            foreach (var clock in clocks)
+            {
+                if (clock.StoppedAt.HasValue)
+                {
+                    continue;
+                }
+
+                List<string> configured;
+                if (!pauseNamesByPolicyId.TryGetValue(clock.PolicyId, out configured))
+                {
+                    configured = new List<string>();
+                }
+
+                var wasPaused = SlaPolicyRules.IsPauseStatus(configured, previousStatusName);
+                var nowPaused = SlaPolicyRules.IsPauseStatus(configured, newStatusName);
+
+                if (SlaApprovalCompletionRules.ShouldResumePausedClock(
+                    clock.StoppedAt,
+                    clock.PausedAt,
+                    wasPaused,
+                    nowPaused))
+                {
+                    // Fail closed: ApproveTicket catches and rolls back.
+                    RequireResumeClock(context, clock, now);
+                }
+            }
+
+            new SlaMonitorService().EvaluateTicketClocks(
+                context, ticket.Id, companyId, now);
+        }
+
+        /// <summary>
+        /// RejectTicket hook: stop every still-running company-scoped clock at
+        /// <paramref name="now"/>. Finalises an active pause via
+        /// <see cref="ResumeClock"/> first so no stopped row keeps PausedAt.
+        /// StopReason is the terminal status name (Rejected preferred, else
+        /// Cancelled). Already-stopped clocks are not overwritten. Same EF
+        /// context/transaction as the caller.
+        /// </summary>
+        public void OnTicketRejected(
+            ItsmDbContext context,
+            Ticket ticket,
+            string terminalStatusName,
+            DateTime now)
+        {
+            if (context == null || ticket == null || !ticket.CompanyId.HasValue)
+            {
+                return;
+            }
+
+            var stopReason = SlaRejectionClockRules.ResolveStopReason(terminalStatusName);
+            if (stopReason == null)
+            {
+                return;
+            }
+
+            var clocks = context.TicketSlaClocks
+                .Where(c => c.TicketId == ticket.Id && c.CompanyId == ticket.CompanyId.Value)
+                .ToList();
+            if (clocks.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var clock in clocks)
+            {
+                if (!SlaRejectionClockRules.ShouldStopClock(clock.StoppedAt))
+                {
+                    continue;
+                }
+
+                var clockStart = clock.ClockStart;
+
+                if (clock.PausedAt.HasValue)
+                {
+                    // Tenant gate applies; rejection still stops even when the
+                    // calendar cannot safely adjust dues.
+                    ResumeOrFinalizePauseForStop(context, clock, now);
+                }
+
+                clock.StoppedAt = now;
+                clock.StopReason = stopReason;
+                clock.ClockStart = clockStart;
+            }
+
+            // Stopped clocks are skipped by EvaluateClock — no new warning/breach.
+            new SlaMonitorService().EvaluateTicketClocks(
+                context, ticket.Id, ticket.CompanyId.Value, now);
         }
 
         public void OnCommentAdded(
@@ -401,7 +538,7 @@ namespace AnmolDristi.ITSM.BLL
 
             if (clock.PausedAt.HasValue)
             {
-                ResumeClock(context, clock, now);
+                ResumeOrFinalizePauseForStop(context, clock, now);
             }
 
             clock.StoppedAt = now;
@@ -422,7 +559,7 @@ namespace AnmolDristi.ITSM.BLL
 
             if (clock.PausedAt.HasValue)
             {
-                ResumeClock(context, clock, now);
+                ResumeOrFinalizePauseForStop(context, clock, now);
             }
 
             clock.StoppedAt = now;
@@ -430,32 +567,164 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
+        /// For every running clock: require Snapshot exists, Snapshot.CompanyId
+        /// and Policy.CompanyId match the ticket company,
+        /// Snapshot.PolicyId == TicketSlaClock.PolicyId, and
+        /// Snapshot.CalendarVersionId == TicketSlaClock.CalendarVersionId.
+        /// Throws on any invalid chain (shared by OnStatusChanged and
+        /// OnApprovalCompleted). Valid policies with zero pause rows yield an
+        /// empty list for that PolicyId.
+        /// </summary>
+        private static Dictionary<int, List<string>> LoadValidatedPauseNamesByPolicy(
+            ItsmDbContext context,
+            IList<TicketSlaClock> clocks,
+            int companyId)
+        {
+            var running = clocks
+                .Where(c => !c.StoppedAt.HasValue)
+                .ToList();
+            if (running.Count == 0)
+            {
+                return new Dictionary<int, List<string>>();
+            }
+
+            var snapshotIds = running.Select(c => c.SnapshotId).Distinct().ToList();
+            var policyIds = running.Select(c => c.PolicyId).Distinct().ToList();
+
+            var snapshots = context.SlaPolicySnapshots.AsNoTracking()
+                .Where(s => snapshotIds.Contains(s.Id))
+                .Select(s => new
+                {
+                    s.Id,
+                    s.CompanyId,
+                    s.PolicyId,
+                    s.CalendarVersionId
+                })
+                .ToList();
+
+            var policies = context.SlaPolicies.AsNoTracking()
+                .Where(p => policyIds.Contains(p.Id))
+                .Select(p => new
+                {
+                    p.Id,
+                    p.CompanyId
+                })
+                .ToList();
+
+            foreach (var clock in running)
+            {
+                var snap = snapshots.FirstOrDefault(s => s.Id == clock.SnapshotId);
+                var policy = policies.FirstOrDefault(p => p.Id == clock.PolicyId);
+
+                var valid = SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    companyId,
+                    clock.PolicyId,
+                    clock.CalendarVersionId,
+                    snap == null ? (int?)null : snap.CompanyId,
+                    snap == null ? (int?)null : snap.PolicyId,
+                    snap == null ? (int?)null : snap.CalendarVersionId,
+                    policy == null ? (int?)null : policy.CompanyId);
+
+                if (SlaClockPolicyOwnershipRules.MustFailTransition(
+                    clockIsStopped: false,
+                    relationshipValid: valid))
+                {
+                    throw new InvalidOperationException(
+                        SlaClockPolicyOwnershipRules.InvalidRelationshipMessage);
+                }
+            }
+
+            // All running clocks valid — empty pause list is legitimate.
+            // Tenant isolation: only pause rows owned by company-scoped policy.
+            var pauseRows = context.SlaPolicyPauseStatuses.AsNoTracking()
+                .Where(p => policyIds.Contains(p.PolicyId)
+                    && p.Policy != null
+                    && p.Policy.CompanyId == companyId)
+                .Select(p => new { p.PolicyId, p.StatusName })
+                .ToList();
+
+            var result = new Dictionary<int, List<string>>();
+            foreach (var policyId in policyIds)
+            {
+                result[policyId] = pauseRows
+                    .Where(p => p.PolicyId == policyId)
+                    .Select(p => p.StatusName)
+                    .ToList();
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Resume paths that must not leave a clock paused with stale dues
+        /// (status change, approval completion). Throws when the calendar is
+        /// missing or not owned by <see cref="TicketSlaClock.CompanyId"/>.
+        /// </summary>
+        private static void RequireResumeClock(
+            ItsmDbContext context,
+            TicketSlaClock clock,
+            DateTime now)
+        {
+            var outcome = ResumeClock(context, clock, now);
+            if (SlaClockResumeRules.ShouldFailApprovalTransaction(outcome)
+                || outcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+            {
+                throw new InvalidOperationException(
+                    SlaClockResumeRules.CalendarUnavailableMessage);
+            }
+        }
+
+        /// <summary>
+        /// Stop / rejection paths: tenant gate still applies for due dates,
+        /// but the pause is finalised and the stop proceeds when the calendar
+        /// is unusable (never compute dues from a cross-company calendar).
+        /// </summary>
+        private static void ResumeOrFinalizePauseForStop(
+            ItsmDbContext context,
+            TicketSlaClock clock,
+            DateTime now)
+        {
+            var outcome = ResumeClock(context, clock, now);
+            if (outcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+            {
+                var pausedAt = clock.PausedAt;
+                var accumulated = clock.AccumulatedPauseMinutes;
+                SlaClockResumeRules.FinalizePauseWithoutDueAdjustment(
+                    ref pausedAt, ref accumulated, now);
+                clock.PausedAt = pausedAt;
+                clock.AccumulatedPauseMinutes = accumulated;
+            }
+        }
+
+        /// <summary>
         /// Resume from pause: remaining = business hours still between PausedAt and
         /// the frozen TargetDue/WarningDue. Does NOT re-add the full target.
+        /// Calendar version must belong to <paramref name="clock"/>.CompanyId
+        /// via parent <c>SlaCalendar.CompanyId</c>. On missing/cross-company
+        /// calendar: leaves PausedAt and dues unchanged and returns
+        /// <see cref="SlaClockResumeRules.ResumeOutcome.CalendarUnavailable"/>.
         /// </summary>
-        internal static void ResumeClock(ItsmDbContext context, TicketSlaClock clock, DateTime now)
+        internal static SlaClockResumeRules.ResumeOutcome ResumeClock(
+            ItsmDbContext context,
+            TicketSlaClock clock,
+            DateTime now)
         {
             if (!clock.PausedAt.HasValue)
             {
-                return;
+                return SlaClockResumeRules.ResumeOutcome.NotPaused;
+            }
+
+            var calendarDto = LoadOwnedCalendarDto(
+                context, clock.CalendarVersionId, clock.CompanyId);
+            if (calendarDto == null)
+            {
+                return SlaClockResumeRules.ResumeOutcome.CalendarUnavailable;
             }
 
             var pausedAt = clock.PausedAt.Value;
             var pausedMinutes = (int)Math.Max(0, (now - pausedAt).TotalMinutes);
             clock.AccumulatedPauseMinutes += pausedMinutes;
 
-            var version = context.SlaCalendarVersions
-                .Include(v => v.BusinessHours)
-                .Include(v => v.Holidays)
-                .Include(v => v.Calendar)
-                .FirstOrDefault(v => v.Id == clock.CalendarVersionId);
-            if (version == null)
-            {
-                clock.PausedAt = null;
-                return;
-            }
-
-            var calendarDto = ToCalendarDto(version);
             var targetDue = clock.TargetDue;
             var warningDue = clock.WarningDue;
             SlaBusinessTimeCalculator.ResumeDueDates(
@@ -463,6 +732,66 @@ namespace AnmolDristi.ITSM.BLL
             clock.PausedAt = null;
             clock.TargetDue = targetDue;
             clock.WarningDue = warningDue;
+            return SlaClockResumeRules.ResumeOutcome.Resumed;
+        }
+
+        /// <summary>
+        /// EF6 AsNoTracking Select projection of a calendar version that is
+        /// owned by <paramref name="clockCompanyId"/> through SlaCalendar.
+        /// </summary>
+        private static SlaCalendarVersionDto LoadOwnedCalendarDto(
+            ItsmDbContext context,
+            int calendarVersionId,
+            int clockCompanyId)
+        {
+            var projected = context.SlaCalendarVersions.AsNoTracking()
+                .Where(v => v.Id == calendarVersionId
+                    && v.Calendar != null
+                    && v.Calendar.CompanyId == clockCompanyId)
+                .Select(v => new
+                {
+                    v.Id,
+                    CalendarCompanyId = v.Calendar.CompanyId,
+                    TimeZoneId = v.Calendar.TimeZoneId,
+                    Hours = v.BusinessHours.Select(h => new
+                    {
+                        h.DayOfWeek,
+                        h.OpenTime,
+                        h.CloseTime
+                    }),
+                    Holidays = v.Holidays.Select(h => h.HolidayDate)
+                })
+                .FirstOrDefault();
+
+            if (projected == null
+                || !SlaClockResumeRules.AcceptsCalendarVersion(
+                    calendarVersionId, projected.Id)
+                || !SlaClockResumeRules.AcceptsCalendarForClock(
+                    clockCompanyId, projected.CalendarCompanyId))
+            {
+                return null;
+            }
+
+            var tz = !string.IsNullOrWhiteSpace(projected.TimeZoneId)
+                ? projected.TimeZoneId
+                : "India Standard Time";
+
+            return new SlaCalendarVersionDto
+            {
+                Id = projected.Id,
+                TimeZoneId = tz,
+                Hours = projected.Hours
+                    .Select(h => new SlaHoursWindow
+                    {
+                        DayOfWeek = h.DayOfWeek,
+                        OpenTime = h.OpenTime,
+                        CloseTime = h.CloseTime
+                    })
+                    .ToList(),
+                Holidays = projected.Holidays
+                    .Select(d => d.Date)
+                    .ToList()
+            };
         }
 
         private static void AddClock(

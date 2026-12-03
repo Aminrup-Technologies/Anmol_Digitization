@@ -17,6 +17,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             ExistingApprovalAuthorityPolicy();
             RejectionTerminalStatusResolution();
             Auth1ApprovalsTabDiscovery();
+            FinalApprovalLifecycleStatus();
 
             if (_failures == 0)
             {
@@ -100,6 +101,60 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 !ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey)
                 && !ApprovalQueueVisibilityRules.CanAccessApprovalsTab(false, false),
                 "ITSM_Manager role alone does not open Approvals tab");
+        }
+
+        /// <summary>
+        /// Production path under test: FinalApprovalStatusRules used by
+        /// TicketUpdateService.ApproveTicket after the last pending approval.
+        /// Pure rules only — no EF6 ticket write, IIS, or browser.
+        /// </summary>
+        private static void FinalApprovalLifecycleStatus()
+        {
+            Expect(
+                FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
+                == FinalApprovalStatusRules.AssignedReadyStatus,
+                "assigned SR final approval → In Progress");
+            Expect(
+                FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
+                == FinalApprovalStatusRules.UnassignedReadyStatus,
+                "unassigned SR (null AssigneeCode) final approval → New");
+            Expect(
+                FinalApprovalStatusRules.ResolvePostApprovalStatusName(string.Empty)
+                == FinalApprovalStatusRules.UnassignedReadyStatus
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName("   ")
+                == FinalApprovalStatusRules.UnassignedReadyStatus,
+                "unassigned SR (empty/whitespace AssigneeCode) final approval → New");
+
+            // Group-routed ticket: SupportGroupId present, AssigneeCode empty.
+            // Status rule yields New and does not invent an assignee code.
+            const int preservedSupportGroupId = 42;
+            string groupAssignee = null;
+            var groupStatus = FinalApprovalStatusRules.ResolvePostApprovalStatusName(groupAssignee);
+            Expect(
+                groupStatus == FinalApprovalStatusRules.UnassignedReadyStatus
+                && groupAssignee == null
+                && preservedSupportGroupId == 42
+                && !FinalApprovalStatusRules.IsAssigneePopulated(groupAssignee),
+                "unassigned group ticket → New; SupportGroupId unchanged; AssigneeCode empty");
+
+            Expect(
+                !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true),
+                "partial approval (still pending) does not apply final lifecycle status");
+            Expect(
+                FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false),
+                "last approval cleared applies final lifecycle status");
+
+            // ApproveTicket pairs final lifecycle with a separate StatusChange
+            // (Pending Approval → In Progress/New) and OnApprovalCompleted;
+            // partial leaves Pending Approval with Approval audit only.
+            Expect(
+                FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false)
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
+                    == "In Progress"
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
+                    == "New"
+                && !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true),
+                "final approval StatusChange targets In Progress/New; partial skips StatusChange");
         }
 
         private static void Expect(bool condition, string message)

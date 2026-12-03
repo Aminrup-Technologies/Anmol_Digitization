@@ -1634,6 +1634,13 @@
     <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
     <Compile Include="ITSM\BLL\ResolutionSummaryRules.cs" />
     <Compile Include="ITSM\BLL\RejectionStatusRules.cs" />
+    <Compile Include="ITSM\BLL\FinalApprovalStatusRules.cs" />
+    <Compile Include="ITSM\BLL\SlaApprovalCompletionRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockResumeRules.cs" />
+    <Compile Include="ITSM\BLL\SlaRejectionClockRules.cs" />
+    <Compile Include="ITSM\BLL\TicketTatRules.cs" />
+    <Compile Include="ITSM\BLL\TicketTatService.cs" />
     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />

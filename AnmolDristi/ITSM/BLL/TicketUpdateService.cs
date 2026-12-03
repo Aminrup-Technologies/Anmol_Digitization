@@ -7,8 +7,15 @@
 //       or returns a resolution. Hold class, reopen reason, reassignment
 //       reason, and the resolution summary are refused when they will not
 //       fit the audit row. State and audit commit together.
+//       2026-12-02: Final approval status via FinalApprovalStatusRules —
+//       populated AssigneeCode → In Progress; blank → New. No auto-assign.
+//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause
+//       then stop every still-running SLA clock in the same transaction.
+//       2026-12-03: Unassigned group claim/assign for active group members
+//       (not TL-only). AssigneeCode + audit only; status unchanged.
 // Why: Pending/historical approvers must not gain processing rights.
 //      A state change without its audit row must not commit.
+//      R6 group queues must not land in In Progress with no assignee.
 // ========================================================================
 
 using System;
@@ -232,13 +239,24 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(auditError);
                     }
 
-                    new SlaClockService().OnStatusChanged(
-                        context,
-                        ticket,
-                        currentStatus.Name,
-                        targetStatus.Name,
-                        actorCode,
-                        now);
+                    // Non-terminal pause→active resume uses RequireResumeClock.
+                    // Missing / cross-company calendar must fail this transaction
+                    // rather than leave stale TargetDue/WarningDue.
+                    try
+                    {
+                        new SlaClockService().OnStatusChanged(
+                            context,
+                            ticket,
+                            currentStatus.Name,
+                            targetStatus.Name,
+                            actorCode,
+                            now);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        transaction.Rollback();
+                        return TicketUpdateResult.Fail(ex.Message);
+                    }
 
                     NotifyStatus(context, ticket, currentStatus.Name, targetStatus.Name, holdClass);
                     return Commit(context, transaction);
@@ -302,11 +320,14 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.SubCategoryId,
                         ticket.ItemId,
                         actorCode);
-                    var groupTl = ticket.SupportGroupId.HasValue
+                    // R6: active support-group members (incl. Team Leader) may
+                    // claim an unassigned group ticket. Individual mapped-agent
+                    // path unchanged. Role keys alone do not grant claim.
+                    var groupMember = ticket.SupportGroupId.HasValue
                         && ticket.CompanyId.HasValue
-                        && ItsmTicketAccess.IsActiveTeamLeader(
+                        && ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
-                    if (!mappedAgent && !groupTl)
+                    if (!mappedAgent && !groupMember)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
@@ -374,19 +395,23 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    var isGroupTlAssign = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
+                    // R6 group path: unassigned + SupportGroupId + active member
+                    // (Agent or Team Leader). Individual assignee reassign path
+                    // preserved via CanProcessTicket. No Admin/Manager role grant.
+                    var isGroupMemberAssign = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
                         && ticket.SupportGroupId.HasValue
-                        && ItsmTicketAccess.IsActiveTeamLeader(
+                        && ticket.CompanyId.HasValue
+                        && ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
 
-                    if (!isGroupTlAssign
+                    if (!isGroupMemberAssign
                         && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
                     var reassignReason = reason == null ? string.Empty : reason.Trim();
-                    if (isGroupTlAssign)
+                    if (isGroupMemberAssign)
                     {
                         if (reassignReason.Length == 0)
                         {
@@ -405,8 +430,10 @@ namespace AnmolDristi.ITSM.BLL
 
                     var currentStatus = context.TicketStatuses
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
+                    // Assignee reassign remains blocked on Pending Approval.
+                    // Unassigned group-member assign keeps the prior TL exception.
                     if (currentStatus == null || currentStatus.IsTerminal
-                        || (!isGroupTlAssign && currentStatus.Name == "Pending Approval"))
+                        || (!isGroupMemberAssign && currentStatus.Name == "Pending Approval"))
                     {
                         return TicketUpdateResult.Fail("Cannot reassign this ticket.");
                     }
@@ -427,7 +454,7 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
-                    if (isGroupTlAssign
+                    if (isGroupMemberAssign
                         && !ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, newAssigneeCode.Trim(), ticket.CompanyId.Value))
                     {
@@ -625,17 +652,27 @@ namespace AnmolDristi.ITSM.BLL
                         && a.Id != approval.Id
                         && a.ApprovalStatus == "Pending");
 
-                    if (!stillPending)
+                    string appliedStatusName = null;
+                    var previousStatusName = currentStatus.Name;
+
+                    // Final approval only: assigned → In Progress; unassigned → New.
+                    // Do not auto-assign. Leave SupportGroupId and AssigneeCode as-is.
+                    // Partial approval leaves status at Pending Approval (no StatusChange).
+                    if (FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(stillPending))
                     {
-                        var inProgressStatus = context.TicketStatuses
-                            .FirstOrDefault(s => s.Name == "In Progress" && s.IsActive);
-                        if (inProgressStatus == null)
+                        var targetStatusName = FinalApprovalStatusRules
+                            .ResolvePostApprovalStatusName(ticket.AssigneeCode);
+                        var targetStatus = context.TicketStatuses
+                            .FirstOrDefault(s => s.Name == targetStatusName && s.IsActive);
+                        if (targetStatus == null)
                         {
                             return TicketUpdateResult.Fail(
-                                "In Progress is not an active status. The approval was not saved.");
+                                targetStatusName
+                                + " is not an active status. The approval was not saved.");
                         }
 
-                        ticket.StatusId = inProgressStatus.Id;
+                        ticket.StatusId = targetStatus.Id;
+                        appliedStatusName = targetStatus.Name;
                     }
 
                     ticket.ModifiedOn = now;
@@ -655,8 +692,44 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(auditError);
                     }
 
-                    if (!stillPending)
+                    if (appliedStatusName != null)
                     {
+                        // Separate StatusChange so TAT pause reconstruction sees
+                        // Pending Approval → New/In Progress. Same transaction.
+                        var statusAuditError = AddAudit(
+                            context,
+                            ticket,
+                            "StatusChange",
+                            previousStatusName,
+                            appliedStatusName,
+                            comments,
+                            approverCode,
+                            now);
+                        if (statusAuditError != null)
+                        {
+                            return TicketUpdateResult.Fail(statusAuditError);
+                        }
+
+                        // Dedicated resume path — not OnStatusChanged (would stop
+                        // Response on In Progress for a qualifying approver).
+                        // Missing / cross-company calendar → roll back the
+                        // approval/status/audit writes rather than leave a
+                        // paused clock with stale dues.
+                        try
+                        {
+                            new SlaClockService().OnApprovalCompleted(
+                                context,
+                                ticket,
+                                previousStatusName,
+                                appliedStatusName,
+                                now);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            transaction.Rollback();
+                            return TicketUpdateResult.Fail(ex.Message);
+                        }
+
                         ItsmNotification.EnqueueForEmployee(
                             context,
                             ticket.Id,
@@ -802,6 +875,15 @@ namespace AnmolDristi.ITSM.BLL
                         transaction.Rollback();
                         return TicketUpdateResult.Fail(auditError);
                     }
+
+                    // R7: stop every still-running SLA clock at rejection time
+                    // (finalise pause first). Same transaction as approval rows,
+                    // status, and audit. StopReason = terminal status name.
+                    new SlaClockService().OnTicketRejected(
+                        context,
+                        ticket,
+                        rejectedStatus.Name,
+                        now);
 
                     ItsmNotification.EnqueueForEmployee(
                         context,

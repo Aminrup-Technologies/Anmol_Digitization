@@ -214,6 +214,29 @@ namespace AnmolDristi.ITSM.BLL
                 && m.EmployeeCompanyId.Value == ticketCompanyId);
         }
 
+        /// <summary>
+        /// Unassigned group ticket: any active same-company group member may
+        /// claim (self-assign). Team Leaders remain eligible because they are
+        /// active members with IsTeamLeader.
+        /// </summary>
+        public static bool CanClaimAsGroupMember(
+            IEnumerable<GroupMemberRow> members,
+            int? supportGroupId,
+            string actorCode,
+            int ticketCompanyId,
+            string currentAssigneeCode)
+        {
+            if (!supportGroupId.HasValue || !string.IsNullOrWhiteSpace(currentAssigneeCode))
+            {
+                return false;
+            }
+
+            return IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
+        }
+
+        /// <summary>
+        /// Kept for call-site clarity: TL claim is a subset of group-member claim.
+        /// </summary>
         public static bool CanClaimAsTeamLeader(
             IEnumerable<GroupMemberRow> members,
             int? supportGroupId,
@@ -229,6 +252,37 @@ namespace AnmolDristi.ITSM.BLL
             return IsActiveTeamLeader(members, supportGroupId.Value, actorCode, ticketCompanyId);
         }
 
+        /// <summary>
+        /// Unassigned group ticket: an active group member may assign to another
+        /// (or the same) active member of that group. Cross-group / cross-company
+        /// targets fail IsActiveGroupMember.
+        /// </summary>
+        public static bool CanGroupMemberAssignMember(
+            IEnumerable<GroupMemberRow> members,
+            int? supportGroupId,
+            string actorCode,
+            string targetCode,
+            int ticketCompanyId,
+            string currentAssigneeCode)
+        {
+            if (!supportGroupId.HasValue
+                || string.IsNullOrWhiteSpace(targetCode)
+                || !string.IsNullOrWhiteSpace(currentAssigneeCode))
+            {
+                return false;
+            }
+
+            if (!IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId))
+            {
+                return false;
+            }
+
+            return IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId);
+        }
+
+        /// <summary>
+        /// Kept for call-site clarity: TL assign is a subset of group-member assign.
+        /// </summary>
         public static bool CanTeamLeaderAssignMember(
             IEnumerable<GroupMemberRow> members,
             int? supportGroupId,

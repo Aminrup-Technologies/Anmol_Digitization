@@ -6,7 +6,8 @@ using AnmolDristi.ITSM.BLL;
 namespace AnmolDristi.ITSM.SlaTests
 {
     /// <summary>
-    /// R7 pure-rule tests including Stage-2 pause/resume and calendar gates.
+    /// R7 pure-rule tests including Stage-2 pause/resume, calendar gates,
+    /// and rejection clock-stop apply (production-shaped, no EF6 DbContext).
     /// </summary>
     internal static class Program
     {
@@ -54,6 +55,16 @@ namespace AnmolDristi.ITSM.SlaTests
             Who1CrManagerFlagRedirectsToItHead();
             Who1NormalizeClearsCrManagerFlag();
             Who1RoleNeverGrantsApproval();
+            R7RejectionStopsClocks();
+            R7ApprovalCompletion();
+            R7TatMeasurements();
+            R7TatReopenAndTenantGates();
+            R7TatPolicyFailClosed();
+            R7ResumeClockTenantGate();
+            R7ResumeCallerContracts();
+            R7ClockPolicyOwnership();
+            R7TatMultiClockValidation();
+            R7SnapshotCalendarConsistency();
 
             if (_failures == 0)
             {
@@ -658,6 +669,1415 @@ namespace AnmolDristi.ITSM.SlaTests
         {
             Expect(!ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey),
                 "WHO-1 role membership alone never grants approval");
+        }
+
+        /// <summary>
+        /// Rejection SLA stop — exercises <see cref="SlaRejectionClockRules"/>
+        /// (same decisions OnTicketRejected uses). No EF6 DbContext available
+        /// here; ResumeDueDates is the production calendar calc ResumeClock uses.
+        /// </summary>
+        private static void R7RejectionStopsClocks()
+        {
+            var rejectionAt = new DateTime(2026, 12, 2, 15, 0, 0);
+            var calendar = WeekdayCalendar();
+
+            // 1) Active (unpaused) clocks stop at rejection timestamp.
+            var active = new RejectionClockState
+            {
+                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
+                TargetDue = new DateTime(2026, 12, 2, 17, 0, 0),
+                WarningDue = new DateTime(2026, 12, 2, 13, 0, 0),
+                AccumulatedPauseMinutes = 0
+            };
+            var startBefore = active.ClockStart;
+            Expect(
+                SlaRejectionClockRules.TryApplyRejectionStop(
+                    active, rejectionAt, RejectionStatusRules.PreferredStatus, calendar)
+                && active.StoppedAt == rejectionAt
+                && active.StopReason == "Rejected"
+                && active.ClockStart == startBefore
+                && active.PausedAt == null,
+                "R7-R1 active clock stops at rejection timestamp with Rejected reason");
+
+            // 2+3) Paused Pending Approval: pause finalised then stop; minutes preserved.
+            var paused = new RejectionClockState
+            {
+                ClockStart = new DateTime(2026, 11, 30, 9, 0, 0),
+                TargetDue = new DateTime(2026, 11, 30, 17, 0, 0),
+                WarningDue = null,
+                PausedAt = new DateTime(2026, 11, 30, 11, 0, 0),
+                AccumulatedPauseMinutes = 30
+            };
+            var priorAccum = paused.AccumulatedPauseMinutes;
+            Expect(
+                SlaRejectionClockRules.MustFinalizePauseBeforeStop(paused.PausedAt)
+                && SlaRejectionClockRules.TryApplyRejectionStop(
+                    paused, rejectionAt, "Rejected", calendar)
+                && paused.PausedAt == null
+                && paused.StoppedAt == rejectionAt
+                && paused.AccumulatedPauseMinutes == priorAccum
+                    + (int)(rejectionAt - new DateTime(2026, 11, 30, 11, 0, 0)).TotalMinutes
+                && paused.ClockStart == new DateTime(2026, 11, 30, 9, 0, 0),
+                "R7-R2/R3 paused clock finalises pause then stops; accumulated pause preserved");
+
+            // 4) Stop reason follows RejectionStatusRules terminal selection.
+            Expect(
+                SlaRejectionClockRules.ResolveStopReason(
+                    RejectionStatusRules.ResolveTerminalStatusName(
+                        new[] { "New", "Pending Approval", "Rejected", "Closed" }))
+                    == "Rejected"
+                && SlaRejectionClockRules.ResolveStopReason(
+                    RejectionStatusRules.ResolveTerminalStatusName(
+                        new[] { "New", "Pending Approval", "Cancelled", "Closed" }))
+                    == "Cancelled",
+                "R7-R4 stop reason is Rejected preferred else Cancelled");
+
+            // 5) Already-stopped unchanged (no overwrite).
+            var already = new RejectionClockState
+            {
+                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                StoppedAt = new DateTime(2026, 12, 1, 12, 0, 0),
+                StopReason = "ResponseEvent",
+                AccumulatedPauseMinutes = 15
+            };
+            Expect(
+                !SlaRejectionClockRules.ShouldStopClock(already.StoppedAt)
+                && !SlaRejectionClockRules.TryApplyRejectionStop(
+                    already, rejectionAt, "Rejected", calendar)
+                && already.StoppedAt == new DateTime(2026, 12, 1, 12, 0, 0)
+                && already.StopReason == "ResponseEvent"
+                && already.AccumulatedPauseMinutes == 15,
+                "R7-R5 already-stopped clock is not overwritten");
+
+            // 6) No subsequent warning/breach eligibility once stopped.
+            Expect(
+                !SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(
+                    active.StoppedAt, active.PausedAt)
+                && SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(null, null),
+                "R7-R6 stopped clocks are ineligible for further warning/breach");
+
+            // 7) Repeat apply is a no-op (concurrent/repeat reject safety on clock row).
+            Expect(
+                !SlaRejectionClockRules.TryApplyRejectionStop(
+                    active, rejectionAt.AddMinutes(5), "Rejected", calendar)
+                && active.StoppedAt == rejectionAt
+                && active.StopReason == "Rejected",
+                "R7-R7 repeat rejection stop does not duplicate or shift StoppedAt");
+
+            // 8) R6 + genuine Response-clock regression (unchanged by rejection stop).
+            Expect(
+                FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
+                    == FinalApprovalStatusRules.AssignedReadyStatus
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
+                    == FinalApprovalStatusRules.UnassignedReadyStatus
+                && !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true)
+                && FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false)
+                && SlaPolicyRules.IsQualifyingSupportResponse("AGT1", "REQ1", false)
+                && !SlaPolicyRules.IsQualifyingSupportResponse("REQ1", "REQ1", false)
+                && !SlaPolicyRules.IsQualifyingSupportResponse("AGT1", "REQ1", true),
+                "R7-R8 R6 final-approval status + Response-clock qualification still hold");
+        }
+
+        /// <summary>
+        /// Final-approval SLA completion — exercises
+        /// <see cref="SlaApprovalCompletionRules"/> (same decisions
+        /// OnApprovalCompleted uses). Does not stop Response.
+        /// </summary>
+        private static void R7ApprovalCompletion()
+        {
+            var calendar = WeekdayCalendar();
+            var resumeAt = new DateTime(2026, 12, 1, 14, 0, 0);
+            var pauseStatuses = new[] { "Pending Approval", "On Hold" };
+
+            // Partial approval: no completion / no StatusChange / no resume.
+            Expect(
+                !SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    true, SlaApprovalCompletionRules.PendingApprovalStatus),
+                "AC-1 partial approval does not apply approval completion");
+
+            // Final + assignee path decision (In Progress).
+            Expect(
+                SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    false, SlaApprovalCompletionRules.PendingApprovalStatus)
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
+                    == FinalApprovalStatusRules.AssignedReadyStatus,
+                "AC-2 final approval with assignee → completion + In Progress");
+
+            // Final + unassigned path decision (New).
+            Expect(
+                SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    false, SlaApprovalCompletionRules.PendingApprovalStatus)
+                && FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
+                    == FinalApprovalStatusRules.UnassignedReadyStatus,
+                "AC-3 final approval without assignee → completion + New");
+
+            // Clock resumption when leaving Pending Approval pause.
+            var paused = new ApprovalCompletionClockState
+            {
+                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                WarningDue = new DateTime(2026, 12, 1, 13, 0, 0),
+                PausedAt = new DateTime(2026, 12, 1, 11, 0, 0),
+                AccumulatedPauseMinutes = 0
+            };
+            var wasPause = SlaPolicyRules.IsPauseStatus(
+                pauseStatuses, SlaApprovalCompletionRules.PendingApprovalStatus);
+            var nowPauseInProgress = SlaPolicyRules.IsPauseStatus(
+                pauseStatuses, FinalApprovalStatusRules.AssignedReadyStatus);
+            Expect(
+                wasPause
+                && !nowPauseInProgress
+                && SlaApprovalCompletionRules.TryApplyApprovalResume(
+                    paused,
+                    resumeAt,
+                    wasPause,
+                    nowPauseInProgress,
+                    calendar)
+                && paused.PausedAt == null
+                && paused.StoppedAt == null
+                && paused.StopReason == null
+                && paused.ClockStart == new DateTime(2026, 12, 1, 9, 0, 0)
+                && paused.AccumulatedPauseMinutes == 180,
+                "AC-4 paused clock resumes on approval completion; ClockStart preserved");
+
+            // Response clock preservation — completion never stops Response.
+            Expect(
+                !SlaApprovalCompletionRules.ShouldStopResponseClock()
+                && !SlaApprovalCompletionRules.ShouldStopResolutionClock()
+                && SlaApprovalCompletionRules.IsEligibleForMonitorWarningOrBreach(
+                    paused.StoppedAt, paused.PausedAt),
+                "AC-5 approval completion does not stop Response/Resolution; monitor-eligible after resume");
+
+            // Already-stopped clock is not resumed/overwritten.
+            var stopped = new ApprovalCompletionClockState
+            {
+                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                PausedAt = new DateTime(2026, 12, 1, 11, 0, 0),
+                StoppedAt = new DateTime(2026, 12, 1, 12, 0, 0),
+                StopReason = "ResponseEvent",
+                AccumulatedPauseMinutes = 10
+            };
+            Expect(
+                !SlaApprovalCompletionRules.ShouldResumePausedClock(
+                    stopped.StoppedAt, stopped.PausedAt, true, false)
+                && !SlaApprovalCompletionRules.TryApplyApprovalResume(
+                    stopped, resumeAt, true, false, calendar)
+                && stopped.StoppedAt == new DateTime(2026, 12, 1, 12, 0, 0)
+                && stopped.StopReason == "ResponseEvent"
+                && stopped.PausedAt == new DateTime(2026, 12, 1, 11, 0, 0),
+                "AC-6 already-stopped clock is not resumed by approval completion");
+
+            // Transaction-failure shape: wrong previous status / still pending
+            // means no StatusChange+SLA side effects (ApproveTicket returns
+            // before OnApprovalCompleted when appliedStatusName is null).
+            Expect(
+                !SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    false, "In Progress")
+                && !SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    true, SlaApprovalCompletionRules.PendingApprovalStatus)
+                && SlaRejectionClockRules.ResolveStopReason("Rejected") == "Rejected",
+                "AC-7 completion refused when previous status is not Pending Approval; rejection path unchanged");
+
+            // TAT pause reconstruction recognises Pending Approval → In Progress
+            // StatusChange (written by ApproveTicket on final approval).
+            var created = new DateTime(2026, 12, 1, 9, 0, 0);
+            var assigned = new DateTime(2026, 12, 1, 9, 30, 0);
+            var pending = new DateTime(2026, 12, 1, 10, 0, 0);
+            var approved = new DateTime(2026, 12, 1, 12, 0, 0);
+            var closed = new DateTime(2026, 12, 1, 16, 0, 0);
+            var approvalPauseAudits = new List<TatAuditEvent>
+            {
+                Audit("Reassignment", "Unassigned", "AGT1", assigned),
+                Audit("StatusChange", "New", "Pending Approval", pending),
+                Audit("StatusChange", "Pending Approval", "In Progress", approved),
+                Audit("StatusChange", "Resolved", "Closed", closed)
+            };
+            var approvalPauseTat = TicketTatRules.Measure(
+                created, false, null, closed, approvalPauseAudits, pauseStatuses, calendar);
+            // Active: 09:30–10:00 (0.5) + 12:00–16:00 (4) = 4.5h.
+            Expect(
+                approvalPauseTat.ClosureBusinessHours.HasValue
+                && AlmostEqual(approvalPauseTat.ClosureBusinessHours.Value, 4.5),
+                "AC-8 Pending Approval→In Progress StatusChange ends pause in TAT (4.5h, got "
+                    + approvalPauseTat.ClosureBusinessHours + ")");
+        }
+
+        /// <summary>
+        /// Fixed-timestamp Closure / Resolution TAT using production
+        /// <see cref="TicketTatRules.Measure"/> + BusinessHoursBetween.
+        /// </summary>
+        private static void R7TatMeasurements()
+        {
+            var calendar = WeekdayCalendar();
+            var created = new DateTime(2026, 12, 1, 9, 0, 0);
+            var assigned = new DateTime(2026, 12, 1, 10, 0, 0);
+            var inProgress = new DateTime(2026, 12, 1, 11, 0, 0);
+            var onHold = new DateTime(2026, 12, 1, 12, 0, 0);
+            var resume = new DateTime(2026, 12, 1, 14, 0, 0);
+            var resolved = new DateTime(2026, 12, 1, 16, 0, 0);
+            var closed = new DateTime(2026, 12, 1, 17, 0, 0);
+            var reassigned = new DateTime(2026, 12, 1, 15, 0, 0);
+            var reopen = new DateTime(2026, 12, 2, 10, 0, 0);
+            var resolved2 = new DateTime(2026, 12, 2, 12, 0, 0);
+
+            var pauseStatuses = new[] { "On Hold", "Pending Approval" };
+
+            // 1) Assigned → Closed Closure TAT (claim path; create unassigned).
+            var closureAudits = new List<TatAuditEvent>
+            {
+                Audit("Reassignment", "Unassigned", "AGT1", assigned),
+                Audit("StatusChange", "New", "In Progress", inProgress),
+                Audit("StatusChange", "Resolved", "Closed", closed)
+            };
+            var closure = TicketTatRules.Measure(
+                created, false, null, closed, closureAudits, pauseStatuses, calendar);
+            // 10:00→17:00 same weekday = 7 business hours.
+            Expect(
+                closure.AssignmentStart == assigned
+                && closure.ClosedOn == closed
+                && closure.ClosureBusinessHours.HasValue
+                && AlmostEqual(closure.ClosureBusinessHours.Value, 7.0),
+                "TAT-1 Assigned→Closed Closure TAT is 7.0h (got "
+                    + closure.ClosureBusinessHours + ")");
+
+            // 2) In Progress → Resolved Resolution TAT (no pause).
+            var resolutionAudits = new List<TatAuditEvent>
+            {
+                Audit("StatusChange", "New", "In Progress", inProgress),
+                Audit("StatusChange", "In Progress", "Resolved", resolved)
+            };
+            var resolution = TicketTatRules.Measure(
+                created, true, resolved, null, resolutionAudits, pauseStatuses, calendar);
+            // 11:00→16:00 = 5h.
+            Expect(
+                resolution.ProcessingStart == inProgress
+                && resolution.ResolvedOn == resolved
+                && resolution.ResolutionBusinessHours.HasValue
+                && AlmostEqual(resolution.ResolutionBusinessHours.Value, 5.0),
+                "TAT-2 In Progress→Resolved Resolution TAT is 5.0h (got "
+                    + resolution.ResolutionBusinessHours + ")");
+
+            // 3) On Hold pause excluded from Resolution TAT (configured pause).
+            var pausedAudits = new List<TatAuditEvent>
+            {
+                Audit("StatusChange", "New", "In Progress", inProgress),
+                Audit("StatusChange", "In Progress", "On Hold", onHold),
+                Audit("StatusChange", "On Hold", "In Progress", resume),
+                Audit("StatusChange", "In Progress", "Resolved", resolved)
+            };
+            var paused = TicketTatRules.Measure(
+                created, true, resolved, null, pausedAudits, pauseStatuses, calendar);
+            // Active: 11–12 (1h) + 14–16 (2h) = 3h; On Hold 12–14 excluded.
+            Expect(
+                paused.ResolutionBusinessHours.HasValue
+                && AlmostEqual(paused.ResolutionBusinessHours.Value, 3.0),
+                "TAT-3 On Hold pause excluded; Resolution TAT is 3.0h (got "
+                    + paused.ResolutionBusinessHours + ")");
+
+            // Pending Approval pause on Closure window.
+            var pendingAudits = new List<TatAuditEvent>
+            {
+                Audit("Reassignment", "Unassigned", "AGT1", assigned),
+                Audit("StatusChange", "New", "Pending Approval",
+                    new DateTime(2026, 12, 1, 11, 0, 0)),
+                Audit("StatusChange", "Pending Approval", "New",
+                    new DateTime(2026, 12, 1, 13, 0, 0)),
+                Audit("StatusChange", "Resolved", "Closed", closed)
+            };
+            var pendingClosure = TicketTatRules.Measure(
+                created, false, null, closed, pendingAudits, pauseStatuses, calendar);
+            // 10–11 (1) + 13–17 (4) = 5h; 11–13 Pending Approval excluded.
+            Expect(
+                pendingClosure.ClosureBusinessHours.HasValue
+                && AlmostEqual(pendingClosure.ClosureBusinessHours.Value, 5.0),
+                "TAT-3b Pending Approval pause excluded from Closure TAT (5.0h, got "
+                    + pendingClosure.ClosureBusinessHours + ")");
+
+            // 4) Reassignment does not move assignment start.
+            var reassignAudits = new List<TatAuditEvent>
+            {
+                Audit("Reassignment", "Unassigned", "AGT1", assigned),
+                Audit("Reassignment", "AGT1", "AGT2", reassigned),
+                Audit("StatusChange", "Resolved", "Closed", closed)
+            };
+            var reassign = TicketTatRules.Measure(
+                created, false, null, closed, reassignAudits, pauseStatuses, calendar);
+            Expect(
+                reassign.AssignmentStart == assigned
+                && reassign.AssignmentStart != reassigned,
+                "TAT-4 reassignment preserves first assignment timestamp");
+
+            // Create-time assignee uses CreatedOn, not a later agent-to-agent reassign.
+            var createAssigned = TicketTatRules.ResolveAssignmentStart(
+                created,
+                true,
+                new[] { Audit("Reassignment", "AGT1", "AGT2", reassigned) });
+            Expect(createAssigned == created,
+                "TAT-4b create-time assignee uses CreatedOn as assignment start");
+
+            // 5) Reopen: processing start moves to Resolved→In Progress.
+            var reopenAudits = new List<TatAuditEvent>
+            {
+                Audit("StatusChange", "New", "In Progress", inProgress),
+                Audit("StatusChange", "In Progress", "Resolved", resolved),
+                Audit("StatusChange", "Resolved", "In Progress", reopen),
+                Audit("StatusChange", "In Progress", "Resolved", resolved2)
+            };
+            var reopened = TicketTatRules.Measure(
+                created, true, resolved2, null, reopenAudits, pauseStatuses, calendar);
+            // Tue 10:00→12:00 = 2h after reopen.
+            Expect(
+                reopened.ProcessingStart == reopen
+                && reopened.ResolutionBusinessHours.HasValue
+                && AlmostEqual(reopened.ResolutionBusinessHours.Value, 2.0),
+                "TAT-5 reopen uses latest In Progress; Resolution TAT 2.0h (got "
+                    + reopened.ResolutionBusinessHours + ")");
+
+            // 6) Already-stopped clocks must remain untouched by TAT helpers.
+            DateTime? stoppedAt = new DateTime(2026, 12, 1, 12, 0, 0);
+            const string stopReason = "Resolved";
+            Expect(
+                TicketTatRules.MustPreserveStoppedClock(stoppedAt, stopReason)
+                && stoppedAt == new DateTime(2026, 12, 1, 12, 0, 0)
+                && stopReason == "Resolved",
+                "TAT-6 stopped clock markers are preserved (TAT does not mutate clocks)");
+
+            // 7) Company isolation is a service concern; pure measure has no
+            // cross-ticket bleed — empty audits for another company yield no starts.
+            var otherCompany = TicketTatRules.Measure(
+                created, false, resolved, closed, new TatAuditEvent[0], pauseStatuses, calendar);
+            Expect(
+                otherCompany.AssignmentStart == null
+                && otherCompany.ProcessingStart == null
+                && otherCompany.ClosureBusinessHours == null
+                && otherCompany.ResolutionBusinessHours == null,
+                "TAT-7 without assignment/processing audits yields null TAT hours");
+
+            // 8) R6/R7 regression anchors still hold beside TAT.
+            Expect(
+                FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false)
+                && SlaRejectionClockRules.ResolveStopReason("Rejected") == "Rejected"
+                && SlaPolicyRules.IsPauseStatus(pauseStatuses, "On Hold"),
+                "TAT-8 R6 final-approval + R7 rejection stop + pause membership still hold");
+        }
+
+        /// <summary>
+        /// Reopen-aware Resolution TAT + tenant ownership gates used by
+        /// TicketTatService projections.
+        /// </summary>
+        private static void R7TatReopenAndTenantGates()
+        {
+            var calendar = WeekdayCalendar();
+            var created = new DateTime(2026, 12, 1, 9, 0, 0);
+            var inProgress = new DateTime(2026, 12, 1, 11, 0, 0);
+            var resolved = new DateTime(2026, 12, 1, 16, 0, 0);
+            var reopen = new DateTime(2026, 12, 2, 10, 0, 0);
+            var resolved2 = new DateTime(2026, 12, 2, 12, 0, 0);
+            var reopen2 = new DateTime(2026, 12, 3, 9, 0, 0);
+            var resolved3 = new DateTime(2026, 12, 3, 11, 0, 0);
+            var pauseStatuses = new[] { "On Hold", "Pending Approval" };
+
+            // First resolution (no reopen).
+            var first = TicketTatRules.Measure(
+                created,
+                true,
+                resolved,
+                null,
+                new[]
+                {
+                    Audit("StatusChange", "New", "In Progress", inProgress),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved)
+                },
+                pauseStatuses,
+                calendar);
+            Expect(
+                first.ProcessingStart == inProgress
+                && first.ResolvedOn == resolved
+                && first.ResolutionBusinessHours.HasValue
+                && AlmostEqual(first.ResolutionBusinessHours.Value, 5.0),
+                "TAT-R1 first resolution uses first In Progress → Resolved (5.0h)");
+
+            // Reopened but unresolved: stale Ticket.ResolvedOn retained.
+            var reopenedOpen = TicketTatRules.Measure(
+                created,
+                true,
+                resolved,
+                null,
+                new[]
+                {
+                    Audit("StatusChange", "New", "In Progress", inProgress),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved),
+                    Audit("StatusChange", "Resolved", "In Progress", reopen)
+                },
+                pauseStatuses,
+                calendar);
+            Expect(
+                reopenedOpen.ProcessingStart == reopen
+                && reopenedOpen.ResolvedOn == null
+                && reopenedOpen.ResolutionBusinessHours == null,
+                "TAT-R2 reopened unresolved ignores stale ResolvedOn (in progress)");
+
+            // Reopened and resolved again.
+            var reopenedDone = TicketTatRules.Measure(
+                created,
+                true,
+                resolved2,
+                null,
+                new[]
+                {
+                    Audit("StatusChange", "New", "In Progress", inProgress),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved),
+                    Audit("StatusChange", "Resolved", "In Progress", reopen),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved2)
+                },
+                pauseStatuses,
+                calendar);
+            Expect(
+                reopenedDone.ProcessingStart == reopen
+                && reopenedDone.ResolvedOn == resolved2
+                && reopenedDone.ResolutionBusinessHours.HasValue
+                && AlmostEqual(reopenedDone.ResolutionBusinessHours.Value, 2.0),
+                "TAT-R3 reopened+resolved uses latest processing start (2.0h)");
+
+            // Multiple reopen cycles.
+            var multi = TicketTatRules.Measure(
+                created,
+                true,
+                resolved3,
+                null,
+                new[]
+                {
+                    Audit("StatusChange", "New", "In Progress", inProgress),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved),
+                    Audit("StatusChange", "Resolved", "In Progress", reopen),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved2),
+                    Audit("StatusChange", "Resolved", "In Progress", reopen2),
+                    Audit("StatusChange", "In Progress", "Resolved", resolved3)
+                },
+                pauseStatuses,
+                calendar);
+            Expect(
+                multi.ProcessingStart == reopen2
+                && multi.ResolvedOn == resolved3
+                && multi.ResolutionBusinessHours.HasValue
+                && AlmostEqual(multi.ResolutionBusinessHours.Value, 2.0),
+                "TAT-R4 multiple reopen cycles use latest Resolved→In Progress (2.0h)");
+
+            // Missing processing-start history.
+            var missingStart = TicketTatRules.Measure(
+                created, true, resolved, null, new TatAuditEvent[0], pauseStatuses, calendar);
+            Expect(
+                missingStart.ProcessingStart == null
+                && missingStart.ResolvedOn == null
+                && missingStart.ResolutionBusinessHours == null,
+                "TAT-R5 missing processing-start history yields unavailable Resolution TAT");
+
+            // Invalid chronological combination (end before start) → null, not 0h.
+            Expect(
+                TicketTatRules.ComputeElapsedBusinessHours(
+                    resolved, inProgress, null, calendar) == null
+                && TicketTatRules.ResolveCurrentCycleResolvedOn(
+                    new[] { Audit("StatusChange", "New", "In Progress", reopen) },
+                    reopen,
+                    resolved) == null,
+                "TAT-R6 invalid chronology / stale ResolvedOn before processing start → null");
+
+            // Tenant ownership gates (TicketTatService rejects cross-company).
+            Expect(
+                TicketTatRules.AcceptsCompanyScopedReference(10, 10)
+                && !TicketTatRules.AcceptsCompanyScopedReference(10, 20)
+                && !TicketTatRules.AcceptsCompanyScopedReference(0, 0)
+                && !TicketTatRules.AcceptsCompanyScopedReference(-1, -1),
+                "TAT-R7 company-scoped reference accepts same company only");
+
+            // Incomplete audit after approval StatusChange still measures when
+            // calendar present; null calendar → unavailable hours.
+            var approvalStatus = TicketTatRules.Measure(
+                created,
+                false,
+                null,
+                new DateTime(2026, 12, 1, 17, 0, 0),
+                new[]
+                {
+                    Audit("Reassignment", "Unassigned", "AGT1", new DateTime(2026, 12, 1, 10, 0, 0)),
+                    Audit("StatusChange", "Pending Approval", "New",
+                        new DateTime(2026, 12, 1, 12, 0, 0)),
+                    Audit("StatusChange", "Resolved", "Closed",
+                        new DateTime(2026, 12, 1, 17, 0, 0))
+                },
+                pauseStatuses,
+                null);
+            Expect(
+                approvalStatus.AssignmentStart != null
+                && approvalStatus.ClosureBusinessHours == null
+                && approvalStatus.ResolutionBusinessHours == null,
+                "TAT-R8 missing calendar yields unavailable hour metrics (timestamps retained)");
+        }
+
+        /// <summary>
+        /// Finding A (PURE-RULE): pause-policy / snapshot validation fails closed.
+        /// These tests exercise TicketTatRules / TatPauseConfiguration only —
+        /// they do NOT prove EF6 DbContext transaction behaviour.
+        /// </summary>
+        private static void R7TatPolicyFailClosed()
+        {
+            var calendar = WeekdayCalendar();
+            var created = new DateTime(2026, 12, 1, 9, 0, 0);
+            var assigned = new DateTime(2026, 12, 1, 10, 0, 0);
+            var onHold = new DateTime(2026, 12, 1, 12, 0, 0);
+            var resume = new DateTime(2026, 12, 1, 14, 0, 0);
+            var closed = new DateTime(2026, 12, 1, 17, 0, 0);
+            var inProgress = new DateTime(2026, 12, 1, 11, 0, 0);
+            var resolved = new DateTime(2026, 12, 1, 16, 0, 0);
+            var pauseStatuses = new[] { "On Hold", "Pending Approval" };
+            var audits = new List<TatAuditEvent>
+            {
+                Audit("Reassignment", "Unassigned", "AGT1", assigned),
+                Audit("StatusChange", "New", "In Progress", inProgress),
+                Audit("StatusChange", "In Progress", "On Hold", onHold),
+                Audit("StatusChange", "On Hold", "In Progress", resume),
+                Audit("StatusChange", "In Progress", "Resolved", resolved),
+                Audit("StatusChange", "Resolved", "Closed", closed)
+            };
+
+            // Valid policy with configured pauses.
+            Expect(
+                TicketTatRules.TryValidateClockPolicyReferences(
+                    ticketCompanyId: 10,
+                    clockPolicyId: 5,
+                    snapshotCompanyId: 10,
+                    snapshotPolicyId: 5,
+                    policyCompanyId: 10)
+                && TicketTatRules.TryValidateCalendarOwnership(10, 10),
+                "TAT-P1 PURE valid policy+snapshot+calendar ownership accepted");
+
+            var validConfig = TatPauseConfiguration.Valid(pauseStatuses);
+            var validMeasure = TicketTatRules.Measure(
+                created, false, resolved, closed, audits, validConfig, calendar);
+            // Closure: 10–12 + 14–17 = 5h; Resolution: 11–12 + 14–16 = 3h.
+            Expect(
+                validConfig.IsConfigurationValid
+                && !TicketTatRules.MakesHourMetricsUnavailable(validConfig)
+                && validMeasure.ClosureBusinessHours.HasValue
+                && AlmostEqual(validMeasure.ClosureBusinessHours.Value, 5.0)
+                && validMeasure.ResolutionBusinessHours.HasValue
+                && AlmostEqual(validMeasure.ResolutionBusinessHours.Value, 3.0),
+                "TAT-P1b PURE valid policy with configured pauses excludes On Hold");
+
+            // Valid policy with zero configured pauses (empty list ≠ invalid).
+            var noPauseConfig = TatPauseConfiguration.Valid(Enumerable.Empty<string>());
+            var noPauseMeasure = TicketTatRules.Measure(
+                created, false, resolved, closed, audits, noPauseConfig, calendar);
+            // Without pause exclusion: Closure 10–17=7h; Resolution 11–16=5h.
+            Expect(
+                noPauseConfig.IsConfigurationValid
+                && noPauseConfig.PauseStatusNames.Count == 0
+                && noPauseMeasure.ClosureBusinessHours.HasValue
+                && AlmostEqual(noPauseMeasure.ClosureBusinessHours.Value, 7.0)
+                && noPauseMeasure.ResolutionBusinessHours.HasValue
+                && AlmostEqual(noPauseMeasure.ResolutionBusinessHours.Value, 5.0),
+                "TAT-P1c PURE valid policy with no pauses still yields numerical TAT");
+
+            // Cross-company snapshot.
+            Expect(
+                !TicketTatRules.TryValidateClockPolicyReferences(
+                    10, 5, snapshotCompanyId: 99, snapshotPolicyId: 5, policyCompanyId: 10),
+                "TAT-P2 PURE cross-company snapshot rejected");
+
+            // Cross-company policy.
+            Expect(
+                !TicketTatRules.TryValidateClockPolicyReferences(
+                    10, 5, snapshotCompanyId: 10, snapshotPolicyId: 5, policyCompanyId: 99),
+                "TAT-P3 PURE cross-company policy rejected");
+
+            // Mismatched clock PolicyId vs snapshot PolicyId.
+            Expect(
+                !TicketTatRules.TryValidateClockPolicyReferences(
+                    10, clockPolicyId: 5, snapshotCompanyId: 10,
+                    snapshotPolicyId: 7, policyCompanyId: 10),
+                "TAT-P4 PURE mismatched clock PolicyId and snapshot PolicyId rejected");
+
+            // Missing snapshot (distinct from missing policy).
+            Expect(
+                !TicketTatRules.TryValidateClockPolicyReferences(
+                    10, 5, snapshotCompanyId: null, snapshotPolicyId: null, policyCompanyId: 10),
+                "TAT-P5a PURE missing snapshot rejected");
+
+            // Missing policy.
+            Expect(
+                !TicketTatRules.TryValidateClockPolicyReferences(
+                    10, 5, snapshotCompanyId: 10, snapshotPolicyId: 5, policyCompanyId: null),
+                "TAT-P5b PURE missing policy rejected");
+
+            // Empty pause list must never be treated as Invalid.
+            Expect(
+                !TatPauseConfiguration.Invalid().IsConfigurationValid
+                && TicketTatRules.MakesHourMetricsUnavailable(TatPauseConfiguration.Invalid())
+                && TatPauseConfiguration.Valid(Enumerable.Empty<string>()).IsConfigurationValid
+                && !TicketTatRules.MakesHourMetricsUnavailable(
+                    TatPauseConfiguration.Valid(Enumerable.Empty<string>()))
+                && !TicketTatRules.TryValidateCalendarOwnership(10, 99)
+                && !TicketTatRules.TryValidateCalendarOwnership(10, null),
+                "TAT-P5c PURE empty pause list remains valid; Invalid ≠ empty; calendar ownership gated");
+
+            // Valid calendar + invalid policy → both TAT metrics unavailable.
+            var invalidMeasure = TicketTatRules.Measure(
+                created, false, resolved, closed, audits,
+                TatPauseConfiguration.Invalid(), calendar);
+            Expect(
+                TicketTatRules.MakesHourMetricsUnavailable(TatPauseConfiguration.Invalid())
+                && invalidMeasure.AssignmentStart == assigned
+                && invalidMeasure.ProcessingStart == inProgress
+                && invalidMeasure.ClosedOn == closed
+                && invalidMeasure.ResolvedOn == resolved
+                && invalidMeasure.ClosureBusinessHours == null
+                && invalidMeasure.ResolutionBusinessHours == null,
+                "TAT-P6 PURE valid calendar + invalid policy → both Closure and Resolution unavailable");
+        }
+
+        /// <summary>
+        /// Finding B (PURE-RULE): ResumeClock calendar tenant validation.
+        /// Does NOT prove live EF6 ApproveTicket / ChangeStatus rollback —
+        /// see RC-5 / RC-C* abort contracts that production catch paths mirror.
+        /// </summary>
+        private static void R7ResumeClockTenantGate()
+        {
+            var calendar = WeekdayCalendar();
+            var resumeAt = new DateTime(2026, 12, 1, 14, 0, 0);
+            var pausedAt = new DateTime(2026, 12, 1, 11, 0, 0);
+            var clockStart = new DateTime(2026, 12, 1, 9, 0, 0);
+            var originalTarget = new DateTime(2026, 12, 1, 17, 0, 0);
+            var originalWarning = new DateTime(2026, 12, 1, 13, 0, 0);
+
+            // Same-company resume succeeds; ClockStart preserved; dues adjust.
+            var sameCompany = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = originalTarget,
+                WarningDue = originalWarning,
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            var sameOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
+                sameCompany,
+                resumeAt,
+                previousWasConfiguredPause: true,
+                newIsConfiguredPause: false,
+                calendarCompanyId: 10,
+                calendarOrNull: calendar);
+            Expect(
+                sameOk
+                && sameCompany.PausedAt == null
+                && sameCompany.ClockStart == clockStart
+                && sameCompany.AccumulatedPauseMinutes == 180
+                && sameCompany.TargetDue > resumeAt
+                && sameCompany.StoppedAt == null
+                && SlaClockResumeRules.AcceptsCalendarVersion(42, 42)
+                && !SlaClockResumeRules.AcceptsCalendarVersion(42, 99),
+                "RC-1 PURE same-company resume; ClockStart preserved; version id gated");
+
+            // Cross-company calendar rejected — clock untouched.
+            var cross = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = originalTarget,
+                WarningDue = originalWarning,
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 15
+            };
+            var crossOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
+                cross,
+                resumeAt,
+                true,
+                false,
+                calendarCompanyId: 99,
+                calendarOrNull: calendar);
+            Expect(
+                !crossOk
+                && cross.PausedAt == pausedAt
+                && cross.TargetDue == originalTarget
+                && cross.WarningDue == originalWarning
+                && cross.AccumulatedPauseMinutes == 15
+                && cross.ClockStart == clockStart
+                && !SlaClockResumeRules.AcceptsCalendarForClock(10, 99)
+                && SlaClockResumeRules.SelectOwnedCalendar(10, 99, calendar) == null,
+                "RC-2 PURE cross-company calendar rejected; PausedAt and dues unchanged");
+
+            // Missing calendar handling.
+            var missing = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = originalTarget,
+                WarningDue = originalWarning,
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            var missingOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
+                missing, resumeAt, true, false, calendarCompanyId: 10, calendarOrNull: null);
+            var probeTarget = originalTarget;
+            DateTime? probeWarning = originalWarning;
+            DateTime? probePause = pausedAt;
+            var probeAccum = 0;
+            var missingOutcome = SlaClockResumeRules.TryResume(
+                ref probeTarget,
+                ref probeWarning,
+                ref probePause,
+                ref probeAccum,
+                resumeAt,
+                10,
+                10,
+                null);
+            Expect(
+                !missingOk
+                && missing.PausedAt == pausedAt
+                && missing.TargetDue == originalTarget
+                && missing.ClockStart == clockStart
+                && missingOutcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable
+                && probePause == pausedAt
+                && probeTarget == originalTarget
+                && probeAccum == 0,
+                "RC-3 PURE missing calendar → CalendarUnavailable; clock fields unchanged");
+
+            // Correct due-date adjustment (remaining BH from pause → now).
+            DateTime target = new DateTime(2026, 12, 1, 17, 0, 0);
+            DateTime? warning = new DateTime(2026, 12, 1, 13, 0, 0);
+            DateTime? pause = pausedAt;
+            var accum = 0;
+            var resumeOutcome = SlaClockResumeRules.TryResume(
+                ref target, ref warning, ref pause, ref accum,
+                resumeAt, 10, 10, calendar);
+            // Paused 11:00 / TargetDue 17:00 → 6h remaining; WarningDue 13:00 → 2h.
+            // Resume Tue 14:00: TargetDue wraps past 18:00 → Wed 11:00;
+            // WarningDue 14:00+2h → 16:00 same day.
+            Expect(
+                resumeOutcome == SlaClockResumeRules.ResumeOutcome.Resumed
+                && pause == null
+                && accum == 180
+                && target == new DateTime(2026, 12, 2, 11, 0, 0)
+                && warning == new DateTime(2026, 12, 1, 16, 0, 0),
+                "RC-4 PURE due-date recalculation (TargetDue Wed 11:00, WarningDue 16:00)");
+
+            // Approval / status-change abort contracts (pure-rule; production
+            // ApproveTicket/ChangeStatus catch InvalidOperationException and Rollback).
+            Expect(
+                SlaClockResumeRules.ShouldFailApprovalTransaction(
+                    SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+                && SlaClockResumeRules.ShouldFailStatusChangeTransaction(
+                    SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+                && !SlaClockResumeRules.ShouldFailApprovalTransaction(
+                    SlaClockResumeRules.ResumeOutcome.Resumed)
+                && SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
+                    attemptedResume: true, resumeSucceeded: false)
+                && !SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
+                    attemptedResume: true, resumeSucceeded: true)
+                && !SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
+                    attemptedResume: false, resumeSucceeded: false)
+                && SlaClockResumeRules.MustAbortWhenSnapshotUnavailable(
+                    null, pausedAt, snapshotAvailable: false)
+                && !SlaClockResumeRules.MustAbortWhenSnapshotUnavailable(
+                    null, pausedAt, snapshotAvailable: true),
+                "RC-5 PURE approval/status abort contracts on calendar/snapshot failure (not live EF6)");
+
+            // Rejection of paused clock with invalid calendar — still stops.
+            var rejected = new RejectionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = originalTarget,
+                WarningDue = originalWarning,
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            var rejectAt = new DateTime(2026, 12, 1, 15, 0, 0);
+            Expect(
+                SlaRejectionClockRules.TryApplyRejectionStop(
+                    rejected, rejectAt, "Rejected",
+                    calendarCompanyId: 99, calendarOrNull: calendar)
+                && rejected.StoppedAt == rejectAt
+                && rejected.StopReason == "Rejected"
+                && rejected.PausedAt == null
+                && rejected.TargetDue == originalTarget
+                && rejected.ClockStart == clockStart
+                && rejected.AccumulatedPauseMinutes == 240
+                && !SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(
+                    rejected.StoppedAt, rejected.PausedAt),
+                "RC-6 PURE rejection+invalid calendar stops; pause finalised; no post-reject monitor");
+        }
+
+        /// <summary>
+        /// PURE-RULE caller contracts: status leave-pause, multi-clock final
+        /// approval, and post-rejection monitor ineligibility. Not live EF6.
+        /// </summary>
+        private static void R7ResumeCallerContracts()
+        {
+            var calendar = WeekdayCalendar();
+            var resumeAt = new DateTime(2026, 12, 1, 14, 0, 0);
+            var pausedAt = new DateTime(2026, 12, 1, 11, 0, 0);
+            var clockStart = new DateTime(2026, 12, 1, 9, 0, 0);
+            var pauseStatuses = new[] { "Pending Approval", "On Hold" };
+
+            // Normal status transition from a configured pause status.
+            var wasPause = SlaPolicyRules.IsPauseStatus(pauseStatuses, "On Hold");
+            var nowActive = SlaPolicyRules.IsPauseStatus(pauseStatuses, "In Progress");
+            var statusClock = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                WarningDue = new DateTime(2026, 12, 1, 13, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            Expect(
+                wasPause && !nowActive
+                && SlaApprovalCompletionRules.ShouldResumePausedClock(
+                    statusClock.StoppedAt, statusClock.PausedAt, wasPause, nowActive)
+                && SlaApprovalCompletionRules.TryApplyApprovalResume(
+                    statusClock, resumeAt, wasPause, nowActive, 10, calendar)
+                && statusClock.PausedAt == null
+                && statusClock.ClockStart == clockStart
+                && statusClock.StoppedAt == null,
+                "RC-C1 PURE normal leave-pause status transition resumes same-company clock");
+
+            // Invalid calendar on status leave-pause → abort contract (ChangeStatus rolls back).
+            Expect(
+                SlaClockResumeRules.ShouldFailStatusChangeTransaction(
+                    SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+                && !SlaApprovalCompletionRules.TryApplyApprovalResume(
+                    new ApprovalCompletionClockState
+                    {
+                        CompanyId = 10,
+                        ClockStart = clockStart,
+                        TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                        PausedAt = pausedAt
+                    },
+                    resumeAt, true, false, calendarCompanyId: 99, calendarOrNull: calendar),
+                "RC-C2 PURE status-transition resume refuses cross-company calendar");
+
+            // Final approval with multiple SLA clocks (Response + Resolution).
+            var response = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 15, 0, 0),
+                WarningDue = null,
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            var resolution = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                WarningDue = new DateTime(2026, 12, 1, 13, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            var multiOk = SlaApprovalCompletionRules.TryApplyApprovalResumeAll(
+                new[] { response, resolution },
+                resumeAt,
+                previousWasConfiguredPause: true,
+                newIsConfiguredPause: false,
+                calendarCompanyId: 10,
+                calendarOrNull: calendar);
+            Expect(
+                multiOk
+                && response.PausedAt == null
+                && resolution.PausedAt == null
+                && response.ClockStart == clockStart
+                && resolution.ClockStart == clockStart
+                && response.StoppedAt == null
+                && resolution.StoppedAt == null
+                && !SlaApprovalCompletionRules.ShouldStopResponseClock()
+                && !SlaApprovalCompletionRules.ShouldStopResolutionClock(),
+                "RC-C3 PURE final approval resumes Response+Resolution; does not stop either");
+
+            // Multi-clock approval with foreign calendar — pre-flight leaves both untouched.
+            var r2 = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 15, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 5
+            };
+            var s2 = new ApprovalCompletionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 5
+            };
+            Expect(
+                !SlaApprovalCompletionRules.TryApplyApprovalResumeAll(
+                    new[] { r2, s2 }, resumeAt, true, false, 99, calendar)
+                && r2.PausedAt == pausedAt
+                && s2.PausedAt == pausedAt
+                && r2.AccumulatedPauseMinutes == 5
+                && s2.AccumulatedPauseMinutes == 5
+                && SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(true, false),
+                "RC-C4 PURE multi-clock approval abort leaves both clocks paused (rollback contract)");
+
+            // Post-rejection: stopped clocks ineligible for warning/breach.
+            var stopped = new RejectionClockState
+            {
+                CompanyId = 10,
+                ClockStart = clockStart,
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+            SlaRejectionClockRules.TryApplyRejectionStop(
+                stopped, resumeAt, "Rejected", calendarCompanyId: null, calendarOrNull: null);
+            Expect(
+                stopped.StoppedAt == resumeAt
+                && stopped.PausedAt == null
+                && !SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(
+                    stopped.StoppedAt, stopped.PausedAt)
+                && SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(null, null),
+                "RC-C5 PURE no post-rejection SLA monitoring eligibility");
+        }
+
+        /// <summary>
+        /// PURE-RULE: multi-clock TAT set validation used by TicketTatService.
+        /// One invalid / divergent clock must fail both hour metrics. Not live EF6.
+        /// </summary>
+        private static void R7TatMultiClockValidation()
+        {
+            const int company = 10;
+
+            // SnapshotCalendarVersionId defaults to clock CalendarVersionId when
+            // the same value is passed for snapCal (matching binding).
+            Func<string, int, int, int, int?, int?, int?, int?, int?, TicketTatRules.TatClockReference> mk =
+                (metric, policyId, snapshotId, calVer, snapCo, snapPol, snapCal, polCo, calCo) =>
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = metric,
+                        PolicyId = policyId,
+                        SnapshotId = snapshotId,
+                        CalendarVersionId = calVer,
+                        SnapshotCompanyId = snapCo,
+                        SnapshotPolicyId = snapPol,
+                        SnapshotCalendarVersionId = snapCal,
+                        PolicyCompanyId = polCo,
+                        CalendarCompanyId = calCo
+                    };
+
+            // Both clocks valid and consistent (clock calVer == snapshot calVer).
+            var bothValid = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                    mk(TicketTatRules.MetricResolution, 5, 1, 9, 10, 5, 9, 10, 10)
+                });
+            Expect(
+                bothValid.HasClocks
+                && bothValid.IsValid
+                && bothValid.SharedPolicyId == 5
+                && bothValid.SharedSnapshotId == 1
+                && bothValid.SharedCalendarVersionId == 9,
+                "TAT-MC1 PURE both Response+Resolution clocks valid and consistent");
+
+            // Response valid, Resolution invalid (cross-company policy).
+            var respOkResBad = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                    mk(TicketTatRules.MetricResolution, 5, 1, 9, 10, 5, 9, 99, 10)
+                });
+            Expect(
+                respOkResBad.HasClocks && !respOkResBad.IsValid,
+                "TAT-MC2 PURE Response valid + Resolution invalid → set rejected");
+
+            // Resolution valid, Response invalid (missing snapshot).
+            var resOkRespBad = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    mk(TicketTatRules.MetricResponse, 5, 1, 9, null, null, null, 10, 10),
+                    mk(TicketTatRules.MetricResolution, 5, 1, 9, 10, 5, 9, 10, 10)
+                });
+            Expect(
+                resOkRespBad.HasClocks && !resOkRespBad.IsValid,
+                "TAT-MC3 PURE Resolution valid + Response invalid → set rejected");
+
+            // Different policy IDs across clocks.
+            Expect(
+                !TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                        mk(TicketTatRules.MetricResolution, 8, 2, 9, 10, 8, 9, 10, 10)
+                    }).IsValid,
+                "TAT-MC4 PURE different policy IDs across clocks rejected");
+
+            // Different snapshot IDs across clocks (same policy).
+            Expect(
+                !TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                        mk(TicketTatRules.MetricResolution, 5, 2, 9, 10, 5, 9, 10, 10)
+                    }).IsValid,
+                "TAT-MC5 PURE different snapshot IDs across clocks rejected");
+
+            // Different calendar versions across clocks.
+            Expect(
+                !TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                        mk(TicketTatRules.MetricResolution, 5, 1, 11, 10, 5, 11, 10, 10)
+                    }).IsValid,
+                "TAT-MC6 PURE different calendar versions across clocks rejected");
+
+            // Cross-company calendar on one clock.
+            Expect(
+                !TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                        mk(TicketTatRules.MetricResolution, 5, 1, 9, 10, 5, 9, 10, 99)
+                    }).IsValid,
+                "TAT-MC7 PURE cross-company calendar on one clock rejected");
+
+            // No clock rows.
+            var none = TicketTatRules.ValidateTatClockSet(
+                company, new TicketTatRules.TatClockReference[0]);
+            Expect(
+                !none.HasClocks
+                && none.IsValid
+                && TatPauseConfiguration.NoClockBound().IsConfigurationValid
+                && TatPauseConfiguration.Valid(Enumerable.Empty<string>()).IsConfigurationValid,
+                "TAT-MC8 PURE no clock rows → valid empty set; zero-pause config remains valid");
+
+            // Valid zero-pause shared set still valid (ownership ≠ pause list).
+            Expect(
+                TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        mk(TicketTatRules.MetricResponse, 5, 1, 9, 10, 5, 9, 10, 10),
+                        mk(TicketTatRules.MetricResolution, 5, 1, 9, 10, 5, 9, 10, 10)
+                    }).IsValid
+                && !TicketTatRules.MakesHourMetricsUnavailable(
+                    TatPauseConfiguration.Valid(Enumerable.Empty<string>()))
+                && TicketTatRules.MakesHourMetricsUnavailable(TatPauseConfiguration.Invalid()),
+                "TAT-MC9 PURE valid shared clocks + zero-pause list still usable; Invalid fails hours");
+        }
+
+        /// <summary>
+        /// PURE-RULE: clock.CalendarVersionId must equal
+        /// snapshot.CalendarVersionId for TAT and lifecycle validation.
+        /// Not live EF6.
+        /// </summary>
+        private static void R7SnapshotCalendarConsistency()
+        {
+            const int company = 10;
+
+            // Matching clock and snapshot calendar version.
+            Expect(
+                TicketTatRules.TryValidateClockSnapshotCalendarConsistency(9, 9)
+                && TicketTatRules.TryValidateClockBinding(
+                    company, 5, 9, 10, 5, 9, 10)
+                && SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 9, 10),
+                "SC-1 PURE matching clock and snapshot calendar version accepted");
+
+            // Mismatched calendar version on Response clock (TAT set).
+            var respMismatch = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResponse,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 11, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    },
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResolution,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 9, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    }
+                });
+            Expect(
+                respMismatch.HasClocks && !respMismatch.IsValid,
+                "SC-2 PURE mismatched calendar version on Response clock rejected (TAT)");
+
+            // Mismatched calendar version on Resolution clock (TAT set).
+            var resMismatch = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResponse,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 9, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    },
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResolution,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 12, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    }
+                });
+            Expect(
+                resMismatch.HasClocks && !resMismatch.IsValid,
+                "SC-3 PURE mismatched calendar version on Resolution clock rejected (TAT)");
+
+            // Both clocks consistently point to a version different from snapshot.
+            var bothWrong = TicketTatRules.ValidateTatClockSet(
+                company,
+                new[]
+                {
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResponse,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 3, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    },
+                    new TicketTatRules.TatClockReference
+                    {
+                        MetricCode = TicketTatRules.MetricResolution,
+                        PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                        SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                        SnapshotCalendarVersionId = 3, PolicyCompanyId = 10,
+                        CalendarCompanyId = 10
+                    }
+                });
+            Expect(
+                bothWrong.HasClocks && !bothWrong.IsValid
+                && !TicketTatRules.TryValidateClockSnapshotCalendarConsistency(9, 3),
+                "SC-4 PURE both clocks share version different from snapshot → rejected");
+
+            // Same-company correct configuration still accepted (lifecycle + TAT).
+            Expect(
+                TicketTatRules.ValidateTatClockSet(
+                    company,
+                    new[]
+                    {
+                        new TicketTatRules.TatClockReference
+                        {
+                            MetricCode = TicketTatRules.MetricResponse,
+                            PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                            SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                            SnapshotCalendarVersionId = 9, PolicyCompanyId = 10,
+                            CalendarCompanyId = 10
+                        },
+                        new TicketTatRules.TatClockReference
+                        {
+                            MetricCode = TicketTatRules.MetricResolution,
+                            PolicyId = 5, SnapshotId = 1, CalendarVersionId = 9,
+                            SnapshotCompanyId = 10, SnapshotPolicyId = 5,
+                            SnapshotCalendarVersionId = 9, PolicyCompanyId = 10,
+                            CalendarCompanyId = 10
+                        }
+                    }).IsValid
+                && SlaClockPolicyOwnershipRules.AcceptsAllRunningClocks(
+                    company,
+                    new[]
+                    {
+                        new SlaClockPolicyOwnershipInput
+                        {
+                            ClockPolicyId = 5,
+                            ClockCalendarVersionId = 9,
+                            SnapshotId = 1,
+                            SnapshotCompanyId = 10,
+                            SnapshotPolicyId = 5,
+                            SnapshotCalendarVersionId = 9,
+                            PolicyCompanyId = 10,
+                            IsStopped = false
+                        }
+                    }),
+                "SC-5 PURE correct same-company configuration accepted by TAT + lifecycle");
+
+            // Invalid relationships rejected by both TAT binding and lifecycle chain.
+            Expect(
+                !TicketTatRules.TryValidateClockBinding(company, 5, 9, 10, 5, 11, 10)
+                && !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 11, 10)
+                && SlaClockPolicyOwnershipRules.MustFailTransition(false, false)
+                && TicketTatRules.MakesHourMetricsUnavailable(TatPauseConfiguration.Invalid()),
+                "SC-6 PURE invalid calendar-version relationship rejected by TAT + lifecycle");
+        }
+
+        /// <summary>
+        /// PURE-RULE: TicketSlaClock → Snapshot → Policy ownership shared by
+        /// OnStatusChanged and OnApprovalCompleted via
+        /// <see cref="SlaClockPolicyOwnershipRules"/>. Not live EF6.
+        /// </summary>
+        private static void R7ClockPolicyOwnership()
+        {
+            const int company = 10;
+
+            // Valid same-company clock/snapshot/policy + matching calendar version.
+            Expect(
+                SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, clockPolicyId: 5, clockCalendarVersionId: 9,
+                    snapshotCompanyId: 10, snapshotPolicyId: 5,
+                    snapshotCalendarVersionId: 9, policyCompanyId: 10)
+                && !SlaClockPolicyOwnershipRules.MustFailTransition(
+                    clockIsStopped: false, relationshipValid: true),
+                "OWN-1 PURE valid same-company clock/snapshot/policy accepted");
+
+            // Valid policy with zero pause statuses — chain still valid
+            // (empty pause list is not an ownership failure).
+            Expect(
+                SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 9, 10)
+                && SlaClockPolicyOwnershipRules.AcceptsAllRunningClocks(
+                    company,
+                    new[]
+                    {
+                        new SlaClockPolicyOwnershipInput
+                        {
+                            ClockPolicyId = 5,
+                            ClockCalendarVersionId = 9,
+                            SnapshotId = 1,
+                            SnapshotCompanyId = 10,
+                            SnapshotPolicyId = 5,
+                            SnapshotCalendarVersionId = 9,
+                            PolicyCompanyId = 10,
+                            IsStopped = false
+                        }
+                    }),
+                "OWN-2 PURE valid policy with zero pause statuses accepted");
+
+            // Missing snapshot.
+            Expect(
+                !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9,
+                    snapshotCompanyId: null, snapshotPolicyId: null,
+                    snapshotCalendarVersionId: null, policyCompanyId: 10)
+                && SlaClockPolicyOwnershipRules.MustFailTransition(false, false),
+                "OWN-3 PURE missing snapshot rejected");
+
+            // Snapshot belongs to another company.
+            Expect(
+                !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, snapshotCompanyId: 99, snapshotPolicyId: 5,
+                    snapshotCalendarVersionId: 9, policyCompanyId: 10),
+                "OWN-4 PURE snapshot other company rejected");
+
+            // Clock PolicyId differs from snapshot PolicyId.
+            Expect(
+                !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, clockPolicyId: 5, clockCalendarVersionId: 9,
+                    snapshotCompanyId: 10, snapshotPolicyId: 7,
+                    snapshotCalendarVersionId: 9, policyCompanyId: 10),
+                "OWN-5 PURE clock PolicyId ≠ snapshot PolicyId rejected");
+
+            // Missing policy.
+            Expect(
+                !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 9, policyCompanyId: null),
+                "OWN-6 PURE missing policy rejected");
+
+            // Policy belongs to another company.
+            Expect(
+                !SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 9, policyCompanyId: 99),
+                "OWN-7 PURE policy other company rejected");
+
+            // Multiple clocks, one invalid → entire transition rejected.
+            var multi = new[]
+            {
+                new SlaClockPolicyOwnershipInput
+                {
+                    ClockPolicyId = 5,
+                    ClockCalendarVersionId = 9,
+                    SnapshotId = 1,
+                    SnapshotCompanyId = 10,
+                    SnapshotPolicyId = 5,
+                    SnapshotCalendarVersionId = 9,
+                    PolicyCompanyId = 10,
+                    IsStopped = false
+                },
+                new SlaClockPolicyOwnershipInput
+                {
+                    ClockPolicyId = 8,
+                    ClockCalendarVersionId = 9,
+                    SnapshotId = 2,
+                    SnapshotCompanyId = 10,
+                    SnapshotPolicyId = 8,
+                    SnapshotCalendarVersionId = 9,
+                    PolicyCompanyId = 99,
+                    IsStopped = false
+                }
+            };
+            Expect(
+                !SlaClockPolicyOwnershipRules.AcceptsAllRunningClocks(company, multi)
+                && SlaClockPolicyOwnershipRules.AcceptsAllRunningClocks(
+                    company,
+                    new[]
+                    {
+                        multi[0],
+                        new SlaClockPolicyOwnershipInput
+                        {
+                            ClockPolicyId = 8,
+                            ClockCalendarVersionId = 9,
+                            SnapshotId = 2,
+                            SnapshotCompanyId = 99,
+                            SnapshotPolicyId = 8,
+                            SnapshotCalendarVersionId = 9,
+                            PolicyCompanyId = 99,
+                            IsStopped = true
+                        }
+                    }),
+                "OWN-8 PURE multiple clocks / one invalid rejects; stopped invalid ignored");
+
+            // Both lifecycle hooks share this helper (message + predicate contracts).
+            Expect(
+                !string.IsNullOrEmpty(SlaClockPolicyOwnershipRules.InvalidRelationshipMessage)
+                && SlaClockPolicyOwnershipRules.IsValidClockPolicyChain(
+                    company, 5, 9, 10, 5, 9, 10)
+                    == TicketTatRules.TryValidateClockBinding(company, 5, 9, 10, 5, 9, 10)
+                && SlaApprovalCompletionRules.ShouldApplyApprovalCompletion(
+                    false, SlaApprovalCompletionRules.PendingApprovalStatus)
+                && SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(true, false),
+                "OWN-9 PURE OnStatusChanged+OnApprovalCompleted share ownership helper / abort contract");
+        }
+
+        private static TatAuditEvent Audit(
+            string actionType, string oldValue, string newValue, DateTime at)
+        {
+            return new TatAuditEvent
+            {
+                ActionType = actionType,
+                OldValue = oldValue,
+                NewValue = newValue,
+                ActionedOn = at
+            };
+        }
+
+        private static bool AlmostEqual(double actual, double expected)
+        {
+            return Math.Abs(actual - expected) < 0.001;
         }
 
         private static SlaTicketDimensions SampleTicket()
