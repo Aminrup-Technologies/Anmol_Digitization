@@ -1,3 +1,16 @@
+// ========================================================================
+// When: 2026-12-04
+// What: Phase E company-wide dispatch. Branch is no longer an input. Agent
+//       mappings are loaded with a join to MST_UserMaster so eligibility
+//       (Active status, same company) is evaluated by SupportGroupRules.
+//       Group mappings carry ItemId. The active company default group is
+//       passed as the final fallback. An unroutable result is returned as
+//       IsRoutable=false; callers must fail before persisting.
+// Why:  Owner-confirmed company-wide category routing. A ticket must never be
+//       created without a destination, and an inactive or cross-company
+//       agent must never win a ticket.
+// ========================================================================
+
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
@@ -8,192 +21,261 @@ using AnmolDristi.ITSM.DAL.Entities;
 namespace AnmolDristi.ITSM.BLL
 {
     /// <summary>
-    /// Intelligent Dispatch Matrix — R6 group precedence then individual cascade,
-    /// plus Digitization mapped-agent helpers used by list/detail/update/access.
+    /// Intelligent Dispatch Matrix — Phase E: eligible agent (Item → Category →
+    /// Parent) → eligible group (Item → Category → Parent) → company default
+    /// group → fail closed. Also hosts the mapped-agent helpers used by
+    /// list / detail / update / access.
     /// </summary>
     public class DispatchService
     {
         /// <summary>
-        /// Legacy wrapper: returns only the agent code (null on group win or unmapped).
-        /// Prefer <see cref="ResolveDispatch"/>.
+        /// Legacy wrapper: returns only the agent code (null on group win,
+        /// unroutable, or unmapped). Company-scoped — the first argument is
+        /// the COMPANY id, not a branch id. Prefer <see cref="ResolveDispatch(int,int,int,int?)"/>.
         /// </summary>
-        public string ResolveAssignee(int branchId, int categoryId, int subCategoryId, int? itemId)
+        public string ResolveAssignee(int companyId, int categoryId, int subCategoryId, int? itemId)
         {
-            // Company-agnostic legacy path cannot see group mappings (they are company-scoped).
-            // Falls through to individual cascade only.
             using (var context = new ItsmDbContext())
             {
-                var individuals = LoadIndividuals(context, branchId);
-                return SupportGroupRules.ResolveIndividual(
-                    branchId, categoryId, subCategoryId, itemId, individuals);
+                return ResolveAssignee(context, companyId, categoryId, subCategoryId, itemId);
             }
         }
 
         /// <summary>
-        /// Digitization path: resolve from active individual mappings in-context.
-        /// Used by <see cref="IsMappedAgent"/> and callers that already loaded mappings.
+        /// In-context agent resolution: the eligible mapped agent for the
+        /// company and taxonomy node, or null. Eligibility is applied by
+        /// <see cref="SupportGroupRules.ResolveEligibleAgent"/>.
         /// </summary>
         public static string ResolveAssignee(
             ItsmDbContext context,
-            int branchId,
+            int companyId,
             int categoryId,
             int subCategoryId,
             int? itemId)
         {
-            var rows = context.SupportMappings
-                .AsNoTracking()
-                .Where(m => m.IsActive && m.BranchId == branchId)
-                .ToList();
-            return ResolveFromMappings(rows, categoryId, subCategoryId, itemId);
+            var individuals = LoadIndividuals(context, companyId, categoryId, subCategoryId, itemId);
+            return ResolveEligibleAgentFromMappings(
+                individuals, companyId, categoryId, subCategoryId, itemId);
         }
 
         /// <summary>
-        /// R6 create-time dispatch with company isolation.
+        /// Phase E create-time dispatch (company scope, no branch).
         /// </summary>
         public DispatchOutcome ResolveDispatch(
             int companyId,
-            int branchId,
             int categoryId,
             int subCategoryId,
             int? itemId)
         {
             using (var context = new ItsmDbContext())
             {
-                return ResolveDispatch(context, companyId, branchId, categoryId, subCategoryId, itemId);
+                return ResolveDispatch(context, companyId, categoryId, subCategoryId, itemId);
             }
         }
 
+        /// <summary>
+        /// Phase E create-time dispatch in an existing context. Callers must
+        /// check <see cref="DispatchOutcome.IsRoutable"/> before persisting.
+        /// </summary>
         internal static DispatchOutcome ResolveDispatch(
             ItsmDbContext context,
             int companyId,
-            int branchId,
             int categoryId,
             int subCategoryId,
             int? itemId)
         {
-            // Company, branch, taxonomy, and active-group filters stay on
-            // IQueryable (AsNoTracking + Select) before materialization.
+            if (companyId <= 0)
+            {
+                return DispatchOutcome.FailCreate(SupportGroupRules.NoDestinationMessage);
+            }
+
+            // What: taxonomy covering the ticket nodes — a mapping applies when
+            //       its Category matches and its SubCategory / Item is either
+            //       blank (broader level) or equal to the ticket value.
+            // Why:  Keeps the filter on IQueryable so EF6 emits it as SQL.
+            var hasItem = itemId.HasValue;
+            var itemKey = hasItem ? itemId.Value : 0;
+
+            // Company, taxonomy, and active-group filters stay on IQueryable
+            // (AsNoTracking + Select) before materialization.
             var groups = context.SupportGroupMappings
                 .AsNoTracking()
                 .Where(m => m.IsActive
                     && m.CompanyId == companyId
-                    && m.BranchId == branchId
-                    && ((m.SubCategoryId == subCategoryId && m.CategoryId == categoryId)
-                        || (m.SubCategoryId == null && m.CategoryId == categoryId))
+                    && m.CategoryId == categoryId
+                    && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
+                    && (m.ItemId == null || (hasItem && m.ItemId == itemKey))
                     && m.SupportGroup != null
                     && m.SupportGroup.IsActive
-                    && m.SupportGroup.CompanyId == companyId
-                    && m.SupportGroup.BranchId == branchId)
+                    && m.SupportGroup.CompanyId == companyId)
                 .Select(m => new GroupMappingRow
                 {
                     Id = m.Id,
                     CompanyId = m.CompanyId,
-                    BranchId = m.BranchId,
                     CategoryId = m.CategoryId,
                     SubCategoryId = m.SubCategoryId,
+                    ItemId = m.ItemId,
                     SupportGroupId = m.SupportGroupId,
                     IsActive = m.IsActive
                 })
                 .ToList();
 
-            var individuals = LoadIndividuals(context, branchId);
+            var individuals = LoadIndividuals(context, companyId, categoryId, subCategoryId, itemId);
+
+            var companyDefaultGroupId = LoadCompanyDefaultGroupId(context, companyId);
+
             return SupportGroupRules.ResolveDispatch(
-                companyId, branchId, categoryId, subCategoryId, itemId, groups, individuals);
+                companyId,
+                categoryId,
+                subCategoryId,
+                itemId,
+                groups,
+                individuals,
+                companyDefaultGroupId);
         }
 
+        /// <summary>
+        /// True when the actor is the eligible mapped agent for the company
+        /// and taxonomy node. Branch is not an input.
+        /// </summary>
         public static bool IsMappedAgent(
             ItsmDbContext context,
-            int branchId,
+            int companyId,
             int categoryId,
             int subCategoryId,
             int? itemId,
             string actorCode)
         {
-            var resolved = ResolveAssignee(context, branchId, categoryId, subCategoryId, itemId);
+            if (companyId <= 0 || string.IsNullOrWhiteSpace(actorCode))
+            {
+                return false;
+            }
+
+            var resolved = ResolveAssignee(context, companyId, categoryId, subCategoryId, itemId);
             return !string.IsNullOrWhiteSpace(resolved)
-                && !string.IsNullOrWhiteSpace(actorCode)
                 && string.Equals(resolved.Trim(), actorCode.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
-        /// One cascade, lowest mapping Id wins at each step. A blank agent code
-        /// does not fall through to the next step: that count was not read.
+        /// Company-scoped resolution over already-loaded rows (list queues
+        /// load once and resolve per ticket). Rows must carry agent
+        /// eligibility fields (see <see cref="LoadCompanyIndividuals"/>);
+        /// inactive or cross-company agents are skipped by the rules.
         /// </summary>
-        public static string ResolveFromMappings(
-            IEnumerable<SupportMapping> mappings,
+        public static string ResolveEligibleAgentFromMappings(
+            IEnumerable<IndividualMappingRow> mappings,
+            int companyId,
             int categoryId,
             int subCategoryId,
             int? itemId)
         {
-            var rows = mappings == null
-                ? new List<SupportMapping>()
-                : mappings.ToList();
-
-            if (itemId.HasValue)
-            {
-                var itemAgent = FirstCode(rows, m =>
-                    m.CategoryId == categoryId
-                    && m.SubCategoryId == subCategoryId
-                    && m.ItemId == itemId
-                    && !m.IsBranchDefault);
-                if (itemAgent != null)
-                {
-                    return itemAgent;
-                }
-            }
-
-            var subAgent = FirstCode(rows, m =>
-                m.CategoryId == categoryId
-                && m.SubCategoryId == subCategoryId
-                && m.ItemId == null
-                && !m.IsBranchDefault);
-            if (subAgent != null)
-            {
-                return subAgent;
-            }
-
-            var categoryAgent = FirstCode(rows, m =>
-                m.CategoryId == categoryId
-                && m.SubCategoryId == null
-                && m.ItemId == null
-                && !m.IsBranchDefault);
-            if (categoryAgent != null)
-            {
-                return categoryAgent;
-            }
-
-            return FirstCode(rows, m =>
-                m.IsBranchDefault
-                && m.CategoryId == null
-                && m.SubCategoryId == null
-                && m.ItemId == null);
+            return SupportGroupRules.ResolveEligibleAgent(
+                companyId, categoryId, subCategoryId, itemId, mappings);
         }
 
-        private static List<IndividualMappingRow> LoadIndividuals(ItsmDbContext context, int branchId)
+        /// <summary>
+        /// Kept name for existing callers. Branch cascade and IsBranchDefault
+        /// are retired (Phase E); this now delegates to the company-scoped
+        /// eligible-agent cascade (Item → Category → Parent Category).
+        /// </summary>
+        public static string ResolveFromMappings(
+            IEnumerable<IndividualMappingRow> mappings,
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId)
         {
-            return context.SupportMappings
-                .AsNoTracking()
-                .Where(m => m.IsActive && m.BranchId == branchId)
-                .Select(m => new IndividualMappingRow
-                {
-                    Id = m.Id,
-                    BranchId = m.BranchId,
-                    CategoryId = m.CategoryId,
-                    SubCategoryId = m.SubCategoryId,
-                    ItemId = m.ItemId,
-                    SupportAgentCode = m.SupportAgentCode,
-                    IsBranchDefault = m.IsBranchDefault,
-                    IsActive = m.IsActive
-                })
+            return ResolveEligibleAgentFromMappings(
+                mappings, companyId, categoryId, subCategoryId, itemId);
+        }
+
+        /// <summary>
+        /// All active mappings for the company joined to the agent's
+        /// MST_UserMaster row (CompanyId, EmployeeStatus). Used by list queues.
+        /// </summary>
+        public static List<IndividualMappingRow> LoadCompanyIndividuals(
+            ItsmDbContext context,
+            int companyId)
+        {
+            if (companyId <= 0)
+            {
+                return new List<IndividualMappingRow>();
+            }
+
+            return ProjectIndividuals(
+                context.SupportMappings
+                    .AsNoTracking()
+                    .Where(m => m.IsActive
+                        && m.CompanyId == companyId
+                        && m.CategoryId != null),
+                context);
+        }
+
+        private static List<IndividualMappingRow> LoadIndividuals(
+            ItsmDbContext context,
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId)
+        {
+            if (companyId <= 0)
+            {
+                return new List<IndividualMappingRow>();
+            }
+
+            var hasItem = itemId.HasValue;
+            var itemKey = hasItem ? itemId.Value : 0;
+
+            return ProjectIndividuals(
+                context.SupportMappings
+                    .AsNoTracking()
+                    .Where(m => m.IsActive
+                        && m.CompanyId == companyId
+                        && m.CategoryId == categoryId
+                        && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
+                        && (m.ItemId == null || (hasItem && m.ItemId == itemKey))),
+                context);
+        }
+
+        // What: Join to MST_UserMaster so eligibility fields come from the
+        //       agent's current employee row, not the mapping.
+        // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus.
+        private static List<IndividualMappingRow> ProjectIndividuals(
+            IQueryable<SupportMapping> mappings,
+            ItsmDbContext context)
+        {
+            return mappings
+                .Join(
+                    context.UserMasters.AsNoTracking(),
+                    m => m.SupportAgentCode,
+                    u => u.EmployeeCode,
+                    (m, u) => new IndividualMappingRow
+                    {
+                        Id = m.Id,
+                        CompanyId = m.CompanyId,
+                        CategoryId = m.CategoryId,
+                        SubCategoryId = m.SubCategoryId,
+                        ItemId = m.ItemId,
+                        SupportAgentCode = m.SupportAgentCode,
+                        AgentCompanyId = u.CompanyId,
+                        AgentStatus = u.EmployeeStatus,
+                        IsActive = m.IsActive
+                    })
                 .ToList();
         }
 
-        private static string FirstCode(List<SupportMapping> rows, Func<SupportMapping, bool> predicate)
+        // What: Active company default group Id, or null when none.
+        // Why:  Final fallback before fail-closed. Lowest Id wins if more than
+        //       one is (mis)configured, so the result stays deterministic.
+        private static int? LoadCompanyDefaultGroupId(ItsmDbContext context, int companyId)
         {
-            return rows
-                .Where(predicate)
-                .OrderBy(m => m.Id)
-                .Select(m => m.SupportAgentCode)
+            return context.SupportGroups
+                .AsNoTracking()
+                .Where(g => g.CompanyId == companyId
+                    && g.IsActive
+                    && g.IsCompanyDefault)
+                .OrderBy(g => g.Id)
+                .Select(g => (int?)g.Id)
                 .FirstOrDefault();
         }
     }

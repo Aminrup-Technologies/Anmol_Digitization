@@ -18,6 +18,29 @@ namespace AnmolDristi.ITSM.DAL
     /// </summary>
     public class ItsmDbContext : DbContext
     {
+        // When: 2026-12-04 (DEF-001)
+        // What: Disable EF6's default CreateDatabaseIfNotExists for this context
+        //       before any instance can run InitializeDatabase.
+        // Why:  Phase E UAT schema is DBA-owned (T-SQL). The default initializer
+        //       compares the CLR model to itsm.__MigrationHistory and throws
+        //       "model has changed" even when the physical schema is correct.
+        //       AutomaticMigrationsEnabled remains false; no MigrateDatabaseToLatestVersion.
+        static ItsmDbContext()
+        {
+            DisableDatabaseInitializer();
+        }
+
+        /// <summary>
+        /// When: 2026-12-04 (DEF-001)
+        /// What: Registers a null EF6 database initializer for <see cref="ItsmDbContext"/>.
+        /// Why:  Application_Start and the type initializer must clear the default
+        ///       CreateDatabaseIfNotExists compatibility gate for the DBA-owned schema path.
+        /// </summary>
+        public static void DisableDatabaseInitializer()
+        {
+            Database.SetInitializer<ItsmDbContext>(null);
+        }
+
         public ItsmDbContext()
             : base("name=DbConn")
         {

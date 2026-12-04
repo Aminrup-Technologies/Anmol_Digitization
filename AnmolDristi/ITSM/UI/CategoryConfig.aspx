@@ -18,6 +18,14 @@
      Why:     Display order is shared with Create Ticket. Typing must not
               save or delete a row. Mapping uses the existing dispatch
               table and does not change ticket assignment.
+     When:    2026-12-04
+     What:    Phase E company-wide routing. The agent mapping panel is now
+              company-wide (no branch, no branch default) and a new Support
+              Group Fallback Mapping panel maps a Parent Category, Category
+              or Sub-Category to an active company support group. The group
+              panel also needs ITSM.ApprovalConfig.Manage, which owns groups.
+     Why:     Owner-confirmed company-wide category routing. Agent beats
+              group; the company default group is set on SupportGroupConfig.
      ======================================================================== --%>
 <%@ Page Title="ITSM Category Configuration" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="CategoryConfig.aspx.cs" Inherits="AnmolDristi.ITSM.UI.CategoryConfig" %>
 
@@ -389,18 +397,17 @@
                     </div>
                     <div class="x_content">
                         <p>
-                            Mappings apply to the signed-in branch
-                            <asp:Label ID="lblMappingBranch" runat="server" Font-Bold="true"></asp:Label>.
-                            A row names one active employee in your company. Branch default has no catalog entry.
-                            Otherwise choose a parent category, and a category or sub-category only when that
+                            Mappings apply company-wide, whichever branch raises the ticket.
+                            A row names one active employee of your company in any branch.
+                            Choose a parent category, and a category or sub-category only when that
                             level needs its own agent. An existing active row for the same selection is rejected.
+                            A support agent mapping is used before any support group mapping.
                             Deactivate a row to stop new tickets from using it. Existing tickets keep their assignee.
                             The support agent lists can be searched by name or code. The agent, parent, and category filters only hide rows already on this page.
                         </p>
                         <asp:Label ID="lblMappingMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <div class="form-inline" style="margin-bottom: 12px;">
-                            <asp:CheckBox ID="chkMappingBranchDefault" runat="server" Text="Branch default" />
                             <asp:DropDownList ID="ddlMappingParent" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlMappingCategory" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlMappingSubCategory" runat="server" CssClass="form-control" />
@@ -427,7 +434,7 @@
                             AutoGenerateColumns="false" DataKeyNames="Id"
                             OnRowCommand="gvMappings_RowCommand"
                             OnRowDataBound="gvMappings_RowDataBound"
-                            EmptyDataText="No support agent mappings have been added for this branch.">
+                            EmptyDataText="No support agent mappings have been added for this company.">
                             <Columns>
                                 <asp:BoundField DataField="Scope" HeaderText="Level" />
                                 <asp:BoundField DataField="CategoryName" HeaderText="Parent Category" />
@@ -456,6 +463,57 @@
                         <p id="mappingEmpty" style="display: none; margin-top: 8px;">No support agent mappings match this filter.</p>
                     </div>
                 </div>
+
+                <asp:Panel ID="pnlGroupFallback" runat="server" CssClass="x_panel">
+                    <div class="x_title">
+                        <h3><i class="fa fa-users"></i> Support Group Fallback Mapping</h3>
+                        <div class="clearfix"></div>
+                    </div>
+                    <div class="x_content">
+                        <p>
+                            Used only when no eligible support agent is mapped. A row sends a parent category,
+                            category, or sub-category to an active support group of your company, whichever
+                            branch raises the ticket. One active row per selection. Groups, members and the
+                            company default group are managed on the Support Groups page.
+                        </p>
+                        <asp:Label ID="lblGroupMappingMessage" runat="server" Font-Bold="true"
+                            Style="display: block; margin-bottom: 10px;"></asp:Label>
+                        <div class="form-inline" style="margin-bottom: 12px;">
+                            <asp:DropDownList ID="ddlGroupMapParent" runat="server" CssClass="form-control" />
+                            <asp:DropDownList ID="ddlGroupMapCategory" runat="server" CssClass="form-control" />
+                            <asp:DropDownList ID="ddlGroupMapSubCategory" runat="server" CssClass="form-control" />
+                            <asp:DropDownList ID="ddlGroupMapGroup" runat="server" CssClass="form-control" />
+                            <asp:Button ID="btnAddGroupMapping" runat="server" Text="Add group mapping"
+                                CssClass="btn btn-primary" CausesValidation="false"
+                                OnClick="btnAddGroupMapping_Click" />
+                        </div>
+                        <asp:GridView ID="gvGroupMappings" runat="server" CssClass="table table-bordered table-striped"
+                            AutoGenerateColumns="false" DataKeyNames="Id"
+                            OnRowCommand="gvGroupMappings_RowCommand"
+                            EmptyDataText="No support group fallback mappings have been added for this company.">
+                            <Columns>
+                                <asp:BoundField DataField="LevelLabel" HeaderText="Level" />
+                                <asp:BoundField DataField="CategoryName" HeaderText="Parent Category" />
+                                <asp:BoundField DataField="SubCategoryName" HeaderText="Category" />
+                                <asp:BoundField DataField="ItemName" HeaderText="Sub-Category" />
+                                <asp:BoundField DataField="SupportGroupName" HeaderText="Fallback Support Group" />
+                                <asp:TemplateField HeaderText="Active" ItemStyle-Width="80px" ItemStyle-HorizontalAlign="Center">
+                                    <ItemTemplate><%# (bool)Eval("IsActive") ? "Yes" : "No" %></ItemTemplate>
+                                </asp:TemplateField>
+                                <asp:TemplateField HeaderText="Action" ItemStyle-Width="110px">
+                                    <ItemTemplate>
+                                        <asp:LinkButton ID="lnkDeactivateGroupMapping" runat="server"
+                                            CommandName="DeactivateGroupMapping"
+                                            CommandArgument='<%# Eval("Id") %>' CssClass="btn btn-warning btn-xs"
+                                            CausesValidation="false" Text="Deactivate"
+                                            Visible='<%# (bool)Eval("IsActive") %>'
+                                            OnClientClick="return window.confirm('Deactivate this fallback group mapping? New tickets will no longer use it. Existing tickets keep their group.');" />
+                                    </ItemTemplate>
+                                </asp:TemplateField>
+                            </Columns>
+                        </asp:GridView>
+                    </div>
+                </asp:Panel>
 
             </div>
         </div>
@@ -887,22 +945,33 @@
                 }
             }
 
-            function setMappingCatalogEnabled(enabled) {
-                var parent = document.getElementById('<%= ddlMappingParent.ClientID %>');
-                var category = document.getElementById('<%= ddlMappingCategory.ClientID %>');
-                var subCategory = document.getElementById('<%= ddlMappingSubCategory.ClientID %>');
+            // What: Parent -> Category -> Sub-Category cascade for the
+            //       Support Group Fallback Mapping add form. Options are
+            //       rebuilt in the browser only; the server revalidates.
+            function wireGroupMappingCascade() {
+                var parent = document.getElementById('<%= ddlGroupMapParent.ClientID %>');
+                var category = document.getElementById('<%= ddlGroupMapCategory.ClientID %>');
+                var subCategory = document.getElementById('<%= ddlGroupMapSubCategory.ClientID %>');
                 if (!parent || !category || !subCategory) {
                     return;
                 }
 
-                parent.disabled = !enabled;
-                category.disabled = !enabled;
-                subCategory.disabled = !enabled;
+                var categories = optionSnapshot(category);
+                var subCategories = optionSnapshot(subCategory);
+                rebuildOptions(category, categories, parent.value);
+                rebuildOptions(subCategory, subCategories, category.value);
+                parent.addEventListener('change', function () {
+                    rebuildOptions(category, categories, parent.value);
+                    rebuildOptions(subCategory, subCategories, category.value);
+                });
+                category.addEventListener('change', function () {
+                    rebuildOptions(subCategory, subCategories, category.value);
+                });
             }
 
             function initMapping() {
+                wireGroupMappingCascade();
                 var agentSearch = document.getElementById('txtMappingAgentFilter');
-                var branchDefault = document.getElementById('<%= chkMappingBranchDefault.ClientID %>');
                 var parent = document.getElementById('<%= ddlMappingParent.ClientID %>');
                 var category = document.getElementById('<%= ddlMappingCategory.ClientID %>');
                 var subCategory = document.getElementById('<%= ddlMappingSubCategory.ClientID %>');
@@ -934,13 +1003,6 @@
                 category.addEventListener('change', function () {
                     rebuildOptions(subCategory, subCategories, category.value);
                 });
-                if (branchDefault) {
-                    branchDefault.addEventListener('click', function () {
-                        setMappingCatalogEnabled(!branchDefault.checked);
-                    });
-                    setMappingCatalogEnabled(!branchDefault.checked);
-                }
-
                 applyMappingFilter();
             }
 

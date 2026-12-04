@@ -1,374 +1,395 @@
+// What: Phase E company-wide routing tests. Agent-before-group precedence,
+//       company-scoped eligibility, company default group, fail-closed outcome,
+//       plus the retained membership / claim / assign / reassign rules.
+// Why:  Owner-confirmed company-wide category routing (Phase E). The earlier
+//       "Category group beats Parent Category individual" assertions are
+//       obsolete and replaced by agent-global precedence.
+// When: 2026-12-04.
+
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi.ITSM.SupportGroupTests
 {
     /// <summary>
-    /// R6 pure-rule tests (15 cases). No database, IIS, or browser.
+    /// R6 / Phase E pure-rule tests. No database, IIS, or browser.
     /// Style mirrors tests/ITSM.AttachmentTests.
     /// </summary>
     internal static class Program
     {
+        private const int Co = 1;
+        private const int Cat = 100;
+        private const int Sub = 200;
+        private const int Item = 300;
+
         private static int _failures;
 
         private static int Main()
         {
-            CategoryGroupBeatsParentCategoryGroup();
-            ParentCategoryGroupWinsWhenCategoryHasNone();
-            CategoryGroupBeatsParentCategoryIndividual();
-            ParentCategoryIndividualWinsWhenNoGroups();
-            UnmappedWhenNothingMatches();
+            // Phase E routing precedence
+            ItemAgentBeatsCategoryAndParentAgents();
+            CategoryAgentBeatsParentAgent();
+            ParentCategoryAgentBeatsAllGroupMappings();
+            InactiveAgentFallsThroughToNextEligibleLevel();
+            CrossCompanyAgentFallsThrough();
+            AgentMappingWithWrongCompanyOrMissingAgentCompanyIgnored();
+            GroupItemThenCategoryThenParentWhenNoAgents();
+            InactiveOrWrongCompanyGroupIgnored();
+            CategoryGroupIgnoresMismatchedParentCategoryId();
+            ItemGroupIgnoredWhenTicketHasNoItem();
+            CompanyDefaultUsedOnlyAfterNoCategoryGroup();
+            NoDestinationFailsClosed();
+            RequesterBranchNotInSignatureOrRows();
             GroupWinLeavesAssigneeNullNotTeamLeader();
-            IndividualItemMappingUsedWhenNoGroupWins();
-            ConflictingIndividualAndGroupRejected();
+            AssigneeAndSupportGroupPreservedOnGroupWin();
+            ConflictValidatorsAreCompanyScopedAndItemAware();
+
+            // Membership / validation
             SecondActiveTeamLeaderRejected();
             ActivateGroupWithoutActiveLeaderRejected();
+            HrInactiveTeamLeaderCannotSatisfyActiveGroup();
             InactiveMemberCannotBeAssignmentTarget();
+            DeactivateBlockedWhileUnresolvedTicketsReferenceGroup();
+
+            // Claim / assign / reassign
             ActiveGroupMemberCanClaim();
             ActiveTeamLeaderCanClaim();
             ActiveTeamLeaderCanAssignActiveMember();
             ActiveGroupMemberCanAssignActiveMember();
             TeamLeaderAndMemberMaySelfAssignViaClaim();
-            DeactivateBlockedWhileUnresolvedTicketsReferenceGroup();
-            // Critical gaps called out by independent review:
-            HrInactiveTeamLeaderCannotSatisfyActiveGroup();
-            CategoryGroupIgnoresMismatchedParentCategoryId();
-            // Phase 1B group-assignment correction (membership ACL):
+            ActiveGroupMemberCanReassignAlreadyAssigned();
+            ReassignHelperFalseWhenUnassigned();
             UnauthorisedEmployeeCannotClaimOrAssign();
             CrossCompanyAndCrossGroupAssignmentDenied();
+            CrossCompanyAndCrossGroupReassignDenied();
             PendingApprovalAssigneeReassignRemainsRestricted();
-            AssigneeAndSupportGroupPreservedOnGroupWin();
             AssignmentDoesNotInventInProgress();
             AdminManagerRoleAloneDoesNotGrantGroupClaim();
 
             if (_failures == 0)
             {
-                Console.WriteLine("All ITSM R6 support-group tests passed.");
+                Console.WriteLine("All ITSM Phase E support-group tests passed.");
                 return 0;
             }
 
-            Console.WriteLine(_failures + " ITSM R6 support-group test(s) failed.");
+            Console.WriteLine(_failures + " ITSM Phase E support-group test(s) failed.");
             return 1;
         }
 
-        private static void CategoryGroupBeatsParentCategoryGroup()
+        // ---------------------------------------------------------------
+        // Phase E routing
+        // ---------------------------------------------------------------
+
+        private static void ItemAgentBeatsCategoryAndParentAgents()
         {
             var outcome = SupportGroupRules.ResolveDispatch(
-                companyId: 1,
-                branchId: 10,
-                categoryId: 100,
-                subCategoryId: 200,
-                itemId: null,
-                groupMappings: new[]
+                Co, Cat, Sub, Item,
+                NoneGroups(),
+                new[]
                 {
-                    Map(1, 1, 10, 100, null, 501),
-                    Map(2, 1, 10, 100, 200, 502)
+                    Ind(1, Cat, null, null, "PARENT_AGENT"),
+                    Ind(2, Cat, Sub, null, "CAT_AGENT"),
+                    Ind(3, Cat, Sub, Item, "ITEM_AGENT")
+                });
+
+            Expect(outcome.AssigneeCode == "ITEM_AGENT", "1 Item agent beats Category and Parent agents");
+            Expect(outcome.IsRoutable && outcome.SupportGroupId == null && outcome.ConfigurationError == null,
+                "1 agent win is routable with no group and no error");
+        }
+
+        private static void CategoryAgentBeatsParentAgent()
+        {
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                NoneGroups(),
+                new[]
+                {
+                    Ind(1, Cat, null, null, "PARENT_AGENT"),
+                    Ind(2, Cat, Sub, null, "CAT_AGENT")
+                });
+
+            Expect(outcome.AssigneeCode == "CAT_AGENT", "2 Category agent beats Parent agent");
+        }
+
+        private static void ParentCategoryAgentBeatsAllGroupMappings()
+        {
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item,
+                new[]
+                {
+                    Map(1, Co, Cat, null, null, 501),
+                    Map(2, Co, Cat, Sub, null, 502),
+                    Map(3, Co, Cat, Sub, Item, 503)
                 },
-                individualMappings: NoneIndividuals());
+                new[] { Ind(1, Cat, null, null, "PARENT_AGENT") },
+                companyDefaultGroupId: 900);
 
-            Expect(outcome.SupportGroupId == 502, "1 Category group beats Parent Category group");
-            Expect(outcome.AssigneeCode == null, "1 Category group leaves assignee null");
+            Expect(outcome.AssigneeCode == "PARENT_AGENT",
+                "3 Parent Category agent beats ALL group mappings (Item, Category, Parent, default)");
+            Expect(outcome.SupportGroupId == null && !outcome.IsGroupQueue && outcome.IsRoutable,
+                "3 agent win leaves SupportGroupId null");
         }
 
-        private static void ParentCategoryGroupWinsWhenCategoryHasNone()
+        private static void InactiveAgentFallsThroughToNextEligibleLevel()
         {
-            var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
-                new[] { Map(1, 1, 10, 100, null, 501) },
-                NoneIndividuals());
+            var itemInactiveRow = Ind(1, Cat, Sub, Item, "ITEM_AGENT");
+            itemInactiveRow.IsActive = false;
+            var catStatusInactive = Ind(2, Cat, Sub, null, "CAT_AGENT");
+            catStatusInactive.AgentStatus = "Inactive";
 
-            Expect(outcome.SupportGroupId == 501, "2 Parent Category group wins when Category has none");
-            Expect(outcome.IsGroupQueue, "2 Parent Category group is group queue");
-        }
-
-        private static void CategoryGroupBeatsParentCategoryIndividual()
-        {
             var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
-                new[] { Map(1, 1, 10, 100, 200, 502) },
+                Co, Cat, Sub, Item,
+                NoneGroups(),
                 new[]
                 {
-                    Ind(1, 10, 100, null, null, "AGENT1", false)
+                    itemInactiveRow,
+                    catStatusInactive,
+                    Ind(3, Cat, null, null, "PARENT_AGENT")
                 });
 
-            Expect(outcome.SupportGroupId == 502, "3 Category group beats Parent Category individual");
-            Expect(outcome.AssigneeCode == null, "3 individual agent not assigned on group win");
+            Expect(outcome.AssigneeCode == "PARENT_AGENT",
+                "4 inactive mapping / inactive agent falls through to next eligible agent level");
+
+            var allIneligible = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(1, Co, Cat, null, null, 501) },
+                new[] { itemInactiveRow, catStatusInactive });
+            Expect(allIneligible.SupportGroupId == 501 && allIneligible.AssigneeCode == null,
+                "4 all agents ineligible falls through to group routing");
+
+            var blankCode = Ind(4, Cat, null, null, "   ");
+            Expect(
+                SupportGroupRules.ResolveEligibleAgent(Co, Cat, Sub, null, new[] { blankCode }) == null,
+                "4 blank agent code is not eligible");
         }
 
-        private static void ParentCategoryIndividualWinsWhenNoGroups()
+        private static void CrossCompanyAgentFallsThrough()
         {
+            var crossAgentCompany = Ind(1, Cat, Sub, Item, "ITEM_OTHER_CO");
+            crossAgentCompany.AgentCompanyId = 2;
+
             var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
-                new GroupMappingRow[0],
+                Co, Cat, Sub, Item,
+                NoneGroups(),
                 new[]
                 {
-                    Ind(1, 10, 100, null, null, "AGENT1", false)
+                    crossAgentCompany,
+                    Ind(2, Cat, Sub, null, "CAT_AGENT")
                 });
 
-            Expect(outcome.SupportGroupId == null, "4 no group when only individual");
-            Expect(outcome.AssigneeCode == "AGENT1", "4 Parent Category individual wins when no groups");
+            Expect(outcome.AssigneeCode == "CAT_AGENT",
+                "5 agent whose employee company differs falls through to next level");
         }
 
-        private static void UnmappedWhenNothingMatches()
+        private static void AgentMappingWithWrongCompanyOrMissingAgentCompanyIgnored()
         {
+            var wrongMappingCompany = Ind(1, Cat, Sub, null, "OTHER_MAPPING_CO");
+            wrongMappingCompany.CompanyId = 2;
+            var noAgentCompany = Ind(2, Cat, null, null, "UNKNOWN_CO");
+            noAgentCompany.AgentCompanyId = null;
+
             var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
-                new GroupMappingRow[0],
+                Co, Cat, Sub, null,
+                new[] { Map(1, Co, Cat, null, null, 501) },
+                new[] { wrongMappingCompany, noAgentCompany });
+
+            Expect(outcome.AssigneeCode == null && outcome.SupportGroupId == 501,
+                "5 wrong mapping company / unknown agent company ignored; group routing used");
+        }
+
+        private static void GroupItemThenCategoryThenParentWhenNoAgents()
+        {
+            var all = new[]
+            {
+                Map(1, Co, Cat, null, null, 501),
+                Map(2, Co, Cat, Sub, null, 502),
+                Map(3, Co, Cat, Sub, Item, 503)
+            };
+
+            var itemWin = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item, all, NoneIndividuals());
+            Expect(itemWin.SupportGroupId == 503 && itemWin.AssigneeCode == null && itemWin.IsGroupQueue,
+                "6 Item group beats Category and Parent group");
+
+            var categoryWin = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, all, NoneIndividuals());
+            Expect(categoryWin.SupportGroupId == 502, "6 Category group beats Parent group");
+
+            var parentWin = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(1, Co, Cat, null, null, 501) },
                 NoneIndividuals());
+            Expect(parentWin.SupportGroupId == 501 && parentWin.IsGroupQueue && parentWin.IsRoutable,
+                "6 Parent group wins when Item and Category have none");
 
-            Expect(outcome.SupportGroupId == null && outcome.AssigneeCode == null,
-                "5 unmapped when nothing matches");
+            var otherItem = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, 999, all, NoneIndividuals());
+            Expect(otherItem.SupportGroupId == 502,
+                "6 Item group for a different Item does not match; Category group used");
         }
 
-        private static void GroupWinLeavesAssigneeNullNotTeamLeader()
+        private static void InactiveOrWrongCompanyGroupIgnored()
         {
-            var outcome = SupportGroupRules.GroupWin(777);
-            Expect(outcome.AssigneeCode == null, "6 group win assignee is null (not TL)");
-            Expect(outcome.SupportGroupId == 777, "6 group win stores group id");
-            Expect(outcome.IsGroupQueue, "6 group win is group queue");
-        }
+            var inactiveItem = Map(1, Co, Cat, Sub, Item, 503);
+            inactiveItem.IsActive = false;
+            var wrongCompanyCategory = Map(2, 2, Cat, Sub, null, 502);
 
-        private static void IndividualItemMappingUsedWhenNoGroupWins()
-        {
             var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, 300,
-                new GroupMappingRow[0],
+                Co, Cat, Sub, Item,
                 new[]
                 {
-                    Ind(1, 10, 100, 200, 300, "ITEM_AGENT", false),
-                    Ind(2, 10, 100, null, null, "CAT_AGENT", false)
-                });
-
-            Expect(outcome.AssigneeCode == "ITEM_AGENT",
-                "7 individual Item mapping used when no group wins");
-        }
-
-        private static void ConflictingIndividualAndGroupRejected()
-        {
-            var individuals = new[]
-            {
-                Ind(1, 10, 100, 200, null, "AGENT1", false)
-            };
-            var err = SupportGroupRules.ValidateNoConflictingIndividual(
-                true, 100, 200, individuals);
-            Expect(err != null, "8 conflicting individual + group at Category level rejected");
-
-            var parentErr = SupportGroupRules.ValidateNoConflictingIndividual(
-                false, 100, null, new[] { Ind(2, 10, 100, null, null, "AGENT2", false) });
-            Expect(parentErr != null, "8 conflicting individual at Parent Category rejected");
-        }
-
-        private static void SecondActiveTeamLeaderRejected()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1)
-            };
-            var err = SupportGroupRules.ValidateOneActiveLeader(
-                members, 9, "TL2", true, true);
-            Expect(err != null, "9 second active Team Leader rejected");
-        }
-
-        private static void ActivateGroupWithoutActiveLeaderRejected()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "M1", false, true, "Active", 1)
-            };
-            var err = SupportGroupRules.ValidateActiveGroupHasLeader(members, 9, true);
-            Expect(err != null, "10 activate group without active TL rejected");
-        }
-
-        private static void InactiveMemberCannotBeAssignmentTarget()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Inactive", 1)
-            };
-            var ok = SupportGroupRules.IsActiveGroupMember(members, 9, "M2", 1);
-            Expect(!ok, "11 inactive member cannot be assignment target");
-        }
-
-        private static void ActiveGroupMemberCanClaim()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1)
-            };
-            Expect(
-                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
-                "12 active ordinary group member can claim");
-            Expect(
-                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
-                "12 ordinary member is not Team Leader (TL-specific predicate)");
-        }
-
-        private static void ActiveTeamLeaderCanClaim()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1)
-            };
-            Expect(
-                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null)
-                && SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
-                "13 active TL can claim (TL and group-member predicates)");
-        }
-
-        private static void ActiveTeamLeaderCanAssignActiveMember()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1)
-            };
-            var ok = SupportGroupRules.CanTeamLeaderAssignMember(
-                members, 9, "TL1", "M2", 1, null);
-            Expect(ok, "14 active TL can assign active member");
-        }
-
-        private static void ActiveGroupMemberCanAssignActiveMember()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1),
-                Member(9, "M3", false, true, "Active", 1)
-            };
-            Expect(
-                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M3", 1, null),
-                "14b ordinary Agent can assign to another active group member");
-            Expect(
-                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
-                "14b ordinary Agent can assign unassigned ticket to self");
-        }
-
-        private static void TeamLeaderAndMemberMaySelfAssignViaClaim()
-        {
-            // R6: no automatic assignee on group win; manual Take ownership
-            // (self-claim) for active TL and ordinary active members.
-            var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
-                new[] { Map(1, 1, 10, 100, 200, 9) },
+                    inactiveItem,
+                    wrongCompanyCategory,
+                    Map(3, Co, Cat, null, null, 501)
+                },
                 NoneIndividuals());
-            Expect(outcome.AssigneeCode == null && outcome.SupportGroupId == 9,
-                "18 group win does not auto-assign");
 
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1)
-            };
-            Expect(
-                SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
-                "18 active TL may manually self-assign via claim");
-            Expect(
-                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
-                "18 ordinary active member may manually self-assign via claim");
-            Expect(
-                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null)
-                && SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
-                "18 TL and member may assign the unassigned ticket to self");
-        }
+            Expect(outcome.SupportGroupId == 501,
+                "7 inactive and wrong-company group rows are ignored");
 
-        private static void DeactivateBlockedWhileUnresolvedTicketsReferenceGroup()
-        {
-            var err = SupportGroupRules.ValidateDeactivateGroup(true);
-            Expect(err != null, "15 deactivate blocked while unresolved tickets reference group");
-            var ok = SupportGroupRules.ValidateDeactivateGroup(false);
-            Expect(ok == null, "15 deactivate allowed when no unresolved tickets");
-        }
-
-        private static void HrInactiveTeamLeaderCannotSatisfyActiveGroup()
-        {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Inactive", 1)
-            };
-            var err = SupportGroupRules.ValidateActiveGroupHasLeader(members, 9, true);
-            Expect(err != null, "16 HR-inactive Team Leader cannot keep group active");
+            var onlyBad = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item,
+                new[] { inactiveItem, wrongCompanyCategory },
+                NoneIndividuals());
+            Expect(!onlyBad.IsRoutable, "7 only ineligible groups present fails closed");
         }
 
         private static void CategoryGroupIgnoresMismatchedParentCategoryId()
         {
             var outcome = SupportGroupRules.ResolveDispatch(
-                1, 10, 100, 200, null,
+                Co, Cat, Sub, null,
                 new[]
                 {
                     // SubCategory 200 belongs under parent 100 on the ticket,
                     // but mapping wrongly points at parent 999.
-                    Map(1, 1, 10, 999, 200, 502),
-                    Map(2, 1, 10, 100, null, 501)
+                    Map(1, Co, 999, Sub, null, 502),
+                    Map(2, Co, Cat, null, null, 501)
                 },
                 NoneIndividuals());
 
             Expect(outcome.SupportGroupId == 501,
-                "17 Category mapping with mismatched CategoryId does not win");
-            Expect(outcome.IsGroupQueue, "17 falls through to matching Parent Category group");
+                "7b Category mapping with mismatched CategoryId does not win");
+            Expect(outcome.IsGroupQueue, "7b falls through to matching Parent Category group");
         }
 
-        private static void UnauthorisedEmployeeCannotClaimOrAssign()
+        private static void ItemGroupIgnoredWhenTicketHasNoItem()
         {
-            var members = new List<GroupMemberRow>
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                new[] { Map(1, Co, Cat, Sub, Item, 503) },
+                NoneIndividuals());
+            Expect(!outcome.IsRoutable && outcome.SupportGroupId == null,
+                "7c Item-level group never matches a ticket without an Item");
+
+            var agentOutcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                NoneGroups(),
+                new[] { Ind(1, Cat, Sub, Item, "ITEM_AGENT") });
+            Expect(!agentOutcome.IsRoutable && agentOutcome.AssigneeCode == null,
+                "7c Item-level agent never matches a ticket without an Item");
+        }
+
+        private static void CompanyDefaultUsedOnlyAfterNoCategoryGroup()
+        {
+            var withCategoryGroup = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                new[] { Map(1, Co, Cat, Sub, null, 502) },
+                NoneIndividuals(),
+                900);
+            Expect(withCategoryGroup.SupportGroupId == 502,
+                "8 category group beats company default group");
+
+            var noCategoryGroup = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                NoneGroups(),
+                NoneIndividuals(),
+                900);
+            Expect(noCategoryGroup.SupportGroupId == 900
+                && noCategoryGroup.AssigneeCode == null
+                && noCategoryGroup.IsGroupQueue
+                && noCategoryGroup.IsRoutable
+                && noCategoryGroup.ConfigurationError == null,
+                "8 company default group used when no category group matched");
+
+            var zeroDefault = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, NoneGroups(), NoneIndividuals(), 0);
+            var nullDefault = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, NoneGroups(), NoneIndividuals(), null);
+            Expect(!zeroDefault.IsRoutable && !nullDefault.IsRoutable,
+                "8 default group id of 0 or null is not a default");
+        }
+
+        private static void NoDestinationFailsClosed()
+        {
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), NoneIndividuals());
+
+            Expect(!outcome.IsRoutable, "9 no destination is not routable");
+            Expect(outcome.AssigneeCode == null && outcome.SupportGroupId == null,
+                "9 no destination leaves assignee and group null");
+            Expect(!string.IsNullOrWhiteSpace(outcome.ConfigurationError),
+                "9 no destination carries a clear ConfigurationError");
+            Expect(!outcome.IsGroupQueue, "9 fail-closed is not a group queue");
+
+            var nullInputs = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, null, null);
+            Expect(!nullInputs.IsRoutable && nullInputs.ConfigurationError != null,
+                "9 null mapping collections fail closed");
+
+            var badCompany = SupportGroupRules.ResolveDispatch(
+                0, Cat, Sub, null,
+                new[] { Map(1, 0, Cat, null, null, 501) },
+                NoneIndividuals(),
+                900);
+            Expect(!badCompany.IsRoutable, "9 non-positive company id fails closed");
+
+            var custom = DispatchOutcome.FailCreate("custom message");
+            Expect(!custom.IsRoutable
+                && custom.ConfigurationError == "custom message"
+                && custom.AssigneeCode == null
+                && custom.SupportGroupId == null,
+                "9 FailCreate helper builds fail-closed outcome");
+            Expect(!string.IsNullOrWhiteSpace(DispatchOutcome.FailCreate(null).ConfigurationError),
+                "9 FailCreate supplies default message");
+        }
+
+        private static void RequesterBranchNotInSignatureOrRows()
+        {
+            var resolve = typeof(SupportGroupRules).GetMethod("ResolveDispatch");
+            var names = resolve.GetParameters()
+                .Select(p => p.Name.ToLowerInvariant())
+                .ToList();
+            Expect(!names.Any(n => n.Contains("branch")),
+                "10 ResolveDispatch signature has no branch parameter");
+
+            var expected = new[]
             {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1)
+                "companyid", "categoryid", "subcategoryid", "itemid",
+                "groupmappings", "individualmappings", "companydefaultgroupid"
             };
-            Expect(
-                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OUTSIDER", 1, null)
-                && !SupportGroupRules.CanGroupMemberAssignMember(
-                    members, 9, "OUTSIDER", "M2", 1, null),
-                "19 unauthorised employee cannot claim or assign");
-            Expect(
-                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, "ALREADY")
-                && !SupportGroupRules.CanGroupMemberAssignMember(
-                    members, 9, "M2", "TL1", 1, "ALREADY"),
-                "19 already-assigned ticket blocks group claim/assign path");
+            Expect(names.SequenceEqual(expected),
+                "10 ResolveDispatch parameter list matches Phase E contract");
+
+            Expect(typeof(GroupMappingRow).GetProperty("BranchId") == null
+                && typeof(IndividualMappingRow).GetProperty("BranchId") == null
+                && typeof(IndividualMappingRow).GetProperty("IsBranchDefault") == null,
+                "10 mapping rows carry no BranchId / IsBranchDefault");
+
+            Expect(typeof(SupportGroupRules).GetMethod("ResolveIndividual") == null,
+                "10 branch-scoped ResolveIndividual removed");
         }
 
-        private static void CrossCompanyAndCrossGroupAssignmentDenied()
+        private static void GroupWinLeavesAssigneeNullNotTeamLeader()
         {
-            var members = new List<GroupMemberRow>
-            {
-                Member(9, "TL1", true, true, "Active", 1),
-                Member(9, "M2", false, true, "Active", 1),
-                Member(9, "OTHERCO", false, true, "Active", 2),
-                Member(88, "G88", false, true, "Active", 1)
-            };
-            Expect(
-                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OTHERCO", 1, null)
-                && !SupportGroupRules.CanGroupMemberAssignMember(
-                    members, 9, "M2", "OTHERCO", 1, null),
-                "20 cross-company membership cannot claim or be assignment target");
-            Expect(
-                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "G88", 1, null)
-                && !SupportGroupRules.CanGroupMemberAssignMember(
-                    members, 9, "M2", "G88", 1, null),
-                "20 cross-group member cannot claim or be assignment target");
-        }
-
-        private static void PendingApprovalAssigneeReassignRemainsRestricted()
-        {
-            // Production: ReassignTicket blocks assignee-path when status is
-            // Pending Approval; unassigned group-member assign keeps the prior
-            // TL exception (membership gate only). Pure predicate mirrors that
-            // split without inventing a new status ACL.
-            const string pending = "Pending Approval";
-            const string ready = "New";
-            var groupPathAllowedWhilePending = true;
-            var assigneePathBlockedWhilePending =
-                string.Equals(pending, "Pending Approval", StringComparison.Ordinal);
-            var assigneePathAllowedWhenReady =
-                !string.Equals(ready, "Pending Approval", StringComparison.Ordinal);
-
-            Expect(
-                groupPathAllowedWhilePending
-                && assigneePathBlockedWhilePending
-                && assigneePathAllowedWhenReady,
-                "21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved");
+            var outcome = SupportGroupRules.GroupWin(777);
+            Expect(outcome.AssigneeCode == null, "11a group win assignee is null (not TL)");
+            Expect(outcome.SupportGroupId == 777, "11a group win stores group id");
+            Expect(outcome.IsGroupQueue, "11a group win is group queue");
+            Expect(outcome.IsRoutable && outcome.ConfigurationError == null,
+                "11a GroupWin sets IsRoutable and no error");
         }
 
         private static void AssigneeAndSupportGroupPreservedOnGroupWin()
@@ -393,6 +414,333 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 "22 claim/assign eligibility does not drop SupportGroupId");
         }
 
+        private static void ConflictValidatorsAreCompanyScopedAndItemAware()
+        {
+            // Individual conflicts
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    true, Cat, Sub, new[] { Ind(1, Cat, Sub, null, "A") }) != null,
+                "12a conflicting individual at Category level rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    false, Cat, null, new[] { Ind(2, Cat, null, null, "A") }) != null,
+                "12a conflicting individual at Parent Category rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    true, Cat, Sub, new[] { Ind(3, Cat, null, null, "A") }) == null,
+                "12a Parent individual does not conflict with Category shape");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    true, Cat, Sub, new[] { Ind(4, Cat, Sub, Item, "A") }) == null,
+                "12a Item individual does not conflict with Category shape");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    false, Cat, Sub, new[] { Ind(5, Cat, Sub, Item, "A") }, Item) != null,
+                "12a conflicting individual at Item level rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    false, Cat, Sub, new[] { Ind(6, Cat, Sub, null, "A") }, Item) == null,
+                "12a Category individual does not conflict with Item shape");
+            var inactiveInd = Ind(7, Cat, Sub, Item, "A");
+            inactiveInd.IsActive = false;
+            Expect(
+                SupportGroupRules.ValidateNoConflictingIndividual(
+                    false, Cat, Sub, new[] { inactiveInd }, Item) == null,
+                "12a inactive individual never conflicts");
+
+            // Group conflicts
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    true, Cat, Sub, new[] { Map(1, Co, Cat, Sub, null, 502) }) != null,
+                "12b conflicting group at Category level rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    false, Cat, null, new[] { Map(2, Co, Cat, null, null, 501) }) != null,
+                "12b conflicting group at Parent Category rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    false, Cat, Sub, new[] { Map(3, Co, Cat, Sub, Item, 503) }, Item) != null,
+                "12b conflicting group at Item level rejected");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    true, Cat, Sub, new[] { Map(4, Co, Cat, Sub, Item, 503) }) == null,
+                "12b Item group does not conflict with Category shape");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    false, Cat, Sub, new[] { Map(5, Co, Cat, Sub, null, 502) }, Item) == null,
+                "12b Category group does not conflict with Item shape");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(
+                    false, Cat, null, new[] { Map(6, Co, Cat, Sub, Item, 503) }) == null,
+                "12b Item group does not conflict with Parent shape");
+            Expect(
+                SupportGroupRules.ValidateNoConflictingGroup(true, Cat, null, NoneGroups()) != null
+                && SupportGroupRules.ValidateNoConflictingIndividual(true, Cat, null, NoneIndividuals()) != null,
+                "12 Category-level validation requires SubCategoryId");
+        }
+
+        // ---------------------------------------------------------------
+        // Membership / validation
+        // ---------------------------------------------------------------
+
+        private static void SecondActiveTeamLeaderRejected()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1)
+            };
+            var err = SupportGroupRules.ValidateOneActiveLeader(
+                members, 9, "TL2", true, true);
+            Expect(err != null, "13a second active Team Leader rejected");
+        }
+
+        private static void ActivateGroupWithoutActiveLeaderRejected()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "M1", false, true, "Active", 1)
+            };
+            var err = SupportGroupRules.ValidateActiveGroupHasLeader(members, 9, true);
+            Expect(err != null, "13b activate group without active TL rejected");
+        }
+
+        private static void HrInactiveTeamLeaderCannotSatisfyActiveGroup()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Inactive", 1)
+            };
+            var err = SupportGroupRules.ValidateActiveGroupHasLeader(members, 9, true);
+            Expect(err != null, "13c HR-inactive Team Leader cannot keep group active");
+        }
+
+        private static void InactiveMemberCannotBeAssignmentTarget()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Inactive", 1)
+            };
+            var ok = SupportGroupRules.IsActiveGroupMember(members, 9, "M2", 1);
+            Expect(!ok, "13d inactive member cannot be assignment target");
+        }
+
+        private static void DeactivateBlockedWhileUnresolvedTicketsReferenceGroup()
+        {
+            var err = SupportGroupRules.ValidateDeactivateGroup(true);
+            Expect(err != null, "13e deactivate blocked while unresolved tickets reference group");
+            var ok = SupportGroupRules.ValidateDeactivateGroup(false);
+            Expect(ok == null, "13e deactivate allowed when no unresolved tickets");
+        }
+
+        // ---------------------------------------------------------------
+        // Claim / assign / reassign
+        // ---------------------------------------------------------------
+
+        private static void ActiveGroupMemberCanClaim()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
+                "14a active ordinary group member can claim");
+            Expect(
+                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
+                "14a ordinary member is not Team Leader (TL-specific predicate)");
+        }
+
+        private static void ActiveTeamLeaderCanClaim()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null)
+                && SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
+                "14b active TL can claim (TL and group-member predicates)");
+        }
+
+        private static void ActiveTeamLeaderCanAssignActiveMember()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            var ok = SupportGroupRules.CanTeamLeaderAssignMember(
+                members, 9, "TL1", "M2", 1, null);
+            Expect(ok, "14c active TL can assign active member");
+        }
+
+        private static void ActiveGroupMemberCanAssignActiveMember()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1),
+                Member(9, "M3", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M3", 1, null),
+                "14d ordinary Agent can assign to another active group member");
+            Expect(
+                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
+                "14d ordinary Agent can assign unassigned ticket to self");
+        }
+
+        private static void TeamLeaderAndMemberMaySelfAssignViaClaim()
+        {
+            // R6: no automatic assignee on group win; manual Take ownership
+            // (self-claim) for active TL and ordinary active members.
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null,
+                new[] { Map(1, Co, Cat, Sub, null, 9) },
+                NoneIndividuals());
+            Expect(outcome.AssigneeCode == null && outcome.SupportGroupId == 9,
+                "14e group win does not auto-assign");
+
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
+                "14e active TL may manually self-assign via claim");
+            Expect(
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
+                "14e ordinary active member may manually self-assign via claim");
+            Expect(
+                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null)
+                && SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
+                "14e TL and member may assign the unassigned ticket to self");
+        }
+
+        private static void ActiveGroupMemberCanReassignAlreadyAssigned()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1),
+                Member(9, "M3", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "M3", 1, "TL1"),
+                "11 active member can reassign an already-assigned ticket to active member");
+            Expect(
+                SupportGroupRules.CanGroupMemberReassignMember(members, 9, "TL1", "M3", 1, "M2"),
+                "11 active TL (as group member) can reassign an already-assigned ticket");
+            Expect(
+                SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "M2", 1, "TL1"),
+                "11 active member can reassign an already-assigned ticket to self");
+        }
+
+        private static void ReassignHelperFalseWhenUnassigned()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "TL1", 1, null)
+                && !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "TL1", 1, "")
+                && !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "TL1", 1, "   "),
+                "12 reassign helper false when ticket is unassigned");
+            Expect(
+                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "TL1", 1, null),
+                "12 unassigned path uses CanGroupMemberAssignMember instead");
+            Expect(
+                !SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "TL1", 1, "TL1"),
+                "12 assign helper false once the ticket is assigned");
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(members, null, "M2", "TL1", 1, "TL1")
+                && !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "", 1, "TL1"),
+                "12 reassign helper false without group id or target");
+        }
+
+        private static void UnauthorisedEmployeeCannotClaimOrAssign()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OUTSIDER", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "OUTSIDER", "M2", 1, null)
+                && !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "OUTSIDER", "M2", 1, "TL1"),
+                "13 unauthorised employee cannot claim, assign or reassign");
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, "ALREADY")
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "TL1", 1, "ALREADY"),
+                "13 already-assigned ticket blocks group claim/assign path");
+        }
+
+        private static void CrossCompanyAndCrossGroupAssignmentDenied()
+        {
+            var members = CrossMembers();
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OTHERCO", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "OTHERCO", 1, null),
+                "13 cross-company membership cannot claim or be assignment target");
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "G88", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "G88", 1, null),
+                "13 cross-group member cannot claim or be assignment target");
+        }
+
+        private static void CrossCompanyAndCrossGroupReassignDenied()
+        {
+            var members = CrossMembers();
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "M2", "OTHERCO", 1, "TL1")
+                && !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "OTHERCO", "M2", 1, "TL1"),
+                "13 cross-company actor/target denied on reassign");
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "M2", "G88", 1, "TL1")
+                && !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "G88", "M2", 1, "TL1"),
+                "13 cross-group actor/target denied on reassign");
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "M2", "TL1", 2, "TL1"),
+                "13 reassign denied when ticket company differs from membership company");
+        }
+
+        private static void PendingApprovalAssigneeReassignRemainsRestricted()
+        {
+            // Production: ReassignTicket blocks assignee-path when status is
+            // Pending Approval; unassigned group-member assign keeps the prior
+            // TL exception (membership gate only). Pure predicate mirrors that
+            // split without inventing a new status ACL.
+            const string pending = "Pending Approval";
+            const string ready = "New";
+            var groupPathAllowedWhilePending = true;
+            var assigneePathBlockedWhilePending =
+                string.Equals(pending, "Pending Approval", StringComparison.Ordinal);
+            var assigneePathAllowedWhenReady =
+                !string.Equals(ready, "Pending Approval", StringComparison.Ordinal);
+
+            Expect(
+                groupPathAllowedWhilePending
+                && assigneePathBlockedWhilePending
+                && assigneePathAllowedWhenReady,
+                "21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved");
+        }
+
         private static void AssignmentDoesNotInventInProgress()
         {
             // TakeOwnership / group ReassignTicket mutate AssigneeCode + audit
@@ -407,7 +755,7 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 && afterApprovalAssigned == FinalApprovalStatusRules.AssignedReadyStatus
                 && FinalApprovalStatusRules.UnassignedReadyStatus == "New"
                 && FinalApprovalStatusRules.AssignedReadyStatus == "In Progress",
-                "23 assignment alone does not invent In Progress; R6 final-approval status rules unchanged");
+                "14 assignment alone does not invent In Progress; R6 final-approval status rules unchanged");
         }
 
         private static void AdminManagerRoleAloneDoesNotGrantGroupClaim()
@@ -424,40 +772,65 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 !ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey)
                 && !ApprovalAuthorityRules.RoleGrantsApproval("ITSMAdmin")
                 && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSMAdmin", 1, null)
-                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSM_Manager", 1, null),
-                "24 Admin/Manager role alone does not grant group claim (permission gap documented)");
+                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSM_Manager", 1, null)
+                && !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "ITSMAdmin", "TL1", 1, "TL1"),
+                "15 Admin/Manager role alone does not grant group claim (permission gap documented)");
+        }
+
+        // ---------------------------------------------------------------
+        // Helpers
+        // ---------------------------------------------------------------
+
+        private static List<GroupMemberRow> CrossMembers()
+        {
+            return new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1),
+                Member(9, "OTHERCO", false, true, "Active", 2),
+                Member(88, "G88", false, true, "Active", 1)
+            };
         }
 
         private static GroupMappingRow Map(
-            int id, int companyId, int branchId, int categoryId, int? subCategoryId, int groupId)
+            int id, int companyId, int categoryId, int? subCategoryId, int? itemId, int groupId)
         {
             return new GroupMappingRow
             {
                 Id = id,
                 CompanyId = companyId,
-                BranchId = branchId,
                 CategoryId = categoryId,
                 SubCategoryId = subCategoryId,
+                ItemId = itemId,
                 SupportGroupId = groupId,
                 IsActive = true
             };
         }
 
+        /// <summary>
+        /// Eligible-by-default agent mapping in company Co (Active, same company).
+        /// Tests mutate the row to make it ineligible.
+        /// </summary>
         private static IndividualMappingRow Ind(
-            int id, int branchId, int? categoryId, int? subCategoryId, int? itemId,
-            string agent, bool isBranchDefault)
+            int id, int? categoryId, int? subCategoryId, int? itemId, string agent)
         {
             return new IndividualMappingRow
             {
                 Id = id,
-                BranchId = branchId,
+                CompanyId = Co,
                 CategoryId = categoryId,
                 SubCategoryId = subCategoryId,
                 ItemId = itemId,
                 SupportAgentCode = agent,
-                IsBranchDefault = isBranchDefault,
+                AgentCompanyId = Co,
+                AgentStatus = "Active",
                 IsActive = true
             };
+        }
+
+        private static GroupMappingRow[] NoneGroups()
+        {
+            return new GroupMappingRow[0];
         }
 
         private static IndividualMappingRow[] NoneIndividuals()

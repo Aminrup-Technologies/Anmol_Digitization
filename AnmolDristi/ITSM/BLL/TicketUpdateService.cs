@@ -13,6 +13,10 @@
 //       then stop every still-running SLA clock in the same transaction.
 //       2026-12-03: Unassigned group claim/assign for active group members
 //       (not TL-only). AssigneeCode + audit only; status unchanged.
+//       2026-12-04 (Phase E): TakeOwnership mapped-agent check is company
+//       scoped (no branch). ReassignTicket lets an active group member
+//       reassign an ALREADY-assigned group ticket to another active member
+//       of the same group, with a mandatory reason; status unchanged.
 // Why: Pending/historical approvers must not gain processing rights.
 //      A state change without its audit row must not commit.
 //      R6 group queues must not land in In Progress with no assignee.
@@ -313,9 +317,11 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Only an active employee can take a ticket.");
                     }
 
+                    // Phase E (2026-12-04): company-scoped mapped-agent check;
+                    // ticket.CompanyId is recorded (RequireRecordedTenant above).
                     var mappedAgent = DispatchService.IsMappedAgent(
                         context,
-                        ticket.BranchId,
+                        ticket.CompanyId.Value,
                         ticket.CategoryId,
                         ticket.SubCategoryId,
                         ticket.ItemId,
@@ -404,7 +410,26 @@ namespace AnmolDristi.ITSM.BLL
                         && ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
 
+                    // When: 2026-12-04 (Phase E)
+                    // What: Already-assigned group ticket — an active member of the
+                    //       ticket's group (who is not the current assignee) may
+                    //       reassign to another active member of the SAME group and
+                    //       company. Mirrors SupportGroupRules.CanGroupMemberReassignMember
+                    //       (actor + target active members, non-blank current assignee).
+                    //       The current assignee keeps the existing individual path.
+                    // Why:  Group queues need a non-assignee hand-off, but it must be
+                    //       explained: a non-empty reason is mandatory (no default).
+                    //       SupportGroupId, RowVersion, status and audit rules stay.
+                    var isGroupMemberReassign = !isGroupMemberAssign
+                        && !string.IsNullOrWhiteSpace(ticket.AssigneeCode)
+                        && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode)
+                        && ticket.SupportGroupId.HasValue
+                        && ticket.CompanyId.HasValue
+                        && ItsmTicketAccess.IsActiveGroupMember(
+                            context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
+
                     if (!isGroupMemberAssign
+                        && !isGroupMemberReassign
                         && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
@@ -413,6 +438,7 @@ namespace AnmolDristi.ITSM.BLL
                     var reassignReason = reason == null ? string.Empty : reason.Trim();
                     if (isGroupMemberAssign)
                     {
+                        // Unassigned group assign keeps the default reason.
                         if (reassignReason.Length == 0)
                         {
                             reassignReason = "GroupAssign";
@@ -420,6 +446,8 @@ namespace AnmolDristi.ITSM.BLL
                     }
                     else if (reassignReason.Length == 0)
                     {
+                        // Individual reassign and already-assigned group reassign
+                        // both require an explicit reason.
                         return TicketUpdateResult.Fail("Reassignment requires a reason.");
                     }
 
@@ -454,7 +482,7 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
-                    if (isGroupMemberAssign
+                    if ((isGroupMemberAssign || isGroupMemberReassign)
                         && !ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, newAssigneeCode.Trim(), ticket.CompanyId.Value))
                     {

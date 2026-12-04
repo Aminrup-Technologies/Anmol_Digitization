@@ -1,4 +1,10 @@
 // ========================================================================
+// When: 2026-12-04
+// What: Phase E — GetMappedUnassignedQueue is company-scoped (agent mappings
+//       joined to MST_UserMaster eligibility); SupportMapping.BranchId and
+//       ticket.BranchId are no longer used to resolve the mapped agent.
+// Why: Owner-confirmed company-wide routing; branch is retired from routing.
+// ========================================================================
 // When: 2026-11-25
 // What: Apply the approved R4 queue order consistently and add a stable
 //       ticket-ID tie-breaker after priority and creation timestamp.
@@ -218,9 +224,10 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Unassigned open tickets whose dispatch cascade names this employee.
-        /// The lowest active mapping Id wins at each step. Other agents on a
-        /// duplicate row are not given the ticket.
+        /// Unassigned open tickets whose company-wide dispatch cascade names this
+        /// employee as the eligible agent (Phase E: no branch). The lowest active
+        /// mapping Id wins at each step. Other agents on a duplicate row, and
+        /// inactive or cross-company agents, are not given the ticket.
         /// </summary>
         public List<TicketListItemDto> GetMappedUnassignedQueue(string actorCode, TicketListFilter filter)
         {
@@ -246,23 +253,20 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                var branchIds = context.SupportMappings
-                    .AsNoTracking()
-                    .Where(m => m.IsActive && m.SupportAgentCode == actorCode)
-                    .Select(m => m.BranchId)
-                    .Distinct()
-                    .ToList();
-                if (branchIds.Count == 0)
+                // When: 2026-12-04 (Phase E)
+                // What: Company-scoped mapped queue. Load the actor company's
+                //       active mappings joined to MST_UserMaster (agent status and
+                //       company), then resolve per ticket with the company-wide
+                //       eligible-agent cascade. No SupportMapping.BranchId filter
+                //       and no ticket.BranchId in resolution.
+                // Why:  Branch is retired from routing; an inactive or
+                //       cross-company agent must not see tickets as "mine".
+                var mappings = DispatchService.LoadCompanyIndividuals(context, companyId);
+                if (!mappings.Any(m => string.Equals(
+                        m.SupportAgentCode, actorCode, StringComparison.OrdinalIgnoreCase)))
                 {
                     return new List<TicketListItemDto>();
                 }
-
-                filter.BranchIds = branchIds;
-
-                var mappings = context.SupportMappings
-                    .AsNoTracking()
-                    .Where(m => m.IsActive && branchIds.Contains(m.BranchId))
-                    .ToList();
 
                 var candidates = BuildQueueQuery(context, filter, companyId).ToList();
 
@@ -270,7 +274,8 @@ namespace AnmolDristi.ITSM.BLL
                     .Where(row =>
                     {
                         var resolved = DispatchService.ResolveFromMappings(
-                            mappings.Where(m => m.BranchId == row.BranchId),
+                            mappings,
+                            companyId,
                             row.CategoryId,
                             row.SubCategoryId,
                             row.ItemId);

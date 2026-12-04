@@ -5,8 +5,12 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace AnmolDristi.ITSM.DAL.Entities
 {
     /// <summary>
-    /// Routes Parent Category (CategoryId, SubCategoryId null) or Category
-    /// (SubCategoryId set) to a support group for a company and branch.
+    /// Routes Parent Category (CategoryId only), Category (SubCategoryId set) or
+    /// Item (SubCategoryId + ItemId set) to a support group for a company.
+    /// What: Phase E adds ItemId and audit codes; BranchId is retired from
+    ///       routing and nullable.
+    /// Why:  Company-wide routing with Item-level group mappings.
+    /// When: 2026-12-04.
     /// </summary>
     [Table("MST_SupportGroupMapping", Schema = "itsm")]
     public class SupportGroupMapping
@@ -18,11 +22,14 @@ namespace AnmolDristi.ITSM.DAL.Entities
         [Required]
         public int CompanyId { get; set; }
 
-        [Required]
-        public int BranchId { get; set; }
+        /// <summary>
+        /// RETIRED from routing (Phase E). Nullable; historical rows keep their
+        /// value.
+        /// </summary>
+        public int? BranchId { get; set; }
 
         /// <summary>
-        /// Parent Category (MST_Category). Always stored; required for both levels.
+        /// Parent Category (MST_Category). Always stored; required for every level.
         /// </summary>
         [Required]
         public int CategoryId { get; set; }
@@ -31,6 +38,11 @@ namespace AnmolDristi.ITSM.DAL.Entities
         /// UI Category (MST_SubCategory). Null = Parent Category mapping.
         /// </summary>
         public int? SubCategoryId { get; set; }
+
+        /// <summary>
+        /// Item (MST_Item). Null = Category / Parent Category mapping.
+        /// </summary>
+        public int? ItemId { get; set; }
 
         [Required]
         public int SupportGroupId { get; set; }
@@ -43,6 +55,12 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         public DateTime? ModifiedOn { get; set; }
 
+        [StringLength(50)]
+        public string CreatedByCode { get; set; }
+
+        [StringLength(50)]
+        public string ModifiedByCode { get; set; }
+
         [ForeignKey("BranchId")]
         public virtual Branch Branch { get; set; }
 
@@ -51,6 +69,9 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         [ForeignKey("SubCategoryId")]
         public virtual SubCategory SubCategory { get; set; }
+
+        [ForeignKey("ItemId")]
+        public virtual Item Item { get; set; }
 
         [ForeignKey("SupportGroupId")]
         public virtual SupportGroup SupportGroup { get; set; }

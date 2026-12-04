@@ -238,25 +238,31 @@ namespace AnmolDristi.ITSM.BLL
                 dto.CanAddInternalNote = dto.CanProcess;
 
                 var isUnassigned = string.IsNullOrWhiteSpace(dto.AssigneeCode) && !dto.IsTerminal;
+                // Phase E (2026-12-04): mapped-agent check is company-scoped
+                // (Ticket.CompanyId), not branch. A missing company is never a mapped agent.
                 var isMappedAgent = isUnassigned
+                    && dto.CompanyId.HasValue
                     && DispatchService.IsMappedAgent(
                         context,
-                        dto.BranchId,
+                        dto.CompanyId.Value,
                         dto.CategoryId,
                         dto.SubCategoryId,
                         dto.ItemId,
                         actorCode);
-                // R6: active group members (incl. Team Leader) may claim/assign
-                // an unassigned group-queue ticket. Config Admin / ITSMAdmin /
-                // ITSM_Manager roles alone do not grant these flags.
-                var isGroupMember = isUnassigned
+                // What: Group membership for claim (unassigned) and peer reassign
+                //       (already assigned). Admin/Manager roles alone do not grant.
+                // Why:  Phase E allows any active same-group member to reassign an
+                //       already-assigned group ticket with a mandatory reason.
+                // When: 2026-12-04
+                var isActiveGroupMember = !dto.IsTerminal
                     && dto.CompanyId.HasValue
                     && dto.SupportGroupId.HasValue
                     && ItsmTicketAccess.IsActiveGroupMember(
                         context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
+                var isGroupMemberUnassigned = isUnassigned && isActiveGroupMember;
 
-                dto.CanTakeOwnership = isMappedAgent || isGroupMember;
-                dto.CanGroupAssign = isGroupMember;
+                dto.CanTakeOwnership = isMappedAgent || isGroupMemberUnassigned;
+                dto.CanGroupAssign = isActiveGroupMember;
 
                 var commentsQuery = context.TicketComments
                     .AsNoTracking()

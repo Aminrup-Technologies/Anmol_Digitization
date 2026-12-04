@@ -3,15 +3,22 @@
 // What: R6 support group admin UI. Permission ITSM.ApprovalConfig.Manage
 //       (no group-specific key in catalog). Session BRANCH = legacy Branch_ID.
 // Why: Closest existing admin permission already granted to ITSMAdmin.
+// When: 2026-12-04
+// What: Phase E company-wide routing. The USERID and BRANCH session gate and
+//       the permission are unchanged, but BRANCH no longer scopes anything:
+//       groups, members, the member picker and mappings are company-wide.
+//       Adds the company default group flag (chkIsCompanyDefault) and an
+//       optional Sub-Category (Item) level on the mapping form.
+// Why: Owner-confirmed company-wide category routing (R-1, R-5). A Pan India
+//       group needs members from several branches of one company.
 // ========================================================================
 
 using System;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
-using AnmolDristi.ITSM.DAL;
-using System.Data.Entity;
 
 namespace AnmolDristi.ITSM.UI
 {
@@ -22,6 +29,8 @@ namespace AnmolDristi.ITSM.UI
 
         protected void Page_Load(object sender, EventArgs e)
         {
+            // Project rule: the session must carry USERID and BRANCH. BRANCH is
+            // a login gate only; it is not used to filter groups or members.
             if (Session["USERID"] == null || Session["BRANCH"] == null)
             {
                 RedirectToLogin();
@@ -48,14 +57,13 @@ namespace AnmolDristi.ITSM.UI
             ClearMessage();
 
             int companyId;
-            int branchId;
-            if (!TryResolveScope(out companyId, out branchId))
+            if (!TryResolveCompany(out companyId))
             {
                 return;
             }
 
             var result = new SupportGroupAdminService().CreateGroup(
-                companyId, branchId, txtNewGroupName.Text, CurrentEmployeeCode);
+                companyId, txtNewGroupName.Text, CurrentEmployeeCode);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -91,13 +99,12 @@ namespace AnmolDristi.ITSM.UI
             }
 
             int companyId;
-            int branchId;
-            if (!TryResolveScope(out companyId, out branchId))
+            if (!TryResolveCompany(out companyId))
             {
                 return;
             }
 
-            var groups = new SupportGroupAdminService().ListGroups(companyId, branchId);
+            var groups = new SupportGroupAdminService().ListGroups(companyId);
             var current = groups.FirstOrDefault(g => g.Id == groupId);
             if (current == null)
             {
@@ -106,7 +113,7 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var result = new SupportGroupAdminService().SetGroupActive(
-                companyId, branchId, groupId, !current.IsActive, CurrentEmployeeCode);
+                companyId, groupId, !current.IsActive, CurrentEmployeeCode);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -118,6 +125,37 @@ namespace AnmolDristi.ITSM.UI
             SelectGroup(groupId);
         }
 
+        protected void btnSaveCompanyDefault_Click(object sender, EventArgs e)
+        {
+            RequirePermission(ManagePermission);
+            ClearMessage();
+
+            int groupId;
+            int companyId;
+            if (!TryGetSelectedGroupId(out groupId) || !TryResolveCompany(out companyId))
+            {
+                return;
+            }
+
+            var makeDefault = chkIsCompanyDefault.Checked;
+            var result = new SupportGroupAdminService().SetCompanyDefault(
+                companyId, groupId, makeDefault, CurrentEmployeeCode);
+            if (!result.Success)
+            {
+                ShowMessage(result.Error, false);
+                BindGroupDetail(groupId);
+                return;
+            }
+
+            ShowMessage(
+                makeDefault
+                    ? "Company default group saved. Any other default was cleared."
+                    : "Company default flag cleared.",
+                true);
+            BindGroups();
+            BindGroupDetail(groupId);
+        }
+
         protected void btnSaveMember_Click(object sender, EventArgs e)
         {
             RequirePermission(ManagePermission);
@@ -125,8 +163,7 @@ namespace AnmolDristi.ITSM.UI
 
             int groupId;
             int companyId;
-            int branchId;
-            if (!TryGetSelectedGroupId(out groupId) || !TryResolveScope(out companyId, out branchId))
+            if (!TryGetSelectedGroupId(out groupId) || !TryResolveCompany(out companyId))
             {
                 return;
             }
@@ -139,7 +176,6 @@ namespace AnmolDristi.ITSM.UI
 
             var result = new SupportGroupAdminService().UpsertMember(
                 companyId,
-                branchId,
                 groupId,
                 ddlMember.SelectedValue,
                 chkIsTeamLeader.Checked,
@@ -162,6 +198,11 @@ namespace AnmolDristi.ITSM.UI
             BindCategoryDropdown();
         }
 
+        protected void ddlCategory_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            BindItemDropdown();
+        }
+
         protected void btnSaveMapping_Click(object sender, EventArgs e)
         {
             RequirePermission(ManagePermission);
@@ -169,9 +210,8 @@ namespace AnmolDristi.ITSM.UI
 
             int groupId;
             int companyId;
-            int branchId;
             int categoryId;
-            if (!TryGetSelectedGroupId(out groupId) || !TryResolveScope(out companyId, out branchId))
+            if (!TryGetSelectedGroupId(out groupId) || !TryResolveCompany(out companyId))
             {
                 return;
             }
@@ -190,8 +230,22 @@ namespace AnmolDristi.ITSM.UI
                 subCategoryId = parsedSub;
             }
 
+            int? itemId = null;
+            int parsedItem;
+            if (!string.IsNullOrWhiteSpace(ddlItem.SelectedValue)
+                && int.TryParse(ddlItem.SelectedValue, out parsedItem))
+            {
+                itemId = parsedItem;
+            }
+
+            if (itemId.HasValue && !subCategoryId.HasValue)
+            {
+                ShowMessage("Select a Category before a Sub-Category.", false);
+                return;
+            }
+
             var result = new SupportGroupAdminService().SaveMapping(
-                companyId, branchId, groupId, categoryId, subCategoryId, CurrentEmployeeCode);
+                companyId, groupId, categoryId, subCategoryId, itemId, CurrentEmployeeCode);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -214,15 +268,14 @@ namespace AnmolDristi.ITSM.UI
 
             int mappingId;
             int companyId;
-            int branchId;
             if (!int.TryParse(Convert.ToString(e.CommandArgument), out mappingId)
-                || !TryResolveScope(out companyId, out branchId))
+                || !TryResolveCompany(out companyId))
             {
                 return;
             }
 
             var result = new SupportGroupAdminService().DeactivateMapping(
-                companyId, branchId, mappingId, CurrentEmployeeCode);
+                companyId, mappingId, CurrentEmployeeCode);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -241,22 +294,21 @@ namespace AnmolDristi.ITSM.UI
         private void BindGroups()
         {
             int companyId;
-            int branchId;
-            if (!TryResolveScope(out companyId, out branchId))
+            if (!TryResolveCompany(out companyId))
             {
                 gvGroups.DataSource = null;
                 gvGroups.DataBind();
                 return;
             }
 
-            gvGroups.DataSource = new SupportGroupAdminService().ListGroups(companyId, branchId);
+            gvGroups.DataSource = new SupportGroupAdminService().ListGroups(companyId);
             gvGroups.DataBind();
         }
 
         private void SelectGroup(int groupId)
         {
             ViewState[VS_GROUP_ID] = groupId;
-            hfSelectedGroupId.Value = groupId.ToString();
+            hfSelectedGroupId.Value = groupId.ToString(CultureInfo.InvariantCulture);
             BindGroupDetail(groupId);
         }
 
@@ -272,15 +324,14 @@ namespace AnmolDristi.ITSM.UI
         private void BindGroupDetail(int groupId)
         {
             int companyId;
-            int branchId;
-            if (!TryResolveScope(out companyId, out branchId))
+            if (!TryResolveCompany(out companyId))
             {
                 pnlGroupDetail.Visible = false;
                 return;
             }
 
             var service = new SupportGroupAdminService();
-            var group = service.ListGroups(companyId, branchId).FirstOrDefault(g => g.Id == groupId);
+            var group = service.ListGroups(companyId).FirstOrDefault(g => g.Id == groupId);
             if (group == null)
             {
                 pnlGroupDetail.Visible = false;
@@ -289,28 +340,29 @@ namespace AnmolDristi.ITSM.UI
 
             pnlGroupDetail.Visible = true;
             litSelectedGroup.Text = group.Name;
+            chkIsCompanyDefault.Checked = group.IsCompanyDefault;
             ViewState[VS_GROUP_ID] = groupId;
-            hfSelectedGroupId.Value = groupId.ToString();
+            hfSelectedGroupId.Value = groupId.ToString(CultureInfo.InvariantCulture);
 
-            gvMembers.DataSource = service.ListMembers(companyId, branchId, groupId);
+            gvMembers.DataSource = service.ListMembers(companyId, groupId);
             gvMembers.DataBind();
-            gvMappings.DataSource = service.ListMappings(companyId, branchId, groupId);
+            gvMappings.DataSource = service.ListMappings(companyId, groupId);
             gvMappings.DataBind();
         }
 
         private void BindEmployeeDropdown()
         {
             int companyId;
-            int branchId;
             ddlMember.Items.Clear();
             ddlMember.Items.Add(new ListItem("-- Select employee --", string.Empty));
-            if (!TryResolveScope(out companyId, out branchId))
+            if (!TryResolveCompany(out companyId))
             {
                 return;
             }
 
+            // Company-wide: active employees of any branch.
             ddlMember.DataSource = new SupportGroupAdminService()
-                .ListCompanyActiveAgents(companyId, branchId);
+                .ListCompanyActiveAgents(companyId);
             ddlMember.DataTextField = "EmployeeName";
             ddlMember.DataValueField = "EmployeeCode";
             ddlMember.DataBind();
@@ -323,7 +375,7 @@ namespace AnmolDristi.ITSM.UI
             ddlParentCategory.Items.Add(new ListItem("-- Parent Category --", string.Empty));
             foreach (var cat in hierarchy)
             {
-                ddlParentCategory.Items.Add(new ListItem(cat.Name, cat.Id.ToString()));
+                ddlParentCategory.Items.Add(new ListItem(cat.Name, cat.Id.ToString(CultureInfo.InvariantCulture)));
             }
 
             BindCategoryDropdown();
@@ -335,7 +387,32 @@ namespace AnmolDristi.ITSM.UI
             ddlCategory.Items.Add(new ListItem("-- Category (optional) --", string.Empty));
 
             int parentId;
-            if (!int.TryParse(ddlParentCategory.SelectedValue, out parentId))
+            if (int.TryParse(ddlParentCategory.SelectedValue, out parentId))
+            {
+                var parent = new TicketMasterDataService()
+                    .GetCategoryHierarchy(0)
+                    .FirstOrDefault(c => c.Id == parentId);
+                if (parent != null && parent.SubCategories != null)
+                {
+                    foreach (var sub in parent.SubCategories)
+                    {
+                        ddlCategory.Items.Add(new ListItem(sub.Name, sub.Id.ToString(CultureInfo.InvariantCulture)));
+                    }
+                }
+            }
+
+            BindItemDropdown();
+        }
+
+        private void BindItemDropdown()
+        {
+            ddlItem.Items.Clear();
+            ddlItem.Items.Add(new ListItem("-- Sub-Category (optional) --", string.Empty));
+
+            int parentId;
+            int subCategoryId;
+            if (!int.TryParse(ddlParentCategory.SelectedValue, out parentId)
+                || !int.TryParse(ddlCategory.SelectedValue, out subCategoryId))
             {
                 return;
             }
@@ -348,9 +425,15 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            foreach (var sub in parent.SubCategories)
+            var category = parent.SubCategories.FirstOrDefault(s => s.Id == subCategoryId);
+            if (category == null || category.Items == null)
             {
-                ddlCategory.Items.Add(new ListItem(sub.Name, sub.Id.ToString()));
+                return;
+            }
+
+            foreach (var item in category.Items)
+            {
+                ddlItem.Items.Add(new ListItem(item.Name, item.Id.ToString(CultureInfo.InvariantCulture)));
             }
         }
 
@@ -364,36 +447,15 @@ namespace AnmolDristi.ITSM.UI
             return int.TryParse(hfSelectedGroupId.Value, out groupId);
         }
 
-        private bool TryResolveScope(out int companyId, out int branchId)
+        // Company scope only. The session BRANCH key is checked at Page_Load
+        // as a login gate and is deliberately not read here.
+        private bool TryResolveCompany(out int companyId)
         {
             companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
-            branchId = 0;
 
             if (companyId <= 0)
             {
                 ShowMessage("Your user has no CompanyId; support group admin is blocked.", false);
-                return false;
-            }
-
-            int legacyBranchId;
-            if (Session["BRANCH"] == null
-                || !int.TryParse(Convert.ToString(Session["BRANCH"]), out legacyBranchId))
-            {
-                ShowMessage("Session BRANCH is missing.", false);
-                return false;
-            }
-
-            using (var context = new ItsmDbContext())
-            {
-                branchId = context.Branches.AsNoTracking()
-                    .Where(b => b.Branch_ID == legacyBranchId)
-                    .Select(b => b.Id)
-                    .FirstOrDefault();
-            }
-
-            if (branchId <= 0)
-            {
-                ShowMessage("Session BRANCH does not resolve to MST_Branch.", false);
                 return false;
             }
 

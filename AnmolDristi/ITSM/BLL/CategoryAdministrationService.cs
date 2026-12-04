@@ -614,6 +614,15 @@ namespace AnmolDristi.ITSM.BLL
                 ids.Add(id);
             }
 
+            // Phase E (2026-12-04): group fallback mappings also reference parents.
+            foreach (var id in context.SupportGroupMappings.AsNoTracking()
+                .Select(m => m.CategoryId)
+                .Distinct()
+                .ToList())
+            {
+                ids.Add(id);
+            }
+
             return ids;
         }
 
@@ -634,9 +643,19 @@ namespace AnmolDristi.ITSM.BLL
                 ids.Add(id);
             }
 
+            foreach (var id in context.SupportGroupMappings.AsNoTracking()
+                .Where(m => m.SubCategoryId != null)
+                .Select(m => m.SubCategoryId.Value)
+                .Distinct()
+                .ToList())
+            {
+                ids.Add(id);
+            }
+
             foreach (var id in context.Items.AsNoTracking()
                 .Where(i => context.Tickets.Any(t => t.ItemId == i.Id)
-                         || context.SupportMappings.Any(m => m.ItemId == i.Id))
+                         || context.SupportMappings.Any(m => m.ItemId == i.Id)
+                         || context.SupportGroupMappings.Any(m => m.ItemId == i.Id))
                 .Select(i => i.SubCategoryId)
                 .Distinct()
                 .ToList())
@@ -665,6 +684,15 @@ namespace AnmolDristi.ITSM.BLL
                 ids.Add(id);
             }
 
+            foreach (var id in context.SupportGroupMappings.AsNoTracking()
+                .Where(m => m.ItemId != null)
+                .Select(m => m.ItemId.Value)
+                .Distinct()
+                .ToList())
+            {
+                ids.Add(id);
+            }
+
             return ids;
         }
 
@@ -680,16 +708,23 @@ namespace AnmolDristi.ITSM.BLL
                 return true;
             }
 
+            if (context.SupportGroupMappings.AsNoTracking().Any(m => m.SubCategoryId == subCategoryId))
+            {
+                return true;
+            }
+
             return context.Items.AsNoTracking().Any(i =>
                 i.SubCategoryId == subCategoryId
                 && (context.Tickets.Any(t => t.ItemId == i.Id)
-                    || context.SupportMappings.Any(m => m.ItemId == i.Id)));
+                    || context.SupportMappings.Any(m => m.ItemId == i.Id)
+                    || context.SupportGroupMappings.Any(m => m.ItemId == i.Id)));
         }
 
         private static bool IsSubCategoryReferenced(ItsmDbContext context, int itemId)
         {
             return context.Tickets.AsNoTracking().Any(t => t.ItemId == itemId)
-                || context.SupportMappings.AsNoTracking().Any(m => m.ItemId == itemId);
+                || context.SupportMappings.AsNoTracking().Any(m => m.ItemId == itemId)
+                || context.SupportGroupMappings.AsNoTracking().Any(m => m.ItemId == itemId);
         }
 
         private static string ValidateParentCategory(ItsmDbContext context, int parentCategoryId, bool childWillBeActive)

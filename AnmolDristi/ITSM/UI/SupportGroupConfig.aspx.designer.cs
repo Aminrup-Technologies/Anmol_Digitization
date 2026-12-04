@@ -15,6 +15,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.GridView gvGroups;
         protected global::System.Web.UI.WebControls.Panel pnlGroupDetail;
         protected global::System.Web.UI.WebControls.Literal litSelectedGroup;
+        protected global::System.Web.UI.WebControls.CheckBox chkIsCompanyDefault;
+        protected global::System.Web.UI.WebControls.Button btnSaveCompanyDefault;
         protected global::System.Web.UI.WebControls.DropDownList ddlMember;
         protected global::System.Web.UI.WebControls.CheckBox chkIsTeamLeader;
         protected global::System.Web.UI.WebControls.CheckBox chkMemberActive;
@@ -22,6 +24,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.GridView gvMembers;
         protected global::System.Web.UI.WebControls.DropDownList ddlParentCategory;
         protected global::System.Web.UI.WebControls.DropDownList ddlCategory;
+        protected global::System.Web.UI.WebControls.DropDownList ddlItem;
         protected global::System.Web.UI.WebControls.Button btnSaveMapping;
         protected global::System.Web.UI.WebControls.GridView gvMappings;
     }

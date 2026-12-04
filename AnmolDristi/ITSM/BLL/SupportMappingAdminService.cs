@@ -6,10 +6,22 @@
 //       CompanyId is the employee's company. The mapping table has none.
 //       Dispatch rules stay in DispatchService. Rows are deactivated,
 //       not deleted. No ticket, workflow, or audit write.
+// When: 2026-12-04
+// What: Phase E company-wide rewrite. Mappings are keyed by the actor's
+//       CompanyId plus Parent Category / Category / Sub-Category. Branch is
+//       not an input: GetForCompany replaces GetForBranch, Add and Save lose
+//       the branch arguments, and branch-default rows can no longer be
+//       created or edited. The agent must be an Active employee of the same
+//       company in any branch. One active mapping per
+//       (CompanyId, CategoryId, SubCategoryId, ItemId) node.
+// Why:  Owner-confirmed company-wide routing (R-2, R-3). Branch defaults are
+//       retired; the company default is a Support Group, not an agent.
+//       Language level: C# 5 compatible.
 // ========================================================================
 
 using System;
 using System.Collections.Generic;
+using System.Data.Entity.Infrastructure;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
 using AnmolDristi.ITSM.DAL.Entities;
@@ -23,7 +35,7 @@ namespace AnmolDristi.ITSM.BLL
     {
         public int Id { get; set; }
 
-        public bool IsBranchDefault { get; set; }
+        public int CompanyId { get; set; }
 
         public int? CategoryId { get; set; }
 
@@ -65,7 +77,7 @@ namespace AnmolDristi.ITSM.BLL
     }
 
     /// <summary>
-    /// Active employee in the signed-in company.
+    /// Active employee in the signed-in company (any branch).
     /// </summary>
     public class MappingEmployeeDto
     {
@@ -75,11 +87,11 @@ namespace AnmolDristi.ITSM.BLL
     }
 
     /// <summary>
-    /// Mapping grid, employee list, and catalog choices for one branch.
+    /// Mapping grid, employee list, and catalog choices for one company.
     /// </summary>
     public class SupportMappingPageDto
     {
-        public string BranchName { get; set; }
+        public int CompanyId { get; set; }
 
         public string Error { get; set; }
 
@@ -109,30 +121,27 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public class SupportMappingAdminService
     {
-        public SupportMappingPageDto GetForBranch(string actorCode, int legacyBranchId)
+        private const string NoCompanyMessage =
+            "Your account has no company, so support agent mappings cannot be changed.";
+
+        private const string DuplicateNodeMessage =
+            "An active mapping already exists for this company and catalog selection.";
+
+        public SupportMappingPageDto GetForCompany(string actorCode)
         {
             var page = new SupportMappingPageDto();
             var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
             if (companyId <= 0)
             {
-                page.Error = "Your account has no company, so support agent mappings cannot be changed.";
+                page.Error = NoCompanyMessage;
                 return page;
             }
 
+            page.CompanyId = companyId;
+
             using (var context = new ItsmDbContext())
             {
-                var branch = context.Branches
-                    .AsNoTracking()
-                    .Where(b => b.Branch_ID == legacyBranchId)
-                    .Select(b => new { b.Id, b.Branch_Description })
-                    .FirstOrDefault();
-                if (branch == null)
-                {
-                    page.Error = "The signed-in branch was not found.";
-                    return page;
-                }
-
-                page.BranchName = branch.Branch_Description ?? string.Empty;
+                // Active employees in the company, any branch.
                 page.Employees = context.UserMasters
                     .AsNoTracking()
                     .Where(u => u.EmployeeStatus == "Active" && u.CompanyId == companyId)
@@ -186,11 +195,16 @@ namespace AnmolDristi.ITSM.BLL
                     })
                     .ToList();
 
+                // Company scope only. Retired branch-default rows (no catalog
+                // entry) are not editable here, so they are not listed. The
+                // agent join does not filter by company so an agent who has
+                // since moved company is still visible (and flagged by the
+                // picker not finding the code).
                 var rows = (
                     from mapping in context.SupportMappings.AsNoTracking()
+                    where mapping.CompanyId == companyId && !mapping.IsBranchDefault
                     join agent in context.UserMasters.AsNoTracking()
                         on mapping.SupportAgentCode equals agent.EmployeeCode
-                    where mapping.BranchId == branch.Id && agent.CompanyId == companyId
                     join category in context.Categories.AsNoTracking()
                         on mapping.CategoryId equals (int?)category.Id into categoryJoin
                     from category in categoryJoin.DefaultIfEmpty()
@@ -203,7 +217,7 @@ namespace AnmolDristi.ITSM.BLL
                     select new SupportMappingRowDto
                     {
                         Id = mapping.Id,
-                        IsBranchDefault = mapping.IsBranchDefault,
+                        CompanyId = mapping.CompanyId,
                         CategoryId = mapping.CategoryId,
                         CategoryName = category.Name,
                         CategorySort = category.SortOrder,
@@ -224,8 +238,7 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 page.Rows = rows
-                    .OrderByDescending(row => row.IsBranchDefault)
-                    .ThenBy(row => row.CategorySort ?? 0)
+                    .OrderBy(row => row.CategorySort ?? 0)
                     .ThenBy(row => row.CategoryId)
                     .ThenBy(row => row.SubCategorySort ?? 0)
                     .ThenBy(row => row.SubCategoryId)
@@ -237,21 +250,22 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Adds (or reactivates) the company mapping for one taxonomy node.
+        /// A parent category is required; there is no branch-default entry.
+        /// </summary>
         public CatalogSaveResult Add(
             string actorCode,
-            int legacyBranchId,
-            bool isBranchDefault,
             int? categoryId,
             int? subCategoryId,
             int? itemId,
             string agentCode)
         {
-            int companyId;
-            int branchId;
             string error;
-            if (!TryResolveScope(actorCode, legacyBranchId, out companyId, out branchId, out error))
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
             {
-                return CatalogSaveResult.Fail(error);
+                return CatalogSaveResult.Fail(NoCompanyMessage);
             }
 
             categoryId = NullIfEmpty(categoryId);
@@ -265,71 +279,73 @@ namespace AnmolDristi.ITSM.BLL
                     return CatalogSaveResult.Fail(error);
                 }
 
-                if (!TryValidTarget(context, isBranchDefault, categoryId, subCategoryId, itemId, out error))
+                if (!TryValidTarget(context, categoryId, subCategoryId, itemId, out error))
                 {
                     return CatalogSaveResult.Fail(error);
                 }
 
-                var branchRows = context.SupportMappings
-                    .Where(row => row.BranchId == branchId)
+                var nodeRows = context.SupportMappings
+                    .Where(row => row.CompanyId == companyId && !row.IsBranchDefault)
+                    .ToList()
+                    .Where(row => SameNode(row, categoryId, subCategoryId, itemId))
                     .ToList();
-                if (branchRows.Any(row => row.IsActive && SameKey(row, isBranchDefault, categoryId, subCategoryId, itemId)))
+                if (nodeRows.Any(row => row.IsActive))
                 {
-                    return CatalogSaveResult.Fail(
-                        "A mapping already exists for this branch and catalog selection.");
+                    return CatalogSaveResult.Fail(DuplicateNodeMessage);
                 }
 
-                var inactive = branchRows
-                    .Where(row => !row.IsActive && SameKey(row, isBranchDefault, categoryId, subCategoryId, itemId))
+                var trimmedAgent = agentCode.Trim();
+                var inactive = nodeRows
                     .OrderBy(row => row.Id)
                     .FirstOrDefault();
                 if (inactive != null)
                 {
-                    inactive.SupportAgentCode = agentCode.Trim();
+                    inactive.SupportAgentCode = trimmedAgent;
                     inactive.IsActive = true;
                     inactive.ModifiedOn = DateTime.Now;
-                    context.SaveChanges();
-                    return CatalogSaveResult.Ok();
+                    inactive.ModifiedByCode = actorCode;
+                    return Commit(context);
                 }
 
                 context.SupportMappings.Add(new SupportMapping
                 {
-                    BranchId = branchId,
-                    CategoryId = isBranchDefault ? null : categoryId,
-                    SubCategoryId = isBranchDefault ? null : subCategoryId,
-                    ItemId = isBranchDefault ? null : itemId,
-                    SupportAgentCode = agentCode.Trim(),
-                    IsBranchDefault = isBranchDefault,
+                    CompanyId = companyId,
+                    BranchId = null,
+                    CategoryId = categoryId,
+                    SubCategoryId = subCategoryId,
+                    ItemId = itemId,
+                    SupportAgentCode = trimmedAgent,
+                    IsBranchDefault = false,
                     IsActive = true,
-                    CreatedOn = DateTime.Now
+                    CreatedOn = DateTime.Now,
+                    CreatedByCode = actorCode
                 });
-                context.SaveChanges();
-                return CatalogSaveResult.Ok();
+                return Commit(context);
             }
         }
 
         public CatalogSaveResult Save(
             string actorCode,
-            int legacyBranchId,
             int mappingId,
             string agentCode,
             bool isActive)
         {
-            int companyId;
-            int branchId;
             string error;
-            if (!TryResolveScope(actorCode, legacyBranchId, out companyId, out branchId, out error))
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
             {
-                return CatalogSaveResult.Fail(error);
+                return CatalogSaveResult.Fail(NoCompanyMessage);
             }
 
             using (var context = new ItsmDbContext())
             {
                 var row = context.SupportMappings
-                    .FirstOrDefault(item => item.Id == mappingId && item.BranchId == branchId);
-                if (row == null || !RowBelongsToCompany(context, row.SupportAgentCode, companyId))
+                    .FirstOrDefault(item => item.Id == mappingId
+                        && item.CompanyId == companyId
+                        && !item.IsBranchDefault);
+                if (row == null)
                 {
-                    return CatalogSaveResult.Fail("That mapping was not found for your company and branch.");
+                    return CatalogSaveResult.Fail("That mapping was not found for your company.");
                 }
 
                 if (isActive && !TryEligibleAgent(context, companyId, agentCode, out error))
@@ -352,60 +368,38 @@ namespace AnmolDristi.ITSM.BLL
                 if (isActive)
                 {
                     var duplicate = context.SupportMappings
-                        .Where(item => item.Id != row.Id && item.BranchId == branchId && item.IsActive)
+                        .Where(item => item.Id != row.Id
+                            && item.CompanyId == companyId
+                            && item.IsActive
+                            && !item.IsBranchDefault)
                         .ToList()
-                        .Any(item => SameKey(
-                            item,
-                            row.IsBranchDefault,
-                            row.CategoryId,
-                            row.SubCategoryId,
-                            row.ItemId));
+                        .Any(item => SameNode(item, row.CategoryId, row.SubCategoryId, row.ItemId));
                     if (duplicate)
                     {
-                        return CatalogSaveResult.Fail(
-                            "A mapping already exists for this branch and catalog selection.");
+                        return CatalogSaveResult.Fail(DuplicateNodeMessage);
                     }
                 }
 
                 row.SupportAgentCode = agentCode.Trim();
                 row.IsActive = isActive;
                 row.ModifiedOn = DateTime.Now;
-                context.SaveChanges();
-                return CatalogSaveResult.Ok();
+                row.ModifiedByCode = actorCode;
+                return Commit(context);
             }
         }
 
-        private static bool TryResolveScope(
-            string actorCode,
-            int legacyBranchId,
-            out int companyId,
-            out int branchId,
-            out string error)
+        // The filtered unique indexes are the final guard against a racing
+        // duplicate; report them as the same message the pre-check uses.
+        private static CatalogSaveResult Commit(ItsmDbContext context)
         {
-            companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
-            branchId = 0;
-            error = null;
-            if (companyId <= 0)
+            try
             {
-                error = "Your account has no company, so support agent mappings cannot be changed.";
-                return false;
+                context.SaveChanges();
+                return CatalogSaveResult.Ok();
             }
-
-            using (var context = new ItsmDbContext())
+            catch (DbUpdateException)
             {
-                var resolved = context.Branches
-                    .AsNoTracking()
-                    .Where(branch => branch.Branch_ID == legacyBranchId)
-                    .Select(branch => (int?)branch.Id)
-                    .FirstOrDefault();
-                if (!resolved.HasValue)
-                {
-                    error = "The signed-in branch was not found.";
-                    return false;
-                }
-
-                branchId = resolved.Value;
-                return true;
+                return CatalogSaveResult.Fail(DuplicateNodeMessage);
             }
         }
 
@@ -439,27 +433,15 @@ namespace AnmolDristi.ITSM.BLL
 
         private static bool TryValidTarget(
             ItsmDbContext context,
-            bool isBranchDefault,
             int? categoryId,
             int? subCategoryId,
             int? itemId,
             out string error)
         {
             error = null;
-            if (isBranchDefault)
-            {
-                if (categoryId.HasValue || subCategoryId.HasValue || itemId.HasValue)
-                {
-                    error = "A branch default mapping cannot also name a catalog entry.";
-                    return false;
-                }
-
-                return true;
-            }
-
             if (!categoryId.HasValue)
             {
-                error = "Select a parent category, or choose the branch default.";
+                error = "Select a parent category.";
                 return false;
             }
 
@@ -513,22 +495,13 @@ namespace AnmolDristi.ITSM.BLL
             return true;
         }
 
-        private static bool RowBelongsToCompany(ItsmDbContext context, string agentCode, int companyId)
-        {
-            return context.UserMasters
-                .AsNoTracking()
-                .Any(user => user.EmployeeCode == agentCode && user.CompanyId == companyId);
-        }
-
-        private static bool SameKey(
+        private static bool SameNode(
             SupportMapping row,
-            bool isBranchDefault,
             int? categoryId,
             int? subCategoryId,
             int? itemId)
         {
-            return row.IsBranchDefault == isBranchDefault
-                && row.CategoryId == categoryId
+            return row.CategoryId == categoryId
                 && row.SubCategoryId == subCategoryId
                 && row.ItemId == itemId;
         }
@@ -553,11 +526,6 @@ namespace AnmolDristi.ITSM.BLL
 
         private static string ScopeName(SupportMappingRowDto row)
         {
-            if (row.IsBranchDefault)
-            {
-                return "Branch default";
-            }
-
             if (row.ItemId.HasValue)
             {
                 return "Sub-category";

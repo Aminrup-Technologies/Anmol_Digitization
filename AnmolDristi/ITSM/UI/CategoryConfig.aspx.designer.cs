@@ -35,11 +35,7 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.GridView gvSubCategories;
 
-        protected global::System.Web.UI.WebControls.Label lblMappingBranch;
-
         protected global::System.Web.UI.WebControls.Label lblMappingMessage;
-
-        protected global::System.Web.UI.WebControls.CheckBox chkMappingBranchDefault;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlMappingParent;
 
@@ -52,5 +48,21 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Button btnAddMapping;
 
         protected global::System.Web.UI.WebControls.GridView gvMappings;
+
+        protected global::System.Web.UI.WebControls.Panel pnlGroupFallback;
+
+        protected global::System.Web.UI.WebControls.Label lblGroupMappingMessage;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapParent;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapCategory;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapSubCategory;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapGroup;
+
+        protected global::System.Web.UI.WebControls.Button btnAddGroupMapping;
+
+        protected global::System.Web.UI.WebControls.GridView gvGroupMappings;
     }
 }

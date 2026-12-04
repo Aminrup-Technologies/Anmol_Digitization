@@ -15,7 +15,8 @@ namespace AnmolDristi.ITSM.BLL
     /// Why: Ticket tenant must be immutable; live Requester.CompanyId can change in HRMS.
     /// When: 2026-08-22
     /// What: Resolve legacy BranchId (MST_Branch.Branch_ID) → MST_Branch.Id for
-    ///       Tickets.BranchId FK and DispatchService routing. Resolve PlantId
+    ///       Tickets.BranchId FK (reporting; Phase E routing is company-wide and
+    ///       no longer uses branch). Resolve PlantId
     ///       deterministically — return NULL when PlantID_ID maps to multiple
     ///       MST_Plant rows (ambiguous) or zero rows (missing).
     /// Why: MST_UserMaster.BranchId stores legacy Branch_ID (not MST_Branch.Id).
@@ -36,6 +37,11 @@ namespace AnmolDristi.ITSM.BLL
     /// What: WHO-1 seeding via ApprovalAuthorityRules.ResolveSeedingFlags.
     /// Why: SR Manager = ReportingManagerCode; CR never seeds Reporting Manager
     ///      and uses IT Head/HOD instead (including misconfigured CR Manager flag).
+    /// When: 2026-12-04
+    /// What: Phase E company-wide dispatch; unroutable create throws before
+    ///      ticket-number generation and persistence.
+    /// Why: A ticket must always have an eligible agent, group, or company
+    ///      default group; no partial records on a routing configuration gap.
     /// </summary>
     public class TicketService
     {
@@ -152,27 +158,29 @@ namespace AnmolDristi.ITSM.BLL
 
                         // R7: do not call legacy SlaService (wall-clock / VMS branch key).
                         // Due dates come only from bound TicketSlaClock rows.
+                        // When: 2026-12-04 (Phase E)
+                        // What: Company-wide dispatch — branch is NOT a routing input.
+                        //       Agent eligibility (Active, same company) is evaluated
+                        //       inside ResolveDispatch, so the old post-hoc
+                        //       soft-unassign block is removed. An unroutable result
+                        //       throws here, before GenerateTicketNumber and before
+                        //       any SaveChanges, so no ticket, number, approval or
+                        //       audit row is written.
+                        // Why:  A ticket with no destination must not be created
+                        //       silently unrouted. Tickets.BranchId is still stored
+                        //       (resolvedBranchId) for reporting only.
                         var dispatch = DispatchService.ResolveDispatch(
                             context,
                             requester.CompanyId.Value,
-                            resolvedBranchId,
                             categoryId,
                             subCategoryId,
                             itemId);
-                        var assigneeCode = dispatch.AssigneeCode;
-                        if (!string.IsNullOrWhiteSpace(assigneeCode))
+                        if (!dispatch.IsRoutable)
                         {
-                            var assigneeCompanyId = context.UserMasters
-                                .AsNoTracking()
-                                .Where(u => u.EmployeeCode == assigneeCode)
-                                .Select(u => u.CompanyId)
-                                .FirstOrDefault();
-                            if (!assigneeCompanyId.HasValue
-                                || assigneeCompanyId.Value != requester.CompanyId.Value)
-                            {
-                                assigneeCode = null;
-                            }
+                            throw new InvalidOperationException(dispatch.ConfigurationError);
                         }
+
+                        var assigneeCode = dispatch.AssigneeCode;
                         OnEnd(onStageEnd, "Priority/SLA/dispatch");
 
                         // ── Ticket number generation ──────────────────────────

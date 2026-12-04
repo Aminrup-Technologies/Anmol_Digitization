@@ -12,6 +12,14 @@
 //       Search must not post back. BRANCH is the BranchId from login;
 //       this application has no Session key named BranchID. Mapping
 //       writes stay on the signed-in branch and company.
+// When: 2026-12-04
+// What: Phase E company-wide routing. Page_Load still requires the USERID
+//       and BRANCH session keys (project rule) but BRANCH no longer scopes
+//       any mapping. Agent mappings use GetForCompany; the branch default
+//       is gone. A Support Group Fallback Mapping panel writes company group
+//       mappings through SupportGroupAdminService; it additionally needs
+//       ITSM.ApprovalConfig.Manage, which owns support groups.
+// Why:  Owner-confirmed company-wide category routing.
 // ========================================================================
 
 using System;
@@ -28,6 +36,7 @@ namespace AnmolDristi.ITSM.UI
     public partial class CategoryConfig : BasePage
     {
         private const string ManagePermission = "ITSM.CategoryConfig.Manage";
+        private const string GroupManagePermission = "ITSM.ApprovalConfig.Manage";
 
         private List<CatalogOptionDto> _parentCategoryOptions = new List<CatalogOptionDto>();
         private List<CatalogOptionDto> _categoryOptions = new List<CatalogOptionDto>();
@@ -47,6 +56,8 @@ namespace AnmolDristi.ITSM.UI
             {
                 return;
             }
+
+            pnlGroupFallback.Visible = HasPermission(GroupManagePermission);
 
             if (!IsPostBack)
             {
@@ -314,12 +325,6 @@ namespace AnmolDristi.ITSM.UI
             }
 
             ClearMappingMessage();
-            int legacyBranchId;
-            if (!TryReadSessionBranch(out legacyBranchId))
-            {
-                ShowMappingMessage("The signed-in branch is missing.", false);
-                return;
-            }
 
             int? categoryId;
             int? subCategoryId;
@@ -333,8 +338,6 @@ namespace AnmolDristi.ITSM.UI
 
             var result = new SupportMappingAdminService().Add(
                 CurrentEmployeeCode,
-                legacyBranchId,
-                chkMappingBranchDefault.Checked,
                 categoryId,
                 subCategoryId,
                 itemId,
@@ -345,7 +348,6 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            chkMappingBranchDefault.Checked = false;
             ShowMappingMessage("Support agent mapping saved.", true);
             BindAll();
         }
@@ -363,9 +365,8 @@ namespace AnmolDristi.ITSM.UI
             }
 
             ClearMappingMessage();
-            int legacyBranchId;
             int id;
-            if (!TryReadSessionBranch(out legacyBranchId) || !TryReadId(e, out id))
+            if (!TryReadId(e, out id))
             {
                 ShowMappingMessage("Unable to read the mapping row.", false);
                 return;
@@ -382,7 +383,6 @@ namespace AnmolDristi.ITSM.UI
 
             var result = new SupportMappingAdminService().Save(
                 CurrentEmployeeCode,
-                legacyBranchId,
                 id,
                 agentList.SelectedValue,
                 activeBox.Checked);
@@ -440,23 +440,12 @@ namespace AnmolDristi.ITSM.UI
                 : string.Empty;
             e.Row.Attributes["data-agent"] = EmployeeLabel(entry.AgentName, entry.AgentCode);
             e.Row.Attributes["data-active"] = entry.IsActive ? "1" : "0";
-            e.Row.Attributes["data-branch-default"] = entry.IsBranchDefault ? "1" : "0";
         }
 
         private void BindMappings()
         {
-            int legacyBranchId;
-            if (!TryReadSessionBranch(out legacyBranchId))
-            {
-                ShowMappingMessage("The signed-in branch is missing.", false);
-                gvMappings.DataSource = new List<SupportMappingRowDto>();
-                gvMappings.DataBind();
-                return;
-            }
-
-            var page = new SupportMappingAdminService().GetForBranch(CurrentEmployeeCode, legacyBranchId);
+            var page = new SupportMappingAdminService().GetForCompany(CurrentEmployeeCode);
             _mappingEmployees = page.Employees ?? new List<MappingEmployeeDto>();
-            lblMappingBranch.Text = page.BranchName ?? string.Empty;
             if (!string.IsNullOrEmpty(page.Error))
             {
                 ShowMappingMessage(page.Error, false);
@@ -465,6 +454,7 @@ namespace AnmolDristi.ITSM.UI
             BindMappingChoices(ddlMappingParent, page.Parents, "-- Select parent category --");
             BindMappingChoices(ddlMappingCategory, page.Categories, "-- Parent category only --");
             BindMappingChoices(ddlMappingSubCategory, page.SubCategories, "-- Category only --");
+            BindGroupMappings(page);
             ddlMappingAgent.Items.Clear();
             ddlMappingAgent.Items.Add(new ListItem("-- Select support agent --", string.Empty));
             foreach (var employee in _mappingEmployees)
@@ -508,31 +498,46 @@ namespace AnmolDristi.ITSM.UI
             out int? itemId,
             out string error)
         {
+            return TryReadTarget(
+                ddlMappingParent,
+                ddlMappingCategory,
+                ddlMappingSubCategory,
+                out categoryId,
+                out subCategoryId,
+                out itemId,
+                out error);
+        }
+
+        private static bool TryReadTarget(
+            DropDownList parentList,
+            DropDownList categoryList,
+            DropDownList subCategoryList,
+            out int? categoryId,
+            out int? subCategoryId,
+            out int? itemId,
+            out string error)
+        {
             categoryId = null;
             subCategoryId = null;
             itemId = null;
             error = null;
-            if (chkMappingBranchDefault.Checked)
-            {
-                return true;
-            }
 
             int parentId;
-            if (!int.TryParse(ddlMappingParent.SelectedValue, out parentId) || parentId <= 0)
+            if (!int.TryParse(parentList.SelectedValue, out parentId) || parentId <= 0)
             {
-                error = "Select a parent category, or choose the branch default.";
+                error = "Select a parent category.";
                 return false;
             }
 
             categoryId = parentId;
             int categorySelection;
-            if (int.TryParse(ddlMappingCategory.SelectedValue, out categorySelection) && categorySelection > 0)
+            if (int.TryParse(categoryList.SelectedValue, out categorySelection) && categorySelection > 0)
             {
                 subCategoryId = categorySelection;
             }
 
             int subCategorySelection;
-            if (int.TryParse(ddlMappingSubCategory.SelectedValue, out subCategorySelection) && subCategorySelection > 0)
+            if (int.TryParse(subCategoryList.SelectedValue, out subCategorySelection) && subCategorySelection > 0)
             {
                 if (!subCategoryId.HasValue)
                 {
@@ -546,16 +551,138 @@ namespace AnmolDristi.ITSM.UI
             return true;
         }
 
-        private bool TryReadSessionBranch(out int legacyBranchId)
+        // What: Support Group Fallback Mapping panel (company-wide).
+        // Why:  Phase E. Shown and writable only with the group-owner
+        //       permission as well as the category permission.
+        protected void btnAddGroupMapping_Click(object sender, EventArgs e)
         {
-            legacyBranchId = 0;
-            return Session["BRANCH"] != null
-                && int.TryParse(
-                    Convert.ToString(Session["BRANCH"]),
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out legacyBranchId)
-                && legacyBranchId > 0;
+            if (!DemandManagePermission() || !DemandGroupPermission())
+            {
+                return;
+            }
+
+            ClearGroupMappingMessage();
+            int? categoryId;
+            int? subCategoryId;
+            int? itemId;
+            string selectionError;
+            if (!TryReadTarget(
+                ddlGroupMapParent,
+                ddlGroupMapCategory,
+                ddlGroupMapSubCategory,
+                out categoryId,
+                out subCategoryId,
+                out itemId,
+                out selectionError))
+            {
+                ShowGroupMappingMessage(selectionError, false);
+                return;
+            }
+
+            int groupId;
+            if (!int.TryParse(ddlGroupMapGroup.SelectedValue, out groupId) || groupId <= 0)
+            {
+                ShowGroupMappingMessage("Select an active support group.", false);
+                return;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
+            var result = new SupportGroupAdminService().SaveMapping(
+                companyId,
+                groupId,
+                categoryId.Value,
+                subCategoryId,
+                itemId,
+                CurrentEmployeeCode);
+            if (!result.Success)
+            {
+                ShowGroupMappingMessage(result.Error, false);
+                return;
+            }
+
+            ShowGroupMappingMessage("Support group fallback mapping saved.", true);
+            BindAll();
+        }
+
+        protected void gvGroupMappings_RowCommand(object sender, GridViewCommandEventArgs e)
+        {
+            if (e.CommandName != "DeactivateGroupMapping")
+            {
+                return;
+            }
+
+            if (!DemandManagePermission() || !DemandGroupPermission())
+            {
+                return;
+            }
+
+            ClearGroupMappingMessage();
+            int id;
+            if (!TryReadId(e, out id))
+            {
+                ShowGroupMappingMessage("Unable to read the mapping row.", false);
+                return;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
+            var result = new SupportGroupAdminService().DeactivateMapping(
+                companyId, id, CurrentEmployeeCode);
+            if (!result.Success)
+            {
+                ShowGroupMappingMessage(result.Error, false);
+                return;
+            }
+
+            ShowGroupMappingMessage("Support group fallback mapping deactivated.", true);
+            BindAll();
+        }
+
+        private void BindGroupMappings(SupportMappingPageDto page)
+        {
+            if (!pnlGroupFallback.Visible)
+            {
+                return;
+            }
+
+            BindMappingChoices(ddlGroupMapParent, page.Parents, "-- Select parent category --");
+            BindMappingChoices(ddlGroupMapCategory, page.Categories, "-- Parent category only --");
+            BindMappingChoices(ddlGroupMapSubCategory, page.SubCategories, "-- Category only --");
+
+            ddlGroupMapGroup.Items.Clear();
+            ddlGroupMapGroup.Items.Add(new ListItem("-- Select support group --", string.Empty));
+            var companyId = page.CompanyId;
+            var service = new SupportGroupAdminService();
+            foreach (var entry in service.ListGroups(companyId))
+            {
+                if (!entry.IsActive)
+                {
+                    continue;
+                }
+
+                ddlGroupMapGroup.Items.Add(new ListItem(
+                    entry.IsCompanyDefault ? entry.Name + " (company default)" : entry.Name,
+                    entry.Id.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            gvGroupMappings.DataSource = service.ListCompanyMappings(companyId);
+            gvGroupMappings.DataBind();
+        }
+
+        private bool DemandGroupPermission()
+        {
+            RequirePermission(GroupManagePermission);
+            return HasPermission(GroupManagePermission);
+        }
+
+        private void ClearGroupMappingMessage()
+        {
+            lblGroupMappingMessage.Text = string.Empty;
+        }
+
+        private void ShowGroupMappingMessage(string message, bool success)
+        {
+            lblGroupMappingMessage.Text = message ?? string.Empty;
+            lblGroupMappingMessage.ForeColor = success ? Color.Green : Color.Red;
         }
 
         private static string EmployeeLabel(string name, string code)

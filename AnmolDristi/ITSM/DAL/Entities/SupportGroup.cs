@@ -6,8 +6,13 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace AnmolDristi.ITSM.DAL.Entities
 {
     /// <summary>
-    /// R6 support group — company- and branch-scoped. Tickets may snapshot
+    /// R6 support group — company-scoped (Phase E). Tickets may snapshot
     /// <see cref="Ticket.SupportGroupId"/> when dispatch wins a group queue.
+    /// What: Adds IsCompanyDefault (fallback group when no mapping matches);
+    ///       BranchId is retired from routing and nullable.
+    /// Why:  Phase E company-wide routing; a ticket must always have a
+    ///       destination.
+    /// When: 2026-12-04.
     /// </summary>
     [Table("MST_SupportGroup", Schema = "itsm")]
     public class SupportGroup
@@ -23,10 +28,10 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int CompanyId { get; set; }
 
         /// <summary>
-        /// FK → dbo.MST_Branch.Id (same identity used by Tickets.BranchId).
+        /// RETIRED from routing (Phase E). Nullable; historical rows keep their
+        /// value. FK → dbo.MST_Branch.Id.
         /// </summary>
-        [Required]
-        public int BranchId { get; set; }
+        public int? BranchId { get; set; }
 
         [Required]
         [StringLength(100)]
@@ -34,6 +39,13 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         [Required]
         public bool IsActive { get; set; }
+
+        /// <summary>
+        /// True = this group receives tickets for the company when no agent or
+        /// group mapping matches. At most one active default per company
+        /// (enforced by the admin service / database, not here).
+        /// </summary>
+        public bool IsCompanyDefault { get; set; }
 
         [Required]
         public DateTime CreatedOn { get; set; }

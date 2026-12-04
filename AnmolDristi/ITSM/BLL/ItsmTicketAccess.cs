@@ -9,6 +9,9 @@
 //       confirmation are separate from process.
 //       A user with the permission can view tickets belonging to their
 //       authorized tenant (Ticket.CompanyId), not arbitrary tickets.
+//       2026-12-04 (Phase E): the mapped-agent check in CanViewTicket uses
+//       the ticket company (== authorizedCompanyId at that point), not
+//       branch. branchId stays in the signature for ticket location only.
 // Why: A TicketApprovals row must not make an approver a general processor.
 //       Non-terminal status is not authorization. The permission gate
 //       must be tenant-scoped to prevent cross-company access via ?id=.
@@ -81,8 +84,10 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             if (string.IsNullOrWhiteSpace(assigneeCode)
+                // Phase E: mapped-agent check is company-scoped. branchId is kept
+                // in the signature for ticket location only (callers unchanged).
                 && DispatchService.IsMappedAgent(
-                    context, branchId, categoryId, subCategoryId, itemId, actorCode))
+                    context, ticketCompanyId.Value, categoryId, subCategoryId, itemId, actorCode))
             {
                 return true;
             }

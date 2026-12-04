@@ -1,6 +1,21 @@
+// ========================================================================
+// When: 2026-12-04
+// What: Phase E company-wide support group admin. branchId is removed from
+//       every public signature and from every filter. Groups, members and
+//       mappings are scoped by CompanyId only. A member may belong to any
+//       branch of the company. Group mappings gain an optional Item level.
+//       SetCompanyDefault keeps at most one active company default group.
+// Why:  Owner-confirmed company-wide routing (R-1). The fallback for an
+//       unmapped category is the company default group, and a Pan India
+//       group needs members from several branches. BranchId stays on old
+//       rows for history only (nullable); new rows write null.
+//       Language level: C# 5 compatible; no System.Web.
+// ========================================================================
+
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
+using System.Data.Entity.Infrastructure;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
 using AnmolDristi.ITSM.DAL.Entities;
@@ -12,9 +27,8 @@ namespace AnmolDristi.ITSM.BLL
         public int Id { get; set; }
         public string Name { get; set; }
         public int CompanyId { get; set; }
-        public int BranchId { get; set; }
-        public string BranchName { get; set; }
         public bool IsActive { get; set; }
+        public bool IsCompanyDefault { get; set; }
         public string TeamLeaderCode { get; set; }
         public string TeamLeaderName { get; set; }
         public int ActiveMemberCount { get; set; }
@@ -34,12 +48,15 @@ namespace AnmolDristi.ITSM.BLL
     {
         public int Id { get; set; }
         public int SupportGroupId { get; set; }
+        public string SupportGroupName { get; set; }
+        public bool GroupIsActive { get; set; }
         public int CompanyId { get; set; }
-        public int BranchId { get; set; }
         public int CategoryId { get; set; }
         public string CategoryName { get; set; }
         public int? SubCategoryId { get; set; }
         public string SubCategoryName { get; set; }
+        public int? ItemId { get; set; }
+        public string ItemName { get; set; }
         public bool IsActive { get; set; }
         public string LevelLabel { get; set; }
     }
@@ -62,13 +79,18 @@ namespace AnmolDristi.ITSM.BLL
     }
 
     /// <summary>
-    /// R6 admin BLL — company and branch on every operation. No System.Web.
+    /// R6 admin BLL, company-scoped (Phase E). No System.Web.
     /// </summary>
     public class SupportGroupAdminService
     {
-        public List<SupportGroupListItemDto> ListGroups(int companyId, int branchId)
+        private const string GroupNotFoundMessage = "Support group not found.";
+
+        private const string MappingConflictSaveMessage =
+            "The mapping could not be saved because another active mapping already exists for this company and catalog selection.";
+
+        public List<SupportGroupListItemDto> ListGroups(int companyId)
         {
-            if (companyId <= 0 || branchId <= 0)
+            if (companyId <= 0)
             {
                 return new List<SupportGroupListItemDto>();
             }
@@ -77,15 +99,14 @@ namespace AnmolDristi.ITSM.BLL
             {
                 var groups = context.SupportGroups
                     .AsNoTracking()
-                    .Where(g => g.CompanyId == companyId && g.BranchId == branchId)
+                    .Where(g => g.CompanyId == companyId)
                     .Select(g => new
                     {
                         g.Id,
                         g.Name,
                         g.CompanyId,
-                        g.BranchId,
-                        BranchName = g.Branch != null ? g.Branch.Branch_Description : "",
-                        g.IsActive
+                        g.IsActive,
+                        g.IsCompanyDefault
                     })
                     .ToList();
 
@@ -111,9 +132,8 @@ namespace AnmolDristi.ITSM.BLL
                         Id = g.Id,
                         Name = g.Name,
                         CompanyId = g.CompanyId,
-                        BranchId = g.BranchId,
-                        BranchName = g.BranchName,
                         IsActive = g.IsActive,
+                        IsCompanyDefault = g.IsCompanyDefault,
                         TeamLeaderCode = tl != null ? tl.EmployeeCode : null,
                         TeamLeaderName = tl != null ? tl.EmployeeName : null,
                         ActiveMemberCount = active.Count
@@ -122,11 +142,11 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<SupportGroupMemberDto> ListMembers(int companyId, int branchId, int supportGroupId)
+        public List<SupportGroupMemberDto> ListMembers(int companyId, int supportGroupId)
         {
             using (var context = new ItsmDbContext())
             {
-                if (!GroupOwned(context, companyId, branchId, supportGroupId))
+                if (!GroupOwned(context, companyId, supportGroupId))
                 {
                     return new List<SupportGroupMemberDto>();
                 }
@@ -149,49 +169,47 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<SupportGroupMappingDto> ListMappings(int companyId, int branchId, int supportGroupId)
+        /// <summary>
+        /// Mappings of one group (Parent Category, Category and Item level).
+        /// </summary>
+        public List<SupportGroupMappingDto> ListMappings(int companyId, int supportGroupId)
         {
             using (var context = new ItsmDbContext())
             {
-                if (!GroupOwned(context, companyId, branchId, supportGroupId))
+                if (!GroupOwned(context, companyId, supportGroupId))
                 {
                     return new List<SupportGroupMappingDto>();
                 }
 
-                return context.SupportGroupMappings
-                    .AsNoTracking()
-                    .Where(m => m.SupportGroupId == supportGroupId
-                        && m.CompanyId == companyId
-                        && m.BranchId == branchId)
-                    .Select(m => new SupportGroupMappingDto
-                    {
-                        Id = m.Id,
-                        SupportGroupId = m.SupportGroupId,
-                        CompanyId = m.CompanyId,
-                        BranchId = m.BranchId,
-                        CategoryId = m.CategoryId,
-                        CategoryName = m.Category != null ? m.Category.Name : "",
-                        SubCategoryId = m.SubCategoryId,
-                        SubCategoryName = m.SubCategory != null ? m.SubCategory.Name : null,
-                        IsActive = m.IsActive,
-                        LevelLabel = m.SubCategoryId == null ? "Parent Category" : "Category"
-                    })
-                    .OrderBy(m => m.LevelLabel)
-                    .ThenBy(m => m.CategoryName)
-                    .ThenBy(m => m.SubCategoryName)
-                    .ToList();
+                return LoadMappings(context, companyId, supportGroupId);
+            }
+        }
+
+        /// <summary>
+        /// Every group mapping in the company (all groups), for the fallback
+        /// mapping panel on the category configuration page.
+        /// </summary>
+        public List<SupportGroupMappingDto> ListCompanyMappings(int companyId)
+        {
+            if (companyId <= 0)
+            {
+                return new List<SupportGroupMappingDto>();
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                return LoadMappings(context, companyId, null);
             }
         }
 
         public SupportGroupAdminResult CreateGroup(
             int companyId,
-            int branchId,
             string name,
             string actorCode)
         {
-            if (companyId <= 0 || branchId <= 0)
+            if (companyId <= 0)
             {
-                return SupportGroupAdminResult.Fail("Company and branch are required.");
+                return SupportGroupAdminResult.Fail("Company is required.");
             }
 
             if (string.IsNullOrWhiteSpace(name))
@@ -202,18 +220,13 @@ namespace AnmolDristi.ITSM.BLL
             using (var context = new ItsmDbContext())
             using (var tx = context.Database.BeginTransaction())
             {
-                var branchOk = context.Branches.AsNoTracking().Any(b => b.Id == branchId);
-                if (!branchOk)
-                {
-                    return SupportGroupAdminResult.Fail("Branch was not found.");
-                }
-
                 var group = new SupportGroup
                 {
                     CompanyId = companyId,
-                    BranchId = branchId,
+                    BranchId = null,
                     Name = name.Trim(),
                     IsActive = false,
+                    IsCompanyDefault = false,
                     CreatedOn = DateTime.Now,
                     CreatedByCode = actorCode
                 };
@@ -226,7 +239,6 @@ namespace AnmolDristi.ITSM.BLL
 
         public SupportGroupAdminResult SetGroupActive(
             int companyId,
-            int branchId,
             int supportGroupId,
             bool isActive,
             string actorCode)
@@ -236,11 +248,10 @@ namespace AnmolDristi.ITSM.BLL
             {
                 var group = context.SupportGroups
                     .FirstOrDefault(g => g.Id == supportGroupId
-                        && g.CompanyId == companyId
-                        && g.BranchId == branchId);
+                        && g.CompanyId == companyId);
                 if (group == null)
                 {
-                    return SupportGroupAdminResult.Fail("Support group not found.");
+                    return SupportGroupAdminResult.Fail(GroupNotFoundMessage);
                 }
 
                 if (isActive)
@@ -251,6 +262,18 @@ namespace AnmolDristi.ITSM.BLL
                     if (leaderError != null)
                     {
                         return SupportGroupAdminResult.Fail(leaderError);
+                    }
+
+                    // At most one ACTIVE default per company (database index).
+                    if (group.IsCompanyDefault
+                        && context.SupportGroups.AsNoTracking().Any(g =>
+                            g.CompanyId == companyId
+                            && g.Id != supportGroupId
+                            && g.IsActive
+                            && g.IsCompanyDefault))
+                    {
+                        return SupportGroupAdminResult.Fail(
+                            "Another active group is already the company default. Clear its default flag first.");
                     }
                 }
                 else
@@ -272,9 +295,81 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Sets or clears the company default group. Setting one clears the
+        /// flag on every other group of the company first, so at most one
+        /// active default exists per company. The group must be active.
+        /// </summary>
+        public SupportGroupAdminResult SetCompanyDefault(
+            int companyId,
+            int supportGroupId,
+            bool isDefault,
+            string actorCode)
+        {
+            if (companyId <= 0)
+            {
+                return SupportGroupAdminResult.Fail("Company is required.");
+            }
+
+            using (var context = new ItsmDbContext())
+            using (var tx = context.Database.BeginTransaction())
+            {
+                var group = context.SupportGroups
+                    .FirstOrDefault(g => g.Id == supportGroupId
+                        && g.CompanyId == companyId);
+                if (group == null)
+                {
+                    return SupportGroupAdminResult.Fail(GroupNotFoundMessage);
+                }
+
+                if (isDefault && !group.IsActive)
+                {
+                    return SupportGroupAdminResult.Fail(
+                        "Activate the group (it needs an active Team Leader) before making it the company default.");
+                }
+
+                var now = DateTime.Now;
+                if (isDefault)
+                {
+                    var others = context.SupportGroups
+                        .Where(g => g.CompanyId == companyId
+                            && g.Id != supportGroupId
+                            && g.IsCompanyDefault)
+                        .ToList();
+                    foreach (var other in others)
+                    {
+                        other.IsCompanyDefault = false;
+                        other.ModifiedOn = now;
+                        other.ModifiedByCode = actorCode;
+                    }
+
+                    // Clear first so the one-active-default index is never violated.
+                    if (others.Count > 0)
+                    {
+                        context.SaveChanges();
+                    }
+                }
+
+                group.IsCompanyDefault = isDefault;
+                group.ModifiedOn = now;
+                group.ModifiedByCode = actorCode;
+                try
+                {
+                    context.SaveChanges();
+                }
+                catch (DbUpdateException)
+                {
+                    return SupportGroupAdminResult.Fail(
+                        "The company default could not be saved because another active default exists.");
+                }
+
+                tx.Commit();
+                return SupportGroupAdminResult.Ok(group.Id);
+            }
+        }
+
         public SupportGroupAdminResult UpsertMember(
             int companyId,
-            int branchId,
             int supportGroupId,
             string employeeCode,
             bool isTeamLeader,
@@ -291,9 +386,9 @@ namespace AnmolDristi.ITSM.BLL
             using (var context = new ItsmDbContext())
             using (var tx = context.Database.BeginTransaction())
             {
-                if (!GroupOwned(context, companyId, branchId, supportGroupId))
+                if (!GroupOwned(context, companyId, supportGroupId))
                 {
-                    return SupportGroupAdminResult.Fail("Support group not found.");
+                    return SupportGroupAdminResult.Fail(GroupNotFoundMessage);
                 }
 
                 var user = context.UserMasters.AsNoTracking()
@@ -303,18 +398,10 @@ namespace AnmolDristi.ITSM.BLL
                     return SupportGroupAdminResult.Fail("Employee was not found.");
                 }
 
+                // Same company, any branch. Never another company.
                 if (user.CompanyId != companyId)
                 {
                     return SupportGroupAdminResult.Fail("Employee is not in this company.");
-                }
-
-                var groupBranchLegacyId = context.Branches.AsNoTracking()
-                    .Where(b => b.Id == branchId)
-                    .Select(b => (int?)b.Branch_ID)
-                    .FirstOrDefault();
-                if (!groupBranchLegacyId.HasValue || user.BranchId != groupBranchLegacyId.Value)
-                {
-                    return SupportGroupAdminResult.Fail("Employee is not in this group's branch.");
                 }
 
                 if (isActive && !string.Equals(user.EmployeeStatus, "Active", StringComparison.OrdinalIgnoreCase))
@@ -370,22 +457,47 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Maps a taxonomy node to a group for the company. Level: Item when
+        /// itemId is set (subCategoryId required), Category when only
+        /// subCategoryId is set, otherwise Parent Category.
+        /// </summary>
         public SupportGroupAdminResult SaveMapping(
             int companyId,
-            int branchId,
             int supportGroupId,
             int categoryId,
             int? subCategoryId,
+            int? itemId,
             string actorCode)
         {
+            if (companyId <= 0)
+            {
+                return SupportGroupAdminResult.Fail("Company is required.");
+            }
+
+            if (itemId.HasValue && !subCategoryId.HasValue)
+            {
+                return SupportGroupAdminResult.Fail("Select a Category before a Sub-Category.");
+            }
+
             var isCategoryLevel = subCategoryId.HasValue;
 
             using (var context = new ItsmDbContext())
             using (var tx = context.Database.BeginTransaction())
             {
-                if (!GroupOwned(context, companyId, branchId, supportGroupId))
+                var groupRow = context.SupportGroups.AsNoTracking()
+                    .Where(g => g.Id == supportGroupId && g.CompanyId == companyId)
+                    .Select(g => new { g.IsActive })
+                    .FirstOrDefault();
+                if (groupRow == null)
                 {
-                    return SupportGroupAdminResult.Fail("Support group not found.");
+                    return SupportGroupAdminResult.Fail(GroupNotFoundMessage);
+                }
+
+                if (!groupRow.IsActive)
+                {
+                    return SupportGroupAdminResult.Fail(
+                        "Activate the support group before mapping it to a category.");
                 }
 
                 if (!context.Categories.AsNoTracking().Any(c => c.Id == categoryId && c.IsActive))
@@ -405,80 +517,89 @@ namespace AnmolDristi.ITSM.BLL
                     }
                 }
 
-                var individuals = context.SupportMappings
-                    .AsNoTracking()
-                    .Where(m => m.IsActive && m.BranchId == branchId)
-                    .Select(m => new IndividualMappingRow
-                    {
-                        Id = m.Id,
-                        BranchId = m.BranchId,
-                        CategoryId = m.CategoryId,
-                        SubCategoryId = m.SubCategoryId,
-                        ItemId = m.ItemId,
-                        SupportAgentCode = m.SupportAgentCode,
-                        IsBranchDefault = m.IsBranchDefault,
-                        IsActive = m.IsActive
-                    })
-                    .ToList();
-
-                var conflict = SupportGroupRules.ValidateNoConflictingIndividual(
-                    isCategoryLevel, categoryId, subCategoryId, individuals);
-                if (conflict != null)
+                if (itemId.HasValue)
                 {
-                    return SupportGroupAdminResult.Fail(conflict);
+                    var itemOk = context.Items.AsNoTracking()
+                        .Any(i => i.Id == itemId.Value
+                            && i.SubCategoryId == subCategoryId.Value
+                            && i.IsActive);
+                    if (!itemOk)
+                    {
+                        return SupportGroupAdminResult.Fail("Sub-Category was not found under that Category.");
+                    }
                 }
 
+                // Phase E (2026-12-04): agent and group mappings MAY coexist at the
+                // same company/taxonomy node. Dispatch prefers any eligible agent
+                // over any group. Do NOT reject a group mapping merely because an
+                // individual agent mapping exists (legacy R6 mutual-exclusion retired).
+                // Uniqueness among active GROUP mappings at the same node remains.
                 var existingActive = context.SupportGroupMappings
                     .AsNoTracking()
-                    .Where(m => m.IsActive
-                        && m.CompanyId == companyId
-                        && m.BranchId == branchId)
+                    .Where(m => m.IsActive && m.CompanyId == companyId)
                     .Select(m => new GroupMappingRow
                     {
                         Id = m.Id,
                         CompanyId = m.CompanyId,
-                        BranchId = m.BranchId,
                         CategoryId = m.CategoryId,
                         SubCategoryId = m.SubCategoryId,
+                        ItemId = m.ItemId,
                         SupportGroupId = m.SupportGroupId,
                         IsActive = m.IsActive
                     })
                     .ToList();
 
-                // Allow re-saving the same group at the same level; reject other groups.
-                var otherConflict = existingActive.Where(m => m.SupportGroupId != supportGroupId);
+                // Allow re-saving the same group at the same node; reject other groups.
+                var otherGroups = existingActive.Where(m => m.SupportGroupId != supportGroupId);
                 var groupConflict = SupportGroupRules.ValidateNoConflictingGroup(
-                    isCategoryLevel, categoryId, subCategoryId, otherConflict);
+                    isCategoryLevel, categoryId, subCategoryId, otherGroups, itemId);
                 if (groupConflict != null)
                 {
                     return SupportGroupAdminResult.Fail(groupConflict);
                 }
 
-                var mapping = context.SupportGroupMappings.FirstOrDefault(m =>
-                    m.CompanyId == companyId
-                    && m.BranchId == branchId
-                    && m.CategoryId == categoryId
-                    && ((isCategoryLevel && m.SubCategoryId == subCategoryId)
-                        || (!isCategoryLevel && m.SubCategoryId == null)));
+                var mapping = context.SupportGroupMappings
+                    .Where(m => m.CompanyId == companyId
+                        && m.CategoryId == categoryId
+                        && m.SubCategoryId == subCategoryId
+                        && m.ItemId == itemId)
+                    .OrderByDescending(m => m.IsActive)
+                    .ThenBy(m => m.Id)
+                    .FirstOrDefault();
 
+                var now = DateTime.Now;
                 if (mapping == null)
                 {
                     mapping = new SupportGroupMapping
                     {
                         CompanyId = companyId,
-                        BranchId = branchId,
+                        BranchId = null,
                         CategoryId = categoryId,
                         SubCategoryId = subCategoryId,
-                        CreatedOn = DateTime.Now
+                        ItemId = itemId,
+                        CreatedOn = now,
+                        CreatedByCode = actorCode
                     };
                     context.SupportGroupMappings.Add(mapping);
+                }
+                else
+                {
+                    mapping.ModifiedByCode = actorCode;
                 }
 
                 mapping.SupportGroupId = supportGroupId;
                 mapping.IsActive = true;
-                mapping.ModifiedOn = DateTime.Now;
+                mapping.ModifiedOn = now;
 
-                context.SaveChanges();
+                try
+                {
+                    context.SaveChanges();
+                }
+                catch (DbUpdateException)
+                {
+                    return SupportGroupAdminResult.Fail(MappingConflictSaveMessage);
+                }
+
                 tx.Commit();
                 return SupportGroupAdminResult.Ok(mapping.Id);
             }
@@ -486,7 +607,6 @@ namespace AnmolDristi.ITSM.BLL
 
         public SupportGroupAdminResult DeactivateMapping(
             int companyId,
-            int branchId,
             int mappingId,
             string actorCode)
         {
@@ -495,8 +615,7 @@ namespace AnmolDristi.ITSM.BLL
             {
                 var mapping = context.SupportGroupMappings.FirstOrDefault(m =>
                     m.Id == mappingId
-                    && m.CompanyId == companyId
-                    && m.BranchId == branchId);
+                    && m.CompanyId == companyId);
                 if (mapping == null)
                 {
                     return SupportGroupAdminResult.Fail("Mapping not found.");
@@ -504,34 +623,28 @@ namespace AnmolDristi.ITSM.BLL
 
                 mapping.IsActive = false;
                 mapping.ModifiedOn = DateTime.Now;
+                mapping.ModifiedByCode = actorCode;
                 context.SaveChanges();
                 tx.Commit();
                 return SupportGroupAdminResult.Ok(mapping.Id);
             }
         }
 
-        public List<AgentLookupDto> ListCompanyActiveAgents(int companyId, int branchId)
+        /// <summary>
+        /// Active employees of the company in any branch.
+        /// </summary>
+        public List<AgentLookupDto> ListCompanyActiveAgents(int companyId)
         {
-            if (companyId <= 0 || branchId <= 0)
+            if (companyId <= 0)
             {
                 return new List<AgentLookupDto>();
             }
 
             using (var context = new ItsmDbContext())
             {
-                var legacyBranchId = context.Branches.AsNoTracking()
-                    .Where(b => b.Id == branchId)
-                    .Select(b => (int?)b.Branch_ID)
-                    .FirstOrDefault();
-                if (!legacyBranchId.HasValue)
-                {
-                    return new List<AgentLookupDto>();
-                }
-
                 return context.UserMasters
                     .AsNoTracking()
                     .Where(u => u.CompanyId == companyId
-                        && u.BranchId == legacyBranchId.Value
                         && u.EmployeeStatus == "Active")
                     .OrderBy(u => u.EmployeeName)
                     .Select(u => new AgentLookupDto
@@ -543,16 +656,61 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        private static List<SupportGroupMappingDto> LoadMappings(
+            ItsmDbContext context,
+            int companyId,
+            int? supportGroupId)
+        {
+            var query = context.SupportGroupMappings
+                .AsNoTracking()
+                .Where(m => m.CompanyId == companyId);
+            if (supportGroupId.HasValue)
+            {
+                var groupId = supportGroupId.Value;
+                query = query.Where(m => m.SupportGroupId == groupId);
+            }
+
+            var rows = query
+                .Select(m => new SupportGroupMappingDto
+                {
+                    Id = m.Id,
+                    SupportGroupId = m.SupportGroupId,
+                    SupportGroupName = m.SupportGroup != null ? m.SupportGroup.Name : "",
+                    GroupIsActive = m.SupportGroup != null && m.SupportGroup.IsActive,
+                    CompanyId = m.CompanyId,
+                    CategoryId = m.CategoryId,
+                    CategoryName = m.Category != null ? m.Category.Name : "",
+                    SubCategoryId = m.SubCategoryId,
+                    SubCategoryName = m.SubCategory != null ? m.SubCategory.Name : null,
+                    ItemId = m.ItemId,
+                    ItemName = m.Item != null ? m.Item.Name : null,
+                    IsActive = m.IsActive
+                })
+                .ToList();
+
+            foreach (var row in rows)
+            {
+                row.LevelLabel = row.ItemId.HasValue
+                    ? "Sub-Category"
+                    : (row.SubCategoryId.HasValue ? "Category" : "Parent Category");
+            }
+
+            return rows
+                .OrderBy(m => m.CategoryName)
+                .ThenBy(m => m.SubCategoryName)
+                .ThenBy(m => m.ItemName)
+                .ThenBy(m => m.Id)
+                .ToList();
+        }
+
         private static bool GroupOwned(
             ItsmDbContext context,
             int companyId,
-            int branchId,
             int supportGroupId)
         {
             return context.SupportGroups.AsNoTracking()
                 .Any(g => g.Id == supportGroupId
-                    && g.CompanyId == companyId
-                    && g.BranchId == branchId);
+                    && g.CompanyId == companyId);
         }
 
         private static List<GroupMemberRow> LoadMemberRows(ItsmDbContext context, int supportGroupId)
