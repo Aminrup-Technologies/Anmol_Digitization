@@ -261,7 +261,16 @@ namespace AnmolDristi.ITSM.BLL
                         context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
                 var isGroupMemberUnassigned = isUnassigned && isActiveGroupMember;
 
-                dto.CanTakeOwnership = isMappedAgent || isGroupMemberUnassigned;
+                // Group-owned: membership required (mapped-only insufficient).
+                // Pending Approval: hide Take ownership (BLL still enforces).
+                dto.CanTakeOwnership = !string.Equals(
+                        dto.StatusName,
+                        PendingApprovalAssignmentRules.PendingApprovalStatus,
+                        StringComparison.Ordinal)
+                    && SupportGroupRules.AllowTakeOwnership(
+                        dto.SupportGroupId,
+                        isMappedAgent,
+                        isGroupMemberUnassigned);
                 dto.CanGroupAssign = isActiveGroupMember;
 
                 var commentsQuery = context.TicketComments

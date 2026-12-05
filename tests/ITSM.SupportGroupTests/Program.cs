@@ -65,7 +65,15 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             UnauthorisedEmployeeCannotClaimOrAssign();
             CrossCompanyAndCrossGroupAssignmentDenied();
             CrossCompanyAndCrossGroupReassignDenied();
-            PendingApprovalAssigneeReassignRemainsRestricted();
+            GroupOwnedTargetMembershipOnEveryPath();
+            GroupLessTargetMembershipNotRequired();
+            RequesterGroupMemberCanReassignOtherAgent();
+            MappedNonMemberCannotClaimGroupOwned();
+            PendingApprovalSelfAssignmentDenied();
+            FirstAssignmentAuditTuplePreserved();
+            SubsequentReassignmentDoesNotResetAssignmentStart();
+            ReopenOwnershipEligibilityAndFallback();
+            ActiveAgentLookupCompanyScoped();
             AssignmentDoesNotInventInProgress();
             AdminManagerRoleAloneDoesNotGrantGroupClaim();
 
@@ -720,25 +728,197 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 "13 reassign denied when ticket company differs from membership company");
         }
 
-        private static void PendingApprovalAssigneeReassignRemainsRestricted()
+        private static void GroupOwnedTargetMembershipOnEveryPath()
         {
-            // Production: ReassignTicket blocks assignee-path when status is
-            // Pending Approval; unassigned group-member assign keeps the prior
-            // TL exception (membership gate only). Pure predicate mirrors that
-            // split without inventing a new status ACL.
-            const string pending = "Pending Approval";
-            const string ready = "New";
-            var groupPathAllowedWhilePending = true;
-            var assigneePathBlockedWhilePending =
-                string.Equals(pending, "Pending Approval", StringComparison.Ordinal);
-            var assigneePathAllowedWhenReady =
-                !string.Equals(ready, "Pending Approval", StringComparison.Ordinal);
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "A1", false, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            // Production ReassignTicket: SupportGroupId set ⇒ IsActiveGroupMember(target).
+            Expect(
+                !SupportGroupRules.IsActiveGroupMember(members, 9, "OUT", 1),
+                "P1 assignee cannot assign group-owned ticket to non-member");
+            Expect(
+                SupportGroupRules.IsActiveGroupMember(members, 9, "M2", 1),
+                "P1 assignee can assign group-owned ticket to active same-group member");
+            Expect(
+                SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "A1", 1, "A1"),
+                "P1 peer group member reassign to member still allowed");
+            Expect(
+                !SupportGroupRules.CanGroupMemberReassignMember(members, 9, "M2", "OUT", 1, "A1"),
+                "P1 peer group member cannot reassign to non-member");
+        }
+
+        private static void GroupLessTargetMembershipNotRequired()
+        {
+            // Group-less: production skips IsActiveGroupMember when SupportGroupId is null.
+            Expect(
+                SupportGroupRules.AllowTakeOwnership(null, true, false),
+                "P1 group-less mapped-agent claim still allowed");
+        }
+
+        private static void RequesterGroupMemberCanReassignOtherAgent()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "REQ1", false, true, "Active", 1),
+                Member(9, "AGT1", false, true, "Active", 1),
+                Member(9, "AGT2", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanGroupMemberReassignMember(
+                    members, 9, "REQ1", "AGT2", 1, "AGT1"),
+                "P1 requester who is group member can reassign another agent's ticket");
+        }
+
+        private static void MappedNonMemberCannotClaimGroupOwned()
+        {
+            Expect(
+                !SupportGroupRules.AllowTakeOwnership(9, true, false),
+                "P1 mapped non-member cannot claim group-owned ticket");
+            Expect(
+                SupportGroupRules.AllowTakeOwnership(9, true, true),
+                "P1 mapped agent who is also group member can claim");
+            Expect(
+                SupportGroupRules.AllowTakeOwnership(9, false, true),
+                "P1 group member can claim without being mapped agent");
+        }
+
+        private static void PendingApprovalSelfAssignmentDenied()
+        {
+            const string pending = PendingApprovalAssignmentRules.PendingApprovalStatus;
+            Expect(
+                PendingApprovalAssignmentRules.DenyTakeOwnership(pending),
+                "PA TakeOwnership self-claim denied while Pending Approval");
+            Expect(
+                !PendingApprovalAssignmentRules.DenyTakeOwnership("New"),
+                "PA TakeOwnership allowed after approvals complete (New)");
+            Expect(
+                PendingApprovalAssignmentRules.DenySelfAssign(pending, "M2", "M2"),
+                "PA ReassignTicket self-assignment denied while Pending Approval");
+            Expect(
+                !PendingApprovalAssignmentRules.DenySelfAssign(pending, "M2", "M3"),
+                "PA peer assign while Pending Approval not blocked by self-assign rule");
+            Expect(
+                !PendingApprovalAssignmentRules.DenySelfAssign("New", "M2", "M2"),
+                "PA self-assignment allowed after approvals complete");
+        }
+
+        private static void FirstAssignmentAuditTuplePreserved()
+        {
+            var createdOn = new DateTime(2026, 12, 1, 9, 0, 0);
+            var claimedOn = new DateTime(2026, 12, 1, 10, 0, 0);
+            var start = TicketTatRules.ResolveAssignmentStart(
+                createdOn,
+                false,
+                new[]
+                {
+                    new TatAuditEvent
+                    {
+                        ActionType = TicketTatRules.ActionReassignment,
+                        OldValue = TicketTatRules.UnassignedValue,
+                        NewValue = "AGT1",
+                        ActionedOn = claimedOn
+                    }
+                });
+            Expect(
+                start == claimedOn,
+                "audit first assignment Unassigned→assignee sets assignment-start TAT");
+        }
+
+        private static void SubsequentReassignmentDoesNotResetAssignmentStart()
+        {
+            var createdOn = new DateTime(2026, 12, 1, 9, 0, 0);
+            var first = new DateTime(2026, 12, 1, 10, 0, 0);
+            var second = new DateTime(2026, 12, 1, 12, 0, 0);
+            var start = TicketTatRules.ResolveAssignmentStart(
+                createdOn,
+                false,
+                new[]
+                {
+                    new TatAuditEvent
+                    {
+                        ActionType = TicketTatRules.ActionReassignment,
+                        OldValue = TicketTatRules.UnassignedValue,
+                        NewValue = "AGT1",
+                        ActionedOn = first
+                    },
+                    new TatAuditEvent
+                    {
+                        ActionType = TicketTatRules.ActionReassignment,
+                        OldValue = "AGT1",
+                        NewValue = "AGT2",
+                        ActionedOn = second
+                    }
+                });
+            Expect(
+                start == first,
+                "subsequent reassignment does not reset assignment-start TAT");
+        }
+
+        private static void ReopenOwnershipEligibilityAndFallback()
+        {
+            Expect(
+                ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Active", 1, 1, 9, true),
+                "P3 eligible previous assignee retained");
+            Expect(
+                !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Inactive", 1, 1, 9, true),
+                "P3 inactive assignee ineligible");
+            Expect(
+                !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Active", 2, 1, 9, true),
+                "P3 transferred-company assignee ineligible");
+            Expect(
+                !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Active", 1, 1, 9, false),
+                "P3 removed group member ineligible on group-owned ticket");
+            Expect(
+                ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Active", 1, 1, null, false),
+                "P3 group-less active same-company assignee eligible without membership");
 
             Expect(
-                groupPathAllowedWhilePending
-                && assigneePathBlockedWhilePending
-                && assigneePathAllowedWhenReady,
-                "21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved");
+                ReopenOwnershipRules.Resolve(true, 9, null)
+                    == ReopenOwnershipRules.Outcome.RetainAssignee,
+                "P3 retain when eligible");
+            Expect(
+                ReopenOwnershipRules.Resolve(false, 9, null)
+                    == ReopenOwnershipRules.Outcome.ClearToExistingSupportGroup,
+                "P3 ineligible group-owned clears to existing support group");
+            Expect(
+                ReopenOwnershipRules.Resolve(false, null, 55)
+                    == ReopenOwnershipRules.Outcome.MoveToCompanyDefaultGroup,
+                "P3 ineligible group-less moves to company default");
+            Expect(
+                ReopenOwnershipRules.Resolve(false, null, null)
+                    == ReopenOwnershipRules.Outcome.FailClosedNoCompanyDefault,
+                "P3 unavailable company-default fails closed");
+            Expect(
+                ReopenOwnershipRules.Resolve(false, null, 0)
+                    == ReopenOwnershipRules.Outcome.FailClosedNoCompanyDefault,
+                "P3 non-positive company-default id fails closed");
+        }
+
+        private static void ActiveAgentLookupCompanyScoped()
+        {
+            Expect(
+                !ActiveAgentLookupRules.IncludeEmployee(0, 1, "Active"),
+                "P2 invalid tenant returns no agents");
+            Expect(
+                !ActiveAgentLookupRules.IncludeEmployee(1, 2, "Active"),
+                "P2 other-company employee excluded");
+            Expect(
+                !ActiveAgentLookupRules.IncludeEmployee(1, null, "Active"),
+                "P2 null-company employee excluded");
+            Expect(
+                !ActiveAgentLookupRules.IncludeEmployee(1, 1, "Inactive"),
+                "P2 inactive employee excluded");
+            Expect(
+                ActiveAgentLookupRules.IncludeEmployee(1, 1, "Active"),
+                "P2 same-company active employee included");
         }
 
         private static void AssignmentDoesNotInventInProgress()

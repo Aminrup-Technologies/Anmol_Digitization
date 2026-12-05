@@ -17,6 +17,10 @@
 //       scoped (no branch). ReassignTicket lets an active group member
 //       reassign an ALREADY-assigned group ticket to another active member
 //       of the same group, with a mandatory reason; status unchanged.
+//       2026-12-05: Group-owned reassign/claim require target/claimant group
+//       membership on every path; GetActiveAgents company-scoped at caller;
+//       reopen eligibility + company-default fallback; Pending Approval
+//       blocks self-claim/self-assign only.
 // Why: Pending/historical approvers must not gain processing rights.
 //      A state change without its audit row must not commit.
 //      R6 group queues must not land in In Progress with no assignee.
@@ -225,6 +229,13 @@ namespace AnmolDristi.ITSM.BLL
 
                         // ResolutionText, ResolvedOn, and any resolution file stay.
                         detail = text;
+
+                        var ownershipError = ApplyReopenOwnership(
+                            context, ticket, actorCode, now);
+                        if (ownershipError != null)
+                        {
+                            return TicketUpdateResult.Fail(ownershipError);
+                        }
                     }
                     else if (targetStatus.Name == "Closed")
                     {
@@ -305,6 +316,12 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Cannot take a ticket in terminal status.");
                     }
 
+                    if (PendingApprovalAssignmentRules.DenyTakeOwnership(currentStatus.Name))
+                    {
+                        return TicketUpdateResult.Fail(
+                            PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
+                    }
+
                     if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
                     {
                         return TicketUpdateResult.Fail("This ticket already has an assignee.");
@@ -326,14 +343,14 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.SubCategoryId,
                         ticket.ItemId,
                         actorCode);
-                    // R6: active support-group members (incl. Team Leader) may
-                    // claim an unassigned group ticket. Individual mapped-agent
-                    // path unchanged. Role keys alone do not grant claim.
+                    // Group-owned: claimant must be an active group member.
+                    // Mapped-agent alone cannot claim a group-owned ticket.
+                    // Group-less: mapped-agent claim path unchanged.
                     var groupMember = ticket.SupportGroupId.HasValue
-                        && ticket.CompanyId.HasValue
                         && ItsmTicketAccess.IsActiveGroupMember(
                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
-                    if (!mappedAgent && !groupMember)
+                    if (!SupportGroupRules.AllowTakeOwnership(
+                            ticket.SupportGroupId, mappedAgent, groupMember))
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
@@ -459,11 +476,19 @@ namespace AnmolDristi.ITSM.BLL
                     var currentStatus = context.TicketStatuses
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
                     // Assignee reassign remains blocked on Pending Approval.
-                    // Unassigned group-member assign keeps the prior TL exception.
+                    // Unassigned group-member assign to another member keeps the
+                    // prior exception; self-assignment while Pending Approval is denied.
                     if (currentStatus == null || currentStatus.IsTerminal
                         || (!isGroupMemberAssign && currentStatus.Name == "Pending Approval"))
                     {
                         return TicketUpdateResult.Fail("Cannot reassign this ticket.");
+                    }
+
+                    if (PendingApprovalAssignmentRules.DenySelfAssign(
+                            currentStatus.Name, actorCode, newAssigneeCode))
+                    {
+                        return TicketUpdateResult.Fail(
+                            PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
                     }
 
                     var assignee = context.UserMasters.AsNoTracking()
@@ -476,15 +501,19 @@ namespace AnmolDristi.ITSM.BLL
                     }
 
                     if (!assignee.CompanyId.HasValue
-                        || !ticket.CompanyId.HasValue
                         || assignee.CompanyId.Value != ticket.CompanyId.Value)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
-                    if ((isGroupMemberAssign || isGroupMemberReassign)
+                    // P-1: every path — when SupportGroupId is set, target must
+                    // be an active member of that group (company-scoped).
+                    if (ticket.SupportGroupId.HasValue
                         && !ItsmTicketAccess.IsActiveGroupMember(
-                            context, ticket.SupportGroupId.Value, newAssigneeCode.Trim(), ticket.CompanyId.Value))
+                            context,
+                            ticket.SupportGroupId.Value,
+                            newAssigneeCode.Trim(),
+                            ticket.CompanyId.Value))
                     {
                         return TicketUpdateResult.Fail(
                             "Target must be an active member of the support group.");
@@ -1059,13 +1088,101 @@ namespace AnmolDristi.ITSM.BLL
             }
             else if (toStatus == "In Progress" && fromStatus == "Resolved")
             {
-                ItsmNotification.EnqueueForEmployee(
-                    context,
-                    ticket.Id,
-                    ticket.AssigneeCode,
-                    "ITSM Ticket Reopened: " + ticket.TicketNumber,
-                    "Ticket " + ticket.TicketNumber + " was returned to processing.");
+                if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+                {
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.AssigneeCode,
+                        "ITSM Ticket Reopened: " + ticket.TicketNumber,
+                        "Ticket " + ticket.TicketNumber + " was returned to processing.");
+                }
             }
+        }
+
+        /// <summary>
+        /// Reopen ownership: retain eligible assignee, clear to existing group
+        /// queue, or move group-less tickets to the company-default group.
+        /// Adds Reassignment audit when assignee is cleared. Returns error to
+        /// fail closed (no status commit) when default group is unavailable.
+        /// </summary>
+        private static string ApplyReopenOwnership(
+            ItsmDbContext context,
+            Ticket ticket,
+            string actorCode,
+            DateTime now)
+        {
+            if (string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+            {
+                return null;
+            }
+
+            var priorAssignee = ticket.AssigneeCode.Trim();
+            var employee = context.UserMasters.AsNoTracking()
+                .Where(u => u.EmployeeCode == priorAssignee)
+                .Select(u => new { u.EmployeeStatus, u.CompanyId })
+                .FirstOrDefault();
+
+            var isGroupMember = false;
+            if (ticket.SupportGroupId.HasValue)
+            {
+                isGroupMember = ItsmTicketAccess.IsActiveGroupMember(
+                    context,
+                    ticket.SupportGroupId.Value,
+                    priorAssignee,
+                    ticket.CompanyId.Value);
+            }
+
+            var eligible = employee != null
+                && ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    priorAssignee,
+                    employee.EmployeeStatus,
+                    employee.CompanyId,
+                    ticket.CompanyId.Value,
+                    ticket.SupportGroupId,
+                    isGroupMember);
+
+            int? companyDefaultGroupId = null;
+            if (!eligible && !ticket.SupportGroupId.HasValue)
+            {
+                companyDefaultGroupId = DispatchService.LoadCompanyDefaultGroupId(
+                    context, ticket.CompanyId.Value);
+            }
+
+            var outcome = ReopenOwnershipRules.Resolve(
+                eligible,
+                ticket.SupportGroupId,
+                companyDefaultGroupId);
+
+            if (outcome == ReopenOwnershipRules.Outcome.RetainAssignee)
+            {
+                return null;
+            }
+
+            if (outcome == ReopenOwnershipRules.Outcome.FailClosedNoCompanyDefault)
+            {
+                return ReopenOwnershipRules.FailClosedNoCompanyDefaultMessage;
+            }
+
+            var oldGroupId = ticket.SupportGroupId;
+            var detail = ReopenOwnershipRules.ReassignmentDetailClearIneligible;
+            if (outcome == ReopenOwnershipRules.Outcome.MoveToCompanyDefaultGroup)
+            {
+                ticket.SupportGroupId = companyDefaultGroupId.Value;
+                detail = ReopenOwnershipRules.SupportGroupChangeDetail(
+                    oldGroupId, companyDefaultGroupId.Value);
+            }
+
+            ticket.AssigneeCode = null;
+            return AddAudit(
+                context,
+                ticket,
+                "Reassignment",
+                priorAssignee,
+                TicketTatRules.UnassignedValue,
+                detail,
+                actorCode,
+                now);
         }
 
         private static Ticket LoadForProcess(

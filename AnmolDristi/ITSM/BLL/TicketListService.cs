@@ -419,13 +419,31 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<AgentLookupDto> GetActiveAgents()
+        /// <summary>
+        /// Active employees in the authenticated actor's company. Company is
+        /// resolved from <paramref name="actorCode"/> via ItsmTenantContext —
+        /// never from UI. Missing tenant returns an empty list. Inclusion uses
+        /// <see cref="ActiveAgentLookupRules.IncludeEmployee"/> (same predicate
+        /// covered by unit tests).
+        /// </summary>
+        public List<AgentLookupDto> GetActiveAgents(string actorCode)
         {
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<AgentLookupDto>();
+            }
+
             using (var context = new ItsmDbContext())
             {
+                // Tenant-narrow in SQL; Active/company inclusion is the shared
+                // production predicate (EF6 cannot translate the helper).
                 return context.UserMasters
                     .AsNoTracking()
-                    .Where(u => u.EmployeeStatus == "Active")
+                    .Where(u => u.CompanyId == companyId)
+                    .AsEnumerable()
+                    .Where(u => ActiveAgentLookupRules.IncludeEmployee(
+                        companyId, u.CompanyId, u.EmployeeStatus))
                     .OrderBy(u => u.EmployeeName)
                     .Select(u => new AgentLookupDto
                     {

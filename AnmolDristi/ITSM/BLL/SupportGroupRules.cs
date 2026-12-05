@@ -324,6 +324,24 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
+        /// TakeOwnership for a group-owned ticket requires group membership.
+        /// Mapped-agent alone is insufficient when SupportGroupId is set.
+        /// Group-less tickets keep the mapped-agent claim path.
+        /// </summary>
+        public static bool AllowTakeOwnership(
+            int? supportGroupId,
+            bool isMappedAgent,
+            bool isActiveGroupMember)
+        {
+            if (supportGroupId.HasValue)
+            {
+                return isActiveGroupMember;
+            }
+
+            return isMappedAgent || isActiveGroupMember;
+        }
+
+        /// <summary>
         /// Unassigned group ticket: any active same-company group member may
         /// claim (self-assign). Team Leaders remain eligible because they are
         /// active members with IsTeamLeader.

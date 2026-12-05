@@ -460,7 +460,7 @@ namespace AnmolDristi.ITSM.UI
             }
             else
             {
-                ddlReassignTo.DataSource = listService.GetActiveAgents();
+                ddlReassignTo.DataSource = listService.GetActiveAgents(GetActorCode());
             }
 
             ddlReassignTo.DataTextField = "EmployeeName";

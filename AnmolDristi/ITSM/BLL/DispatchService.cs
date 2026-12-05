@@ -267,8 +267,14 @@ namespace AnmolDristi.ITSM.BLL
         // What: Active company default group Id, or null when none.
         // Why:  Final fallback before fail-closed. Lowest Id wins if more than
         //       one is (mis)configured, so the result stays deterministic.
-        private static int? LoadCompanyDefaultGroupId(ItsmDbContext context, int companyId)
+        //       Reused by reopen ownership fallback (same selection rules).
+        internal static int? LoadCompanyDefaultGroupId(ItsmDbContext context, int companyId)
         {
+            if (context == null || companyId <= 0)
+            {
+                return null;
+            }
+
             return context.SupportGroups
                 .AsNoTracking()
                 .Where(g => g.CompanyId == companyId
