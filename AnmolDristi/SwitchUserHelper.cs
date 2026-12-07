@@ -313,8 +313,23 @@ namespace AnmolDristi
             session["RONE_CODE"] = targetRow["ReportingManagerCode"] == DBNull.Value ? "" : targetRow["ReportingManagerCode"].ToString();
             session["RTWO_NAME"] = targetRow["ReportingManagersManagerName"] == DBNull.Value ? "" : targetRow["ReportingManagersManagerName"].ToString();
             session["RTWO_CODE"] = targetRow["ReportingManagersManagerCode"] == DBNull.Value ? "" : targetRow["ReportingManagersManagerCode"].ToString();
-            session["AUDITOR_NAME"] = "Rohan Saraf";
-            session["AUDITOR_CODE"] = "Audit";
+            session["AUDITOR_NAME"] = "";
+            session["AUDITOR_CODE"] = "";
+            try
+            {
+                string connStr = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
+                ClaimAuditorRouting.ApplyToSession(session, connStr, workman);
+            }
+            catch (ClaimAuditorRouting.AmbiguousRegionMappingException)
+            {
+                string originalCode = session[OriginalPrefix + "WORKMAN"] as string ?? string.Empty;
+                AuditLog(originalCode, workman, "AUDITOR_REGION_AMBIGUOUS", session);
+            }
+            catch (Exception ex)
+            {
+                string originalCode = session[OriginalPrefix + "WORKMAN"] as string ?? string.Empty;
+                AuditLog(originalCode, workman, "AUDITOR_RESOLVE_FAILED:" + ex.GetType().Name, session);
+            }
 
             // Resolve ERP Plant ID (same logic as login.aspx.cs)
             session["ERPPlantId"] = ResolveErpPlantId(workman);
