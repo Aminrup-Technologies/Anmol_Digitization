@@ -1612,6 +1612,7 @@
       <DependentUpon>ApprovalConfig.aspx</DependentUpon>
     </Compile>
     <Compile Include="ClaimStatuses.cs" />
+    <Compile Include="ClaimAuditorRouting.cs" />
     <Compile Include="ClaimEditabilityHelper.cs" />
     <Compile Include="SalesApprovalDetailVersionHelper.cs" />
     <Compile Include="SessionHelper.cs" />

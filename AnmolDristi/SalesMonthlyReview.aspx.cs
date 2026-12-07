@@ -37,6 +37,7 @@ namespace AnmolDristi
         protected void Page_Load(object sender, EventArgs e)
         {
             Summary.Visible = true;
+            RefreshClaimAuditorSession();
 
             if (!IsPostBack)
             {
@@ -50,6 +51,28 @@ namespace AnmolDristi
                     Response.Redirect("~/Login.aspx", false);
                     Context.ApplicationInstance.CompleteRequest();
                 }
+            }
+        }
+
+        private void RefreshClaimAuditorSession()
+        {
+            if (Session == null) return;
+            Session["AUDITOR_CODE"] = string.Empty;
+            Session["AUDITOR_NAME"] = string.Empty;
+            try
+            {
+                if (Session["WORKMAN"] == null) return;
+                string employeeCode = Convert.ToString(Session["WORKMAN"]);
+                if (string.IsNullOrWhiteSpace(employeeCode)) return;
+                ClaimAuditorRouting.ApplyToSession(Session, connString, employeeCode);
+            }
+            catch (ClaimAuditorRouting.AmbiguousRegionMappingException)
+            {
+                System.Diagnostics.Trace.WriteLine("Claim auditor region mapping is ambiguous for the signed-in employee.");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.WriteLine("Claim auditor session refresh failed: " + ex.GetType().Name);
             }
         }
 
@@ -4620,6 +4643,12 @@ ORDER BY EffectiveFrom DESC, ToleranceId DESC", con))
         {
             if (Session["RONE_CODE"] == null) throw new Exception("Approval hierarchy not loaded in session.");
 
+            string employeeCode = GetCurrentUserLoginId();
+            ClaimAuditorRouting.ApplyToSession(Session, connString, employeeCode);
+            string auditorCode = Convert.ToString(Session["AUDITOR_CODE"]);
+            if (string.IsNullOrWhiteSpace(auditorCode))
+                throw new Exception("Approval auditor could not be resolved for this employee.");
+
             var result = new SubmitResult();
             using (SqlConnection con = new SqlConnection(connString))
             using (SqlCommand cmd = new SqlCommand("dbo.usp_SubmitSalesDailyActivities", con))
@@ -4629,7 +4658,7 @@ ORDER BY EffectiveFrom DESC, ToleranceId DESC", con))
                 pUpdates.SqlDbType = SqlDbType.Structured;
                 pUpdates.TypeName = "dbo.TVP_ActivityUpdate";
 
-                cmd.Parameters.AddWithValue("@LoginId", GetCurrentUserLoginId());
+                cmd.Parameters.AddWithValue("@LoginId", employeeCode);
                 cmd.Parameters.AddWithValue("@Year", year);
                 cmd.Parameters.AddWithValue("@Month", month);
                 cmd.Parameters.AddWithValue("@Remarks", (object)remarks ?? DBNull.Value);
@@ -4637,7 +4666,7 @@ ORDER BY EffectiveFrom DESC, ToleranceId DESC", con))
                 cmd.Parameters.AddWithValue("@L1Code", Session["RONE_CODE"] != null ? (object)Session["RONE_CODE"].ToString() : DBNull.Value);
                 cmd.Parameters.AddWithValue("@L2Code", DBNull.Value);
                 cmd.Parameters.AddWithValue("@L3Code", DBNull.Value);
-                cmd.Parameters.AddWithValue("@AuditorCode", Session["AUDITOR_CODE"] != null ? (object)Session["AUDITOR_CODE"].ToString() : DBNull.Value);
+                cmd.Parameters.AddWithValue("@AuditorCode", auditorCode);
 
 #if DEBUG
                 LogSubmitTvpDiagnostics(tvp);
@@ -4927,6 +4956,13 @@ ORDER BY EffectiveFrom DESC, ToleranceId DESC", con))
 
                 SubmitResult result = ExecuteSubmitForApproval(tvp, year, month, "Submitted via UI");
                 CompleteSubmitSuccess(result, tvp, year, month);
+            }
+            catch (ClaimAuditorRouting.AmbiguousRegionMappingException)
+            {
+                lbl_msg.Text = ClaimAuditorRouting.AmbiguousRegionUserMessage;
+                lbl_msg.ForeColor = System.Drawing.Color.Red;
+                string safeMessage = ClaimAuditorRouting.AmbiguousRegionUserMessage.Replace("'", "\\'");
+                ScriptManager.RegisterStartupScript(this, GetType(), "pnotifyAmbiguousRegion", "hidePageLoader(); showPNotify('Region master', '" + safeMessage + "', 'error');", true);
             }
             catch (SqlException sqx)
             {

@@ -226,11 +226,23 @@ namespace AnmolDristi
                 Session["RONE_CODE"] = row["ReportingManagerCode"] == DBNull.Value ? "" : row["ReportingManagerCode"].ToString();
                 Session["RTWO_NAME"] = row["ReportingManagersManagerName"] == DBNull.Value ? "" : row["ReportingManagersManagerName"].ToString();
                 Session["RTWO_CODE"] = row["ReportingManagersManagerCode"] == DBNull.Value ? "" : row["ReportingManagersManagerCode"].ToString();
-                Session["AUDITOR_NAME"] = "Rohan Saraf";
-                Session["AUDITOR_CODE"] = "Audit";
-
-                //Session["AUDITOR_NAME"] = row["AuditorName"] == DBNull.Value ? "" : row["AuditorName"].ToString();
-                //Session["AUDITOR_CODE"] = row["AuditorCode"] == DBNull.Value ? "" : row["AuditorCode"].ToString();
+                Session["AUDITOR_NAME"] = "";
+                Session["AUDITOR_CODE"] = "";
+                try
+                {
+                    ClaimAuditorRouting.ApplyToSession(
+                        Session,
+                        ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString,
+                        workman);
+                }
+                catch (ClaimAuditorRouting.AmbiguousRegionMappingException)
+                {
+                    LogLoginWarn("Claim auditor region mapping is ambiguous. Submission will be refused until the region master is corrected.", workman);
+                }
+                catch (Exception exAuditor)
+                {
+                    LogDebug("Non-fatal error: Failed to resolve claim auditor for user " + workman + ". " + exAuditor.GetType().Name);
+                }
 
                 // ---------------------------------------------------------
                 // --- NEW CODE: Fetch and Store ERP Plant ID Safely ---
