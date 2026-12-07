@@ -43,6 +43,8 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaClockResumeRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaRejectionClockRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaClockHookGuard.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaMonitorEventRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>

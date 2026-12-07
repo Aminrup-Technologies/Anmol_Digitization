@@ -1646,6 +1646,8 @@
     <Compile Include="ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />
     <Compile Include="ITSM\BLL\SlaClockResumeRules.cs" />
     <Compile Include="ITSM\BLL\SlaRejectionClockRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockHookGuard.cs" />
+    <Compile Include="ITSM\BLL\SlaMonitorEventRules.cs" />
     <Compile Include="ITSM\BLL\TicketTatRules.cs" />
     <Compile Include="ITSM\BLL\TicketTatService.cs" />
     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
@@ -1655,6 +1657,7 @@
     <Compile Include="ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
     <Compile Include="ITSM\BLL\TicketAttachmentService.cs" />
     <Compile Include="ITSM\UI\ItsmAttachmentFeedback.cs" />
+    <Compile Include="ITSM\UI\ItsmInvalidRequest.cs" />
     <Compile Include="ITSM\UI\CreateTicket.aspx.cs">
       <DependentUpon>CreateTicket.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>

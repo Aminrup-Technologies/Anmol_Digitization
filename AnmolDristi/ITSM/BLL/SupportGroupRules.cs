@@ -6,6 +6,10 @@
 //       group, and a ticket with no destination must not be created silently
 //       unrouted.
 // When: 2026-12-04.
+//       2026-12-07 (G-01/G-02): membership predicates also require an active
+//       group owned by the ticket company; claim and reassignment decisions
+//       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) are
+//       the predicates TicketUpdateService calls with EF-loaded rows.
 //
 // Routing priority (no branchId anywhere):
 //   1. Most-specific eligible AGENT:  Item -> Category (SubCategory) -> Parent Category
@@ -107,6 +111,47 @@ namespace AnmolDristi.ITSM.BLL
         public bool IsActive { get; set; }
         public string EmployeeStatus { get; set; }
         public int? EmployeeCompanyId { get; set; }
+
+        /// <summary>Support group IsActive; an inactive group grants nothing.</summary>
+        public bool GroupIsActive { get; set; }
+
+        /// <summary>Support group CompanyId (null = unknown, ineligible).</summary>
+        public int? GroupCompanyId { get; set; }
+    }
+
+    /// <summary>
+    /// Employee fields used for actor / target authorization.
+    /// </summary>
+    public sealed class EmployeeAuthRow
+    {
+        public string EmployeeCode { get; set; }
+        public string EmployeeStatus { get; set; }
+        public int? CompanyId { get; set; }
+    }
+
+    /// <summary>
+    /// How the actor is allowed to reassign. Denied fails closed.
+    /// </summary>
+    public enum ReassignActorPath
+    {
+        Denied = 0,
+
+        /// <summary>Unassigned group ticket; actor is an active group member.</summary>
+        GroupAssign = 1,
+
+        /// <summary>Assigned group ticket; actor is an active member, not the assignee.</summary>
+        GroupReassign = 2,
+
+        /// <summary>Actor is the current assignee.</summary>
+        CurrentAssignee = 3
+    }
+
+    public enum ReassignTargetCheck
+    {
+        Eligible = 0,
+        NotActive = 1,
+        OtherCompany = 2,
+        NotGroupMember = 3
     }
 
     public static class SupportGroupRules
@@ -294,13 +339,8 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return (members ?? Enumerable.Empty<GroupMemberRow>()).Any(m =>
-                m.SupportGroupId == supportGroupId
-                && m.IsActive
-                && m.IsTeamLeader
-                && string.Equals(m.EmployeeCode, actorCode, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(m.EmployeeStatus, "Active", StringComparison.OrdinalIgnoreCase)
-                && m.EmployeeCompanyId.HasValue
-                && m.EmployeeCompanyId.Value == ticketCompanyId);
+                IsEligibleMembership(m, supportGroupId, actorCode, ticketCompanyId)
+                && m.IsTeamLeader);
         }
 
         public static bool IsActiveGroupMember(
@@ -315,12 +355,164 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return (members ?? Enumerable.Empty<GroupMemberRow>()).Any(m =>
-                m.SupportGroupId == supportGroupId
+                IsEligibleMembership(m, supportGroupId, employeeCode, ticketCompanyId));
+        }
+
+        /// <summary>
+        /// Active membership of an active employee in an active group, where
+        /// the employee and the group both belong to the ticket company.
+        /// </summary>
+        private static bool IsEligibleMembership(
+            GroupMemberRow m,
+            int supportGroupId,
+            string employeeCode,
+            int ticketCompanyId)
+        {
+            return m != null
+                && m.SupportGroupId == supportGroupId
                 && m.IsActive
-                && string.Equals(m.EmployeeCode, employeeCode, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(m.EmployeeStatus, "Active", StringComparison.OrdinalIgnoreCase)
+                && SameEmployeeCode(m.EmployeeCode, employeeCode)
+                && IsActiveStatus(m.EmployeeStatus)
                 && m.EmployeeCompanyId.HasValue
-                && m.EmployeeCompanyId.Value == ticketCompanyId);
+                && m.EmployeeCompanyId.Value == ticketCompanyId
+                && m.GroupIsActive
+                && m.GroupCompanyId.HasValue
+                && m.GroupCompanyId.Value == ticketCompanyId;
+        }
+
+        /// <summary>
+        /// Trimmed employee code, or null when blank. Codes compare without case.
+        /// </summary>
+        public static string NormalizeEmployeeCode(string code)
+        {
+            return string.IsNullOrWhiteSpace(code) ? null : code.Trim();
+        }
+
+        /// <summary>
+        /// The row is the named employee, Active, and in companyId.
+        /// A missing row, blank code, or unknown company fails closed.
+        /// </summary>
+        public static bool IsActiveEmployeeOfCompany(
+            EmployeeAuthRow employee,
+            string employeeCode,
+            int companyId)
+        {
+            return employee != null
+                && companyId > 0
+                && SameEmployeeCode(employee.EmployeeCode, employeeCode)
+                && IsActiveStatus(employee.EmployeeStatus)
+                && employee.CompanyId.HasValue
+                && employee.CompanyId.Value == companyId;
+        }
+
+        /// <summary>
+        /// Claim of an unassigned ticket. The claimant must be an active
+        /// employee of the ticket company. Group-owned: active membership of
+        /// that group is required (mapped agent alone is not enough).
+        /// Group-less: the mapped-agent path is unchanged.
+        /// </summary>
+        public static bool CanTakeOwnership(
+            IEnumerable<GroupMemberRow> members,
+            int? supportGroupId,
+            int ticketCompanyId,
+            string currentAssigneeCode,
+            string actorCode,
+            EmployeeAuthRow actor,
+            bool isMappedAgent)
+        {
+            if (!string.IsNullOrWhiteSpace(currentAssigneeCode)
+                || !IsActiveEmployeeOfCompany(actor, actorCode, ticketCompanyId))
+            {
+                return false;
+            }
+
+            var isMember = supportGroupId.HasValue
+                && IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
+            return AllowTakeOwnership(supportGroupId, isMappedAgent, isMember);
+        }
+
+        /// <summary>
+        /// Reassignment authority of the actor. The actor must be an active
+        /// employee of the ticket company, then: an active group member may
+        /// assign an unassigned group ticket or hand off an assigned one; the
+        /// current assignee keeps the individual path.
+        /// </summary>
+        public static ReassignActorPath ResolveReassignActorPath(
+            IEnumerable<GroupMemberRow> members,
+            int? supportGroupId,
+            int ticketCompanyId,
+            string currentAssigneeCode,
+            string actorCode,
+            EmployeeAuthRow actor)
+        {
+            if (!IsActiveEmployeeOfCompany(actor, actorCode, ticketCompanyId))
+            {
+                return ReassignActorPath.Denied;
+            }
+
+            var isAssigned = !string.IsNullOrWhiteSpace(currentAssigneeCode);
+            var isAssignee = isAssigned && SameEmployeeCode(currentAssigneeCode, actorCode);
+            var isMember = supportGroupId.HasValue
+                && IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
+
+            if (!isAssigned && isMember)
+            {
+                return ReassignActorPath.GroupAssign;
+            }
+
+            if (isAssigned && !isAssignee && isMember)
+            {
+                return ReassignActorPath.GroupReassign;
+            }
+
+            return isAssignee ? ReassignActorPath.CurrentAssignee : ReassignActorPath.Denied;
+        }
+
+        /// <summary>
+        /// Reassignment target: active employee, same company as the ticket,
+        /// and an active member of the ticket's group when it has one.
+        /// </summary>
+        public static ReassignTargetCheck CheckReassignTarget(
+            IEnumerable<GroupMemberRow> members,
+            int? supportGroupId,
+            int ticketCompanyId,
+            string targetCode,
+            EmployeeAuthRow target)
+        {
+            if (target == null
+                || !SameEmployeeCode(target.EmployeeCode, targetCode)
+                || !IsActiveStatus(target.EmployeeStatus))
+            {
+                return ReassignTargetCheck.NotActive;
+            }
+
+            if (!IsActiveEmployeeOfCompany(target, targetCode, ticketCompanyId))
+            {
+                return ReassignTargetCheck.OtherCompany;
+            }
+
+            if (supportGroupId.HasValue
+                && !IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId))
+            {
+                return ReassignTargetCheck.NotGroupMember;
+            }
+
+            return ReassignTargetCheck.Eligible;
+        }
+
+        private static bool SameEmployeeCode(string left, string right)
+        {
+            var l = NormalizeEmployeeCode(left);
+            var r = NormalizeEmployeeCode(right);
+            return l != null && r != null && string.Equals(l, r, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsActiveStatus(string employeeStatus)
+        {
+            return string.Equals(
+                employeeStatus == null ? null : employeeStatus.Trim(),
+                "Active",
+                StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

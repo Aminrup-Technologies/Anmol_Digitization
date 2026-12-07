@@ -12,12 +12,16 @@
 //       2026-12-04 (Phase E): the mapped-agent check in CanViewTicket uses
 //       the ticket company (== authorizedCompanyId at that point), not
 //       branch. branchId stays in the signature for ticket location only.
+//       2026-12-07 (G-01/G-02): group membership is decided by
+//       SupportGroupRules over EF-loaded rows (LoadGroupMemberRows,
+//       LoadEmployee), the same predicates claim and reassignment use.
 // Why: A TicketApprovals row must not make an approver a general processor.
 //       Non-terminal status is not authorization. The permission gate
 //       must be tenant-scoped to prevent cross-company access via ?id=.
 // ========================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Data.Entity;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
@@ -110,21 +114,17 @@ namespace AnmolDristi.ITSM.BLL
             string employeeCode,
             int ticketCompanyId)
         {
-            if (string.IsNullOrWhiteSpace(employeeCode) || ticketCompanyId <= 0)
+            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
+            if (code == null || ticketCompanyId <= 0)
             {
                 return false;
             }
 
-            return context.SupportGroupMembers.AsNoTracking()
-                .Any(m => m.SupportGroupId == supportGroupId
-                    && m.IsActive
-                    && m.EmployeeCode == employeeCode
-                    && m.Employee != null
-                    && m.Employee.EmployeeStatus == "Active"
-                    && m.Employee.CompanyId == ticketCompanyId
-                    && m.SupportGroup != null
-                    && m.SupportGroup.IsActive
-                    && m.SupportGroup.CompanyId == ticketCompanyId);
+            return SupportGroupRules.IsActiveGroupMember(
+                LoadGroupMemberRows(context, supportGroupId, code),
+                supportGroupId,
+                code,
+                ticketCompanyId);
         }
 
         public static bool IsActiveTeamLeader(
@@ -133,22 +133,78 @@ namespace AnmolDristi.ITSM.BLL
             string employeeCode,
             int ticketCompanyId)
         {
-            if (string.IsNullOrWhiteSpace(employeeCode) || ticketCompanyId <= 0)
+            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
+            if (code == null || ticketCompanyId <= 0)
             {
                 return false;
             }
 
+            return SupportGroupRules.IsActiveTeamLeader(
+                LoadGroupMemberRows(context, supportGroupId, code),
+                supportGroupId,
+                code,
+                ticketCompanyId);
+        }
+
+        /// <summary>
+        /// Membership rows of the given employees in one group, with the
+        /// employee and group fields SupportGroupRules evaluates. A missing
+        /// employee or group yields null / false fields, which fail closed.
+        /// </summary>
+        public static List<GroupMemberRow> LoadGroupMemberRows(
+            ItsmDbContext context,
+            int supportGroupId,
+            params string[] employeeCodes)
+        {
+            var codes = (employeeCodes ?? new string[0])
+                .Select(c => SupportGroupRules.NormalizeEmployeeCode(c))
+                .Where(c => c != null)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (context == null || codes.Count == 0)
+            {
+                return new List<GroupMemberRow>();
+            }
+
             return context.SupportGroupMembers.AsNoTracking()
-                .Any(m => m.SupportGroupId == supportGroupId
-                    && m.IsActive
-                    && m.IsTeamLeader
-                    && m.EmployeeCode == employeeCode
-                    && m.Employee != null
-                    && m.Employee.EmployeeStatus == "Active"
-                    && m.Employee.CompanyId == ticketCompanyId
-                    && m.SupportGroup != null
-                    && m.SupportGroup.IsActive
-                    && m.SupportGroup.CompanyId == ticketCompanyId);
+                .Where(m => m.SupportGroupId == supportGroupId && codes.Contains(m.EmployeeCode))
+                .Select(m => new GroupMemberRow
+                {
+                    SupportGroupId = m.SupportGroupId,
+                    EmployeeCode = m.EmployeeCode,
+                    IsTeamLeader = m.IsTeamLeader,
+                    IsActive = m.IsActive,
+                    EmployeeStatus = m.Employee != null ? m.Employee.EmployeeStatus : null,
+                    EmployeeCompanyId = m.Employee != null ? m.Employee.CompanyId : (int?)null,
+                    GroupIsActive = m.SupportGroup != null && m.SupportGroup.IsActive,
+                    GroupCompanyId = m.SupportGroup != null ? (int?)m.SupportGroup.CompanyId : null
+                })
+                .ToList();
+        }
+
+        /// <summary>
+        /// The employee row for an authorization decision, or null when the
+        /// code is blank or does not identify exactly one employee.
+        /// </summary>
+        public static EmployeeAuthRow LoadEmployee(ItsmDbContext context, string employeeCode)
+        {
+            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
+            if (context == null || code == null)
+            {
+                return null;
+            }
+
+            var rows = context.UserMasters.AsNoTracking()
+                .Where(u => u.EmployeeCode == code)
+                .Select(u => new EmployeeAuthRow
+                {
+                    EmployeeCode = u.EmployeeCode,
+                    EmployeeStatus = u.EmployeeStatus,
+                    CompanyId = u.CompanyId
+                })
+                .Take(2)
+                .ToList();
+            return rows.Count == 1 ? rows[0] : null;
         }
 
         /// <summary>

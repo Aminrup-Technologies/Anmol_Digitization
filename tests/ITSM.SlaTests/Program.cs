@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using AnmolDristi.ITSM.BLL;
 
@@ -65,6 +66,19 @@ namespace AnmolDristi.ITSM.SlaTests
             R7ClockPolicyOwnership();
             R7TatMultiClockValidation();
             R7SnapshotCalendarConsistency();
+            N1RejectSlaHookGuard();
+            N1CommentSlaHookGuard();
+            N1GuardDoesNotConcealOtherErrors();
+            N1TicketUpdateCallerContracts();
+            SlaMonitorDuplicateEventIdempotency();
+            SlaMonitorNonDuplicateDbFailuresPropagate();
+            SlaMonitorConcurrencyFailuresPropagate();
+            SlaMonitorDirtyEntityTransactionSafety();
+            SlaMonitorSuccessfulEventCreation();
+            SlaMonitorRepeatedEvaluationNoDuplicates();
+            SlaMonitorServiceStructuralEfContract();
+            TicketUpdateRollbackStructuralContract();
+            SlaMonitorFailClosedRules();
 
             if (_failures == 0)
             {
@@ -2061,6 +2075,1226 @@ namespace AnmolDristi.ITSM.SlaTests
                     false, SlaApprovalCompletionRules.PendingApprovalStatus)
                 && SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(true, false),
                 "OWN-9 PURE OnStatusChanged+OnApprovalCompleted share ownership helper / abort contract");
+        }
+
+        /// <summary>
+        /// N-1 PURE: RejectTicket's SLA hook through the production
+        /// SlaClockHookGuard, driving the production rejection-stop rule and
+        /// business-time calculator. Not live EF6 — rollback of the ticket,
+        /// approval, and audit rows is not exercised here.
+        /// </summary>
+        private static void N1RejectSlaHookGuard()
+        {
+            var rejectAt = new DateTime(2026, 12, 1, 15, 0, 0);
+            var pausedAt = new DateTime(2026, 12, 1, 11, 0, 0);
+
+            var ok = PausedClock(pausedAt);
+            var okError = SlaClockHookGuard.Run(() =>
+                SlaRejectionClockRules.TryApplyRejectionStop(
+                    ok, rejectAt, RejectionStatusRules.PreferredStatus, WeekdayCalendar()));
+            Expect(
+                okError == null
+                && ok.StoppedAt == rejectAt
+                && ok.StopReason == "Rejected"
+                && ok.PausedAt == null
+                && ok.AccumulatedPauseMinutes == 240,
+                "N1-R1 PURE reject SLA success: guard returns no error; pause finalised; clock stopped");
+
+            // Owned calendar with no business-hour windows: ValidateWorkingCalendar
+            // fails inside ResumeDueDates → InvalidOperationException.
+            var noHours = WeekdayCalendar();
+            noHours.Hours.Clear();
+            var bad = PausedClock(pausedAt);
+            bool? applied = null;
+            var badError = SlaClockHookGuard.Run(() =>
+            {
+                applied = SlaRejectionClockRules.TryApplyRejectionStop(
+                    bad, rejectAt, RejectionStatusRules.PreferredStatus, noHours);
+            });
+            Expect(
+                badError == "Calendar has no business-hour windows."
+                && applied == null
+                && bad.StoppedAt == null
+                && bad.StopReason == null
+                && bad.PausedAt == pausedAt
+                && bad.AccumulatedPauseMinutes == 0,
+                "N1-R2 PURE reject SLA exception: guard returns the SLA message; rule did not complete; clock state unchanged");
+        }
+
+        /// <summary>
+        /// N-1 PURE: AddComment's SLA hook through the production guard.
+        /// The hook body mirrors SlaClockService.OnCommentAdded →
+        /// StopResponseClock (qualification, resume, stop) using the
+        /// production rule/calculator calls. Not live EF6.
+        /// </summary>
+        private static void N1CommentSlaHookGuard()
+        {
+            var commentAt = new DateTime(2026, 12, 1, 15, 0, 0);
+            var pausedAt = new DateTime(2026, 12, 1, 11, 0, 0);
+
+            var ok = PausedClock(pausedAt);
+            var okError = SlaClockHookGuard.Run(() =>
+                StopResponseLikeService(ok, "AGT1", "REQ1", false, commentAt, WeekdayCalendar()));
+            Expect(
+                okError == null
+                && ok.StoppedAt == commentAt
+                && ok.StopReason == "ResponseEvent"
+                && ok.PausedAt == null
+                && ok.AccumulatedPauseMinutes == 240,
+                "N1-C1 PURE comment SLA success: guard returns no error; Response clock stopped");
+
+            var badZone = WeekdayCalendar();
+            badZone.TimeZoneId = "N1 Missing Time Zone";
+            var bad = PausedClock(pausedAt);
+            var badError = SlaClockHookGuard.Run(() =>
+                StopResponseLikeService(bad, "AGT1", "REQ1", false, commentAt, badZone));
+            Expect(
+                badError == "Unknown calendar time zone: N1 Missing Time Zone"
+                && bad.StoppedAt == null
+                && bad.StopReason == null
+                && bad.PausedAt == pausedAt
+                && bad.AccumulatedPauseMinutes == 0,
+                "N1-C2 PURE comment SLA exception: guard returns the SLA message; Response clock not stopped");
+
+            var requester = PausedClock(pausedAt);
+            var requesterError = SlaClockHookGuard.Run(() =>
+                StopResponseLikeService(requester, "REQ1", "REQ1", false, commentAt, badZone));
+            Expect(
+                requesterError == null
+                && requester.StoppedAt == null
+                && requester.PausedAt == pausedAt,
+                "N1-C3 PURE non-qualifying comment never reaches the calendar (no SLA failure)");
+        }
+
+        /// <summary>
+        /// N-1 PURE: only the SLA design's InvalidOperationException becomes an
+        /// error; programming errors still escape to the caller's
+        /// catch (Exception) { Rollback(); throw; }.
+        /// </summary>
+        private static void N1GuardDoesNotConcealOtherErrors()
+        {
+            var target = new DateTime(2026, 12, 1, 17, 0, 0);
+            DateTime? warning = null;
+            Expect(
+                Escapes<NullReferenceException>(() => { throw new NullReferenceException(); })
+                && Escapes<ArgumentNullException>(() =>
+                    SlaBusinessTimeCalculator.ResumeDueDates(
+                        DateTime.Now, DateTime.Now, ref target, ref warning, null))
+                && Escapes<ArgumentOutOfRangeException>(() =>
+                    SlaBusinessTimeCalculator.AddBusinessHours(DateTime.Now, -1, WeekdayCalendar()))
+                && Escapes<ArgumentNullException>(() => SlaClockHookGuard.Run(null)),
+                "N1-G1 PURE guard rethrows non-SLA exceptions (NullReference, ArgumentNull, ArgumentOutOfRange)");
+
+            Expect(
+                SlaClockHookGuard.Run(() => { throw new InvalidOperationException(string.Empty); })
+                    == "SLA clock processing failed."
+                && SlaClockHookGuard.Run(() => { }) == null,
+                "N1-G2 PURE guard never reports success for an SLA failure (blank message → generic)");
+        }
+
+        /// <summary>
+        /// N-1 STRUCTURAL (source inspection, no database): RejectTicket and
+        /// AddComment add their audit row before the guarded SLA hook, roll
+        /// back and return Fail on an SLA error, and commit only afterwards.
+        /// Proves ordering in source, not runtime EF6 rollback.
+        /// </summary>
+        private static void N1TicketUpdateCallerContracts()
+        {
+            var text = File.ReadAllText(FindRepoFile(
+                Path.Combine("AnmolDristi", "ITSM", "BLL", "TicketUpdateService.cs")));
+
+            Expect(
+                GuardedHookContract(
+                    MethodBody(text, "public TicketUpdateResult RejectTicket("),
+                    "\"Rejection\"",
+                    "OnTicketRejected("),
+                "N1-S1 STRUCTURAL RejectTicket: audit → guarded hook → Rollback + Fail → Commit");
+
+            Expect(
+                GuardedHookContract(
+                    MethodBody(text, "public TicketUpdateResult AddComment("),
+                    "\"Comment\"",
+                    "OnCommentAdded("),
+                "N1-S2 STRUCTURAL AddComment: audit → guarded hook → Rollback + Fail → Commit");
+
+            var change = MethodBody(text, "public TicketUpdateResult ChangeStatus(");
+            var approve = MethodBody(text, "public TicketUpdateResult ApproveTicket(");
+            Expect(
+                change.Contains("catch (InvalidOperationException ex)")
+                && change.Contains("OnStatusChanged(")
+                && approve.Contains("catch (InvalidOperationException ex)")
+                && approve.Contains("OnApprovalCompleted(")
+                && !change.Contains("SlaClockHookGuard")
+                && !approve.Contains("SlaClockHookGuard"),
+                "N1-S3 STRUCTURAL ChangeStatus/ApproveTicket keep their existing InvalidOperationException rollback");
+        }
+
+        // =====================================================================
+        // SlaMonitorService.EnsureEvent transaction-hazard remediation tests
+        // Pure-rule and persistence-coordinator seam tests (no EF6 DbContext,
+        // no SQL Server connection or database writes). Genuine EF6 + SQL Server
+        // integration tests require an authorized disposable test database.
+        // =====================================================================
+
+        private static void SlaMonitorDuplicateEventIdempotency()
+        {
+            var warningAt = new DateTime(2026, 12, 1, 13, 0, 0);
+            var breachedAt = new DateTime(2026, 12, 1, 17, 0, 0);
+
+            // 1a) SQL 2601 unique-index violation on UX_TicketSlaMonitorEvent_Clock_Type
+            //     plus standard SQL 3621 ("The statement has been terminated.", class 0).
+            var dup2601Errors = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    2601,
+                    14,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                    + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'. "
+                    + "The duplicate key value is (501, Warning)."),
+                new SlaMonitorSqlError(3621, 0, "The statement has been terminated.")
+            };
+
+            Expect(
+                SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, dup2601Errors),
+                "SM-1A PURE SQL 2601 + 3621 on UX_TicketSlaMonitorEvent_Clock_Type classified as duplicate");
+
+            var clock2601 = NewMonitorClock(501, 77, 10, "Response");
+            var store2601 = new FakeMonitorEventStore();
+            store2601.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                dup2601Errors,
+                new InvalidOperationException("Simulated DbUpdateException 2601"));
+
+            SlaMonitorEventRules.EvaluateClock(clock2601, warningAt, store2601);
+            Expect(
+                clock2601.BreachState == SlaMonitorEventRules.StateWarning
+                && store2601.PersistedEvents.Count == 0
+                && store2601.StagedEventCount == 0
+                && store2601.DetachedCount == 1,
+                "SM-1B SEAM duplicate 2601 detaches staged event, does not throw, and transitions BreachState to Warning");
+
+            // 1b) SQL 2627 unique-constraint form on UX_TicketSlaMonitorEvent_Clock_Type.
+            var dup2627Errors = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    2627,
+                    14,
+                    "Violation of UNIQUE KEY constraint 'UX_TicketSlaMonitorEvent_Clock_Type'. "
+                    + "Cannot insert duplicate key in object 'itsm.TicketSlaMonitorEvent'. "
+                    + "The duplicate key value is (501, Breached).")
+            };
+
+            Expect(
+                SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, dup2627Errors),
+                "SM-1C PURE SQL 2627 on UX_TicketSlaMonitorEvent_Clock_Type classified as duplicate");
+
+            store2601.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                dup2627Errors,
+                new InvalidOperationException("Simulated DbUpdateException 2627"));
+
+            SlaMonitorEventRules.EvaluateClock(clock2601, breachedAt, store2601);
+            Expect(
+                clock2601.BreachState == SlaMonitorEventRules.StateBreached
+                && store2601.StagedEventCount == 0
+                && store2601.DetachedCount == 2,
+                "SM-1D SEAM duplicate 2627 detaches staged event and transitions BreachState to Breached");
+        }
+
+        private static void SlaMonitorNonDuplicateDbFailuresPropagate()
+        {
+            var warningAt = new DateTime(2026, 12, 1, 13, 15, 0);
+
+            // Foreign-key failure (547)
+            var fk547 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    547,
+                    16,
+                    "The INSERT statement conflicted with the FOREIGN KEY constraint "
+                    + "\"FK_itsm.TicketSlaMonitorEvent_itsm.TicketSlaClock_ClockId\"."),
+                new SlaMonitorSqlError(3621, 0, "The statement has been terminated.")
+            };
+
+            // Primary-key collision (2627 on PK_itsm.TicketSlaMonitorEvent — NOT (ClockId, EventType)!)
+            var pk2627 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    2627,
+                    14,
+                    "Violation of PRIMARY KEY constraint 'PK_itsm.TicketSlaMonitorEvent'. "
+                    + "Cannot insert duplicate key in object 'itsm.TicketSlaMonitorEvent'.")
+            };
+
+            // Unique-index violation on a different table/index (UX_TicketSlaClock_Ticket_Metric)
+            var otherUx2601 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    2601,
+                    14,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaClock' "
+                    + "with unique index 'UX_TicketSlaClock_Ticket_Metric'.")
+            };
+
+            // Truncation (8152), NOT NULL (515), deadlock (1205)
+            var truncation8152 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(8152, 16, "String or binary data would be truncated.")
+            };
+            var notNull515 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    515,
+                    16,
+                    "Cannot insert the value NULL into column 'EventType', table 'itsm.TicketSlaMonitorEvent'.")
+            };
+            var deadlock1205 = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(1205, 13, "Transaction was deadlocked on lock resources.")
+            };
+
+            // Mixed batch: 547 accompanied by 2601 must NEVER be swallowed.
+            var mixedBatch = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(547, 16, "FK violation."),
+                new SlaMonitorSqlError(
+                    2601,
+                    14,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                    + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+            };
+
+            Expect(
+                !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, fk547)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, pk2627)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, otherUx2601)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, truncation8152)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, notNull515)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, deadlock1205)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, mixedBatch)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, false, new List<SlaMonitorSqlError>
+                {
+                    new SlaMonitorSqlError(
+                        2601,
+                        14,
+                        "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                        + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                })
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, new List<SlaMonitorSqlError>()),
+                "SM-2A PURE non-duplicate SQL errors, PK 2627, other-table 2601, mixed batches, non-target entries, and empty SQL errors rejected");
+
+            var clock = NewMonitorClock(502, 78, 10, "Resolution");
+            var store = new FakeMonitorEventStore();
+            store.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                fk547,
+                new SimulatedDbUpdateException("FK 547 failure"));
+
+            var threw = false;
+            try
+            {
+                SlaMonitorEventRules.EvaluateClock(clock, warningAt, store);
+            }
+            catch (SimulatedDbUpdateException)
+            {
+                threw = true;
+            }
+
+            Expect(
+                threw
+                && clock.BreachState == SlaMonitorEventRules.StateOk
+                && store.PersistedEvents.Count == 0
+                && store.StagedEventCount == 0
+                && store.DetachedCount == 1,
+                "SM-2B SEAM non-duplicate DbUpdateException detaches staged event, rethrows, and leaves BreachState Ok");
+        }
+
+        private static void SlaMonitorConcurrencyFailuresPropagate()
+        {
+            var now = new DateTime(2026, 12, 1, 13, 30, 0);
+            var misleadingDuplicateMsg = new List<SlaMonitorSqlError>
+            {
+                new SlaMonitorSqlError(
+                    2601,
+                    14,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                    + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+            };
+
+            Expect(
+                !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(true, true, misleadingDuplicateMsg)
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(true, true, new List<SlaMonitorSqlError>()),
+                "SM-3A PURE DbUpdateConcurrencyException is never classified as duplicate even if SQL metadata is present");
+
+            // Concurrency during event save propagates (and escapes SlaClockHookGuard.Run
+            // so RejectTicket / AddComment reach TicketUpdateService catch (DbUpdateConcurrencyException)).
+            var clock = NewMonitorClock(503, 79, 10, "Response");
+            var store = new FakeMonitorEventStore();
+            store.NextInsertFailure = new SimulatedPersistenceFailure(
+                true,
+                true,
+                new List<SlaMonitorSqlError>(),
+                new SimulatedConcurrencyException("RowVersion conflict on save"));
+
+            Expect(
+                Escapes<SimulatedConcurrencyException>(() =>
+                    SlaMonitorEventRules.EvaluateClock(clock, now, store))
+                && clock.BreachState == SlaMonitorEventRules.StateOk
+                && store.StagedEventCount == 0
+                && store.DetachedCount == 1,
+                "SM-3B SEAM concurrency failure on event save escapes SlaClockHookGuard, detaches event, and preserves BreachState");
+
+            // Concurrency during FlushPendingChanges (e.g. stale Ticket or Clock RowVersion)
+            // throws BEFORE staging TicketSlaMonitorEvent.
+            var clockPreFlush = NewMonitorClock(504, 80, 10, "Resolution");
+            var storePreFlush = new FakeMonitorEventStore();
+            storePreFlush.StageCallerEdit("Ticket#80:Status=InProgress", true);
+            storePreFlush.NextFlushException = new SimulatedConcurrencyException("Ticket RowVersion conflict");
+
+            Expect(
+                Escapes<SimulatedConcurrencyException>(() =>
+                    SlaMonitorEventRules.EvaluateClock(clockPreFlush, now, storePreFlush))
+                && clockPreFlush.BreachState == SlaMonitorEventRules.StateOk
+                && storePreFlush.InsertAttemptCount == 0
+                && storePreFlush.DetachedCount == 0,
+                "SM-3C SEAM concurrency failure on pre-flush aborts before staging monitor event");
+        }
+
+        private static void SlaMonitorDirtyEntityTransactionSafety()
+        {
+            var warningAt = new DateTime(2026, 12, 1, 13, 0, 0);
+            var pastTarget = new DateTime(2026, 12, 1, 18, 0, 0);
+
+            // 4A) Ticket + Audit are dirty in caller transaction; pre-flush writes them
+            //     to the open transaction, then monitor event insert fails with SQL 547.
+            //     Caller catches the rethrown exception and rolls back the entire transaction
+            //     so neither Ticket, Audit, Clock, nor BreachState commits.
+            var txFailClock = NewMonitorClock(505, 81, 10, "Resolution");
+            var txFailStore = new FakeMonitorEventStore();
+            txFailStore.BeginCallerTransaction();
+            txFailStore.StageCallerEdit("Ticket#81:Status=InProgress", true);
+            txFailStore.StageCallerEdit("TicketAuditLog#81:StatusChange", false);
+            txFailStore.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                new List<SlaMonitorSqlError>
+                {
+                    new SlaMonitorSqlError(547, 16, "FK violation on TicketSlaMonitorEvent")
+                },
+                new SimulatedDbUpdateException("Event insert failed after pre-flush"));
+
+            var callerRolledBack = false;
+            try
+            {
+                var hookError = SlaClockHookGuard.Run(() =>
+                    SlaMonitorEventRules.EvaluateClock(txFailClock, warningAt, txFailStore));
+                if (hookError != null)
+                {
+                    txFailStore.RollbackCallerTransaction();
+                    callerRolledBack = true;
+                }
+                else
+                {
+                    txFailStore.CommitCallerTransaction();
+                }
+            }
+            catch (SimulatedDbUpdateException)
+            {
+                txFailStore.RollbackCallerTransaction();
+                callerRolledBack = true;
+            }
+
+            Expect(
+                callerRolledBack
+                && txFailStore.FlushCount == 1
+                && txFailStore.CommittedCallerEdits.Count == 0
+                && txFailStore.CommittedEvents.Count == 0
+                && txFailClock.BreachState == SlaMonitorEventRules.StateOk,
+                "SM-4A SEAM event persistence failure with dirty ticket/audit rolls back entire caller transaction (zero committed edits)");
+
+            // 4B) Dirty Ticket/Audit fails during pre-flush itself: event is never staged,
+            //     and caller transaction rolls back cleanly.
+            var preFlushFailClock = NewMonitorClock(506, 82, 10, "Response");
+            var preFlushFailStore = new FakeMonitorEventStore();
+            preFlushFailStore.BeginCallerTransaction();
+            preFlushFailStore.StageCallerEdit("Ticket#82:CommentAdded", false);
+            preFlushFailStore.NextFlushException = new SimulatedDbUpdateException("Audit/Comment SQL failure");
+
+            var preFlushRolledBack = false;
+            try
+            {
+                SlaMonitorEventRules.EvaluateClock(preFlushFailClock, warningAt, preFlushFailStore);
+                preFlushFailStore.CommitCallerTransaction();
+            }
+            catch (SimulatedDbUpdateException)
+            {
+                preFlushFailStore.RollbackCallerTransaction();
+                preFlushRolledBack = true;
+            }
+
+            Expect(
+                preFlushRolledBack
+                && preFlushFailStore.InsertAttemptCount == 0
+                && preFlushFailStore.CommittedCallerEdits.Count == 0
+                && preFlushFailClock.BreachState == SlaMonitorEventRules.StateOk,
+                "SM-4B SEAM dirty caller edit failure during pre-flush skips event staging and rolls back");
+
+            // 4C) Dirty Ticket/Audit + legitimate duplicate 2601 on monitor event:
+            //     Pre-flush ALREADY accepted Ticket/Audit (refreshing RowVersion) before
+            //     the 2601 occurred, so Commit does NOT re-insert TicketAuditLog or hit
+            //     stale RowVersion concurrency!
+            var dupWithDirtyStore = new FakeMonitorEventStore();
+            var dupWithDirtyClock = NewMonitorClock(507, 83, 10, "Response", dupWithDirtyStore);
+            dupWithDirtyStore.BeginCallerTransaction();
+            dupWithDirtyStore.StageCallerEdit("Ticket#83:Status=InProgress", true);
+            dupWithDirtyStore.StageCallerEdit("TicketAuditLog#83:StatusChange", false);
+            dupWithDirtyStore.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                new List<SlaMonitorSqlError>
+                {
+                    new SlaMonitorSqlError(
+                        2601,
+                        14,
+                        "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                        + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                },
+                new SimulatedDbUpdateException("Duplicate 2601"));
+
+            SlaMonitorEventRules.EvaluateClock(dupWithDirtyClock, warningAt, dupWithDirtyStore);
+            dupWithDirtyStore.CommitCallerTransaction();
+
+            Expect(
+                dupWithDirtyStore.FlushCount == 1
+                && !dupWithDirtyStore.StaleRowVersionDetected
+                && dupWithDirtyStore.CommittedCallerEdits.Count == 3
+                && dupWithDirtyStore.CommittedCallerEdits.Count(e => e.StartsWith("TicketAuditLog#", StringComparison.Ordinal)) == 1
+                && dupWithDirtyClock.BreachState == SlaMonitorEventRules.StateWarning,
+                "SM-4C SEAM pre-flush prevents stale RowVersion and duplicate audit insert when monitor event hits legitimate 2601");
+
+            // 4D) Single pass crossing WarningDue AND TargetDue where Warning succeeds
+            //     and Breached fails with non-duplicate SQL error: caller transaction
+            //     rolls back Warning event + Ticket + Audit together.
+            var twoStepStore = new FakeMonitorEventStore();
+            var twoStepClock = NewMonitorClock(508, 84, 10, "Resolution", twoStepStore);
+            twoStepStore.BeginCallerTransaction();
+            twoStepStore.StageCallerEdit("Ticket#84:Approved", true);
+            twoStepStore.FailOnInsertAttemptNumber = 2;
+            twoStepStore.NextInsertFailure = new SimulatedPersistenceFailure(
+                false,
+                true,
+                new List<SlaMonitorSqlError>
+                {
+                    new SlaMonitorSqlError(8152, 16, "Truncation on Breached insert")
+                },
+                new SimulatedDbUpdateException("Second event failed"));
+
+            var twoStepRolledBack = false;
+            try
+            {
+                SlaMonitorEventRules.EvaluateClock(twoStepClock, pastTarget, twoStepStore);
+                twoStepStore.CommitCallerTransaction();
+            }
+            catch (SimulatedDbUpdateException)
+            {
+                twoStepStore.RollbackCallerTransaction();
+                twoStepRolledBack = true;
+            }
+
+            Expect(
+                twoStepRolledBack
+                && twoStepStore.CommittedCallerEdits.Count == 0
+                && twoStepStore.CommittedEvents.Count == 0,
+                "SM-4D SEAM failure on Breached after Warning inside caller transaction rolls back Warning and ticket edits");
+        }
+
+        private static void SlaMonitorSuccessfulEventCreation()
+        {
+            var warningAt = new DateTime(2026, 12, 1, 13, 0, 0);
+            var breachedAt = new DateTime(2026, 12, 1, 17, 0, 0);
+            var lateAt = new DateTime(2026, 12, 1, 18, 30, 0);
+
+            // 5A) Stepwise Ok -> Warning, then Warning -> Breached.
+            var clock = NewMonitorClock(601, 90, 10, "Response");
+            var store = new FakeMonitorEventStore();
+
+            SlaMonitorEventRules.EvaluateClock(clock, warningAt, store);
+            Expect(
+                clock.BreachState == SlaMonitorEventRules.StateWarning
+                && store.PersistedEvents.Count == 1
+                && store.PersistedEvents[0].ClockId == 601
+                && store.PersistedEvents[0].TicketId == 90
+                && store.PersistedEvents[0].CompanyId == 10
+                && store.PersistedEvents[0].MetricCode == "Response"
+                && store.PersistedEvents[0].EventType == SlaMonitorEventRules.EventTypeWarning
+                && store.PersistedEvents[0].DetectedOn == warningAt,
+                "SM-5A SEAM WarningDue boundary creates Warning event and sets BreachState=Warning");
+
+            SlaMonitorEventRules.EvaluateClock(clock, breachedAt, store);
+            Expect(
+                clock.BreachState == SlaMonitorEventRules.StateBreached
+                && store.PersistedEvents.Count == 2
+                && store.PersistedEvents[1].EventType == SlaMonitorEventRules.EventTypeBreached
+                && store.PersistedEvents[1].DetectedOn == breachedAt,
+                "SM-5B SEAM TargetDue boundary creates Breached event and sets BreachState=Breached");
+
+            // 5B) Direct jump from Ok past TargetDue with WarningDue configured writes both events in order
+            //     and flushes intermediate BreachState=Warning before staging Breached.
+            var jumpStore = new FakeMonitorEventStore();
+            var jumpClock = NewMonitorClock(602, 91, 10, "Resolution", jumpStore);
+            SlaMonitorEventRules.EvaluateClock(jumpClock, lateAt, jumpStore);
+            Expect(
+                jumpClock.BreachState == SlaMonitorEventRules.StateBreached
+                && jumpStore.FlushCount == 1
+                && jumpStore.PersistedEvents.Count == 2
+                && jumpStore.PersistedEvents[0].EventType == SlaMonitorEventRules.EventTypeWarning
+                && jumpStore.PersistedEvents[1].EventType == SlaMonitorEventRules.EventTypeBreached,
+                "SM-5C SEAM jump from Ok past TargetDue flushes intermediate Warning state, records Warning then Breached, and ends Breached");
+
+            // 5C) Clock without WarningDue jumps straight Ok -> Breached at TargetDue.
+            var noWarnClock = NewMonitorClock(603, 92, 10, "Response");
+            noWarnClock.WarningDue = null;
+            var noWarnStore = new FakeMonitorEventStore();
+            SlaMonitorEventRules.EvaluateClock(noWarnClock, breachedAt, noWarnStore);
+            Expect(
+                noWarnClock.BreachState == SlaMonitorEventRules.StateBreached
+                && noWarnStore.PersistedEvents.Count == 1
+                && noWarnStore.PersistedEvents[0].EventType == SlaMonitorEventRules.EventTypeBreached,
+                "SM-5D SEAM clock without WarningDue emits only Breached at TargetDue");
+
+            // 5D) Tenant guard: non-positive CompanyId never writes events or mutates state.
+            var invalidTenantClock = NewMonitorClock(604, 93, 0, "Response");
+            var invalidTenantStore = new FakeMonitorEventStore();
+            SlaMonitorEventRules.EvaluateClock(invalidTenantClock, lateAt, invalidTenantStore);
+            Expect(
+                invalidTenantClock.BreachState == SlaMonitorEventRules.StateOk
+                && invalidTenantStore.PersistedEvents.Count == 0
+                && !SlaMonitorEventRules.IsTransitionDue(
+                    0, null, null, warningAt, breachedAt, SlaMonitorEventRules.StateOk, lateAt),
+                "SM-5E PURE/SEAM CompanyId <= 0 rejected without events or state change");
+        }
+
+        private static void SlaMonitorRepeatedEvaluationNoDuplicates()
+        {
+            var beforeWarning = new DateTime(2026, 12, 1, 12, 59, 59);
+            var warningAt = new DateTime(2026, 12, 1, 13, 0, 0);
+            var midWarning = new DateTime(2026, 12, 1, 15, 0, 0);
+            var breachedAt = new DateTime(2026, 12, 1, 17, 0, 0);
+            var afterBreach = new DateTime(2026, 12, 1, 19, 0, 0);
+
+            var clock = NewMonitorClock(701, 100, 10, "Resolution");
+            var store = new FakeMonitorEventStore();
+
+            // Before WarningDue: no transition due, no writes.
+            Expect(
+                !SlaMonitorEventRules.IsTransitionDue(
+                    clock.CompanyId, clock.StoppedAt, clock.PausedAt,
+                    clock.WarningDue, clock.TargetDue, clock.BreachState, beforeWarning),
+                "SM-6A PURE IsTransitionDue false before WarningDue");
+            SlaMonitorEventRules.EvaluateClock(clock, beforeWarning, store);
+            Expect(
+                store.PersistedEvents.Count == 0 && store.InsertAttemptCount == 0,
+                "SM-6B SEAM evaluation before WarningDue performs zero inserts");
+
+            // First evaluation at WarningDue -> 1 Warning event; second evaluation at midWarning -> 0 new inserts.
+            SlaMonitorEventRules.EvaluateClock(clock, warningAt, store);
+            Expect(
+                !SlaMonitorEventRules.IsTransitionDue(
+                    clock.CompanyId, clock.StoppedAt, clock.PausedAt,
+                    clock.WarningDue, clock.TargetDue, clock.BreachState, midWarning),
+                "SM-6C PURE IsTransitionDue false while already Warning before TargetDue");
+            SlaMonitorEventRules.EvaluateClock(clock, midWarning, store);
+            Expect(
+                store.PersistedEvents.Count == 1
+                && store.InsertAttemptCount == 1
+                && clock.BreachState == SlaMonitorEventRules.StateWarning,
+                "SM-6D SEAM repeated Warning evaluation emits no duplicate event and no extra SaveChanges");
+
+            // First evaluation at TargetDue -> 1 Breached event; repeated evaluation afterBreach -> 0 new inserts.
+            SlaMonitorEventRules.EvaluateClock(clock, breachedAt, store);
+            Expect(
+                !SlaMonitorEventRules.IsTransitionDue(
+                    clock.CompanyId, clock.StoppedAt, clock.PausedAt,
+                    clock.WarningDue, clock.TargetDue, clock.BreachState, afterBreach),
+                "SM-6E PURE IsTransitionDue false once Breached");
+            SlaMonitorEventRules.EvaluateClock(clock, afterBreach, store);
+            Expect(
+                store.PersistedEvents.Count == 2
+                && store.InsertAttemptCount == 2
+                && clock.BreachState == SlaMonitorEventRules.StateBreached,
+                "SM-6F SEAM repeated Breached evaluation emits no duplicate event");
+
+            // Even if BreachState were still Ok while Warning event already exists in store,
+            // EventExists short-circuits without flushing or inserting a duplicate row.
+            var outOfSyncClock = NewMonitorClock(702, 101, 10, "Response");
+            var preseededStore = new FakeMonitorEventStore();
+            preseededStore.PersistedEvents.Add(new FakeMonitorEventRow
+            {
+                ClockId = 702,
+                TicketId = 101,
+                CompanyId = 10,
+                MetricCode = "Response",
+                EventType = SlaMonitorEventRules.EventTypeWarning,
+                DetectedOn = warningAt
+            });
+            preseededStore.StageCallerEdit("Ticket#101:UntouchedFlushCheck", true);
+            SlaMonitorEventRules.EvaluateClock(outOfSyncClock, midWarning, preseededStore);
+            Expect(
+                outOfSyncClock.BreachState == SlaMonitorEventRules.StateWarning
+                && preseededStore.FlushCount == 0
+                && preseededStore.InsertAttemptCount == 0
+                && preseededStore.PersistedEvents.Count == 1,
+                "SM-6G SEAM existing event row short-circuits before pre-flush and insert while advancing BreachState");
+
+            // Paused and stopped clocks are ignored even past TargetDue.
+            var pausedClock = NewMonitorClock(703, 102, 10, "Resolution");
+            pausedClock.PausedAt = warningAt;
+            var stoppedClock = NewMonitorClock(704, 103, 10, "Response");
+            stoppedClock.StoppedAt = warningAt;
+            var skipStore = new FakeMonitorEventStore();
+            SlaMonitorEventRules.EvaluateClock(pausedClock, afterBreach, skipStore);
+            SlaMonitorEventRules.EvaluateClock(stoppedClock, afterBreach, skipStore);
+            Expect(
+                skipStore.PersistedEvents.Count == 0
+                && pausedClock.BreachState == SlaMonitorEventRules.StateOk
+                && stoppedClock.BreachState == SlaMonitorEventRules.StateOk,
+                "SM-6H SEAM paused and stopped clocks never emit monitor events");
+        }
+
+        // EF6 / SQL Server behaviour of SlaMonitorService (duplicate race,
+        // XACT_ABORT, rollback, queue containment) is executed against LocalDB in
+        // tests/ITSM.SlaMonitorIntegrationTests. This only guards against a
+        // broad catch being reintroduced.
+        private static void SlaMonitorServiceStructuralEfContract()
+        {
+            var path = FindRepoFile(Path.Combine("AnmolDristi", "ITSM", "BLL", "SlaMonitorService.cs"));
+            var source = File.ReadAllText(path);
+
+            var catchLines = source.Split('\n')
+                .Select(l => l.Trim())
+                .Where(l => l.StartsWith("catch", StringComparison.Ordinal))
+                .ToList();
+            Expect(
+                catchLines.Count > 0
+                && !catchLines.Any(l => l == "catch"
+                    || l.StartsWith("catch (Exception", StringComparison.Ordinal)
+                    || l == "catch (DbUpdateException)"),
+                "SM-7A STRUCTURAL SlaMonitorService has no catch (Exception), bare catch, or unclassified DbUpdateException catch");
+        }
+
+        // TU-R1: behaviour is proven in tests/ITSM.SlaMonitorIntegrationTests
+        // (C-4, R-1..R-3). This only stops a direct Rollback() call, which can
+        // replace the exception being handled, from being reintroduced.
+        private static void TicketUpdateRollbackStructuralContract()
+        {
+            var path = FindRepoFile(Path.Combine("AnmolDristi", "ITSM", "BLL", "TicketUpdateService.cs"));
+            var lines = File.ReadAllLines(path).Select(l => l.Trim()).ToList();
+
+            var direct = lines.Count(l => !l.StartsWith("//", StringComparison.Ordinal)
+                && l.IndexOf(".Rollback()", StringComparison.Ordinal) >= 0);
+            var guarded = lines.Count(l => l.StartsWith("RollbackPreservingOriginal(transaction);", StringComparison.Ordinal));
+
+            Expect(
+                direct == 1 && guarded >= 1,
+                "TU-R1 STRUCTURAL TicketUpdateService calls Rollback() only inside RollbackPreservingOriginal");
+        }
+
+        private static void SlaMonitorFailClosedRules()
+        {
+            var target = new object();
+            var other = new object();
+            var dup2601 = new SlaMonitorSqlError(
+                2601,
+                14,
+                "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' "
+                + "with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'. The duplicate key value is (5, Warning).");
+            var terminated = new SlaMonitorSqlError(3621, 0, "The statement has been terminated.");
+
+            Expect(
+                !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(null, target)
+                && !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(new List<SlaMonitorFailedEntry>(), target)
+                && !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(
+                    new List<SlaMonitorFailedEntry> { new SlaMonitorFailedEntry(target, true), null }, target)
+                && !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(
+                    new List<SlaMonitorFailedEntry> { new SlaMonitorFailedEntry(target, true), new SlaMonitorFailedEntry(other, true) }, target)
+                && !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(
+                    new List<SlaMonitorFailedEntry> { new SlaMonitorFailedEntry(target, false) }, target)
+                && !SlaMonitorEventRules.AreFailedEntriesOnlyTarget(
+                    new List<SlaMonitorFailedEntry> { new SlaMonitorFailedEntry(target, true) }, null)
+                && SlaMonitorEventRules.AreFailedEntriesOnlyTarget(
+                    new List<SlaMonitorFailedEntry> { new SlaMonitorFailedEntry(target, true) }, target),
+                "SM-8A PURE null, empty, null-item, unrelated, non-Added, and null-target entries never qualify; only the Added target does");
+
+            Expect(
+                !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(
+                    false, true, new List<SlaMonitorSqlError> { terminated })
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(
+                    false, true, new List<SlaMonitorSqlError> { dup2601, new SlaMonitorSqlError(50000, 10, "informational") })
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(
+                    false, true, new List<SlaMonitorSqlError> { dup2601, null })
+                && !SlaMonitorEventRules.IsDuplicateMonitorEventViolation(false, true, null)
+                && SlaMonitorEventRules.IsDuplicateMonitorEventViolation(
+                    false, true, new List<SlaMonitorSqlError> { dup2601, terminated }),
+                "SM-8B PURE 3621-only, extra low-severity message, null error, and missing errors propagate; 2601+3621 qualifies");
+
+            Expect(
+                SlaMonitorEventRules.IsTargetUniqueIndexError(2601,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                && SlaMonitorEventRules.IsTargetUniqueIndexError(2627,
+                    "Violation of UNIQUE KEY constraint 'UX_TicketSlaMonitorEvent_Clock_Type'. Cannot insert duplicate key in object 'itsm.TicketSlaMonitorEvent'.")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(2601,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEventArchive' with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(2601,
+                    "Cannot insert duplicate key row in object 'dbo.TicketSlaMonitorEvent' with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(2601,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' with unique index 'UX_TicketSlaMonitorEvent_Clock_Type_v2'.")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(2601,
+                    "Cannot insert duplicate key row in object 'itsm.Other' with unique index 'IX_Other'. The duplicate key value is (itsm.TicketSlaMonitorEvent UX_TicketSlaMonitorEvent_Clock_Type).")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(547,
+                    "Cannot insert duplicate key row in object 'itsm.TicketSlaMonitorEvent' with unique index 'UX_TicketSlaMonitorEvent_Clock_Type'.")
+                && !SlaMonitorEventRules.IsTargetUniqueIndexError(2601, null),
+                "SM-8C PURE target object and index must be exact quoted names; similar table/index/schema names rejected");
+
+            Expect(
+                SlaMonitorEventRules.IsCommittableAfterRecoveredError(true, true, 1)
+                && !SlaMonitorEventRules.IsCommittableAfterRecoveredError(true, true, -1)
+                && !SlaMonitorEventRules.IsCommittableAfterRecoveredError(true, true, 0)
+                && !SlaMonitorEventRules.IsCommittableAfterRecoveredError(true, false, 1)
+                && SlaMonitorEventRules.IsCommittableAfterRecoveredError(false, false, 0),
+                "SM-8D PURE duplicate is ignorable only with XACT_STATE()=1 on a usable ambient transaction; -1 and 0 propagate");
+        }
+
+        private static FakeMonitorClockTarget NewMonitorClock(
+            int id,
+            int ticketId,
+            int companyId,
+            string metricCode,
+            FakeMonitorEventStore boundStore = null)
+        {
+            return new FakeMonitorClockTarget(boundStore, SlaMonitorEventRules.StateOk)
+            {
+                Id = id,
+                TicketId = ticketId,
+                CompanyId = companyId,
+                MetricCode = metricCode,
+                WarningDue = new DateTime(2026, 12, 1, 13, 0, 0),
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0)
+            };
+        }
+
+        private class SimulatedDbUpdateException : Exception
+        {
+            public SimulatedDbUpdateException(string message)
+                : base(message)
+            {
+            }
+        }
+
+        private sealed class SimulatedConcurrencyException : SimulatedDbUpdateException
+        {
+            public SimulatedConcurrencyException(string message)
+                : base(message)
+            {
+            }
+        }
+
+        private sealed class SimulatedPersistenceFailure
+        {
+            public SimulatedPersistenceFailure(
+                bool isConcurrency,
+                bool onlyTargetEvent,
+                IList<SlaMonitorSqlError> sqlErrors,
+                Exception exceptionToThrow)
+            {
+                IsConcurrency = isConcurrency;
+                OnlyTargetEvent = onlyTargetEvent;
+                SqlErrors = sqlErrors;
+                ExceptionToThrow = exceptionToThrow;
+            }
+
+            public bool IsConcurrency { get; private set; }
+            public bool OnlyTargetEvent { get; private set; }
+            public IList<SlaMonitorSqlError> SqlErrors { get; private set; }
+            public Exception ExceptionToThrow { get; private set; }
+        }
+
+        private sealed class FakeMonitorClockTarget : ISlaMonitorClockTarget
+        {
+            private readonly FakeMonitorEventStore _boundStore;
+            private string _breachState;
+
+            public FakeMonitorClockTarget(FakeMonitorEventStore boundStore, string initialBreachState)
+            {
+                _boundStore = boundStore;
+                _breachState = initialBreachState;
+            }
+
+            public int Id { get; set; }
+            public int TicketId { get; set; }
+            public int CompanyId { get; set; }
+            public string MetricCode { get; set; }
+            public DateTime? StoppedAt { get; set; }
+            public DateTime? PausedAt { get; set; }
+            public DateTime? WarningDue { get; set; }
+            public DateTime TargetDue { get; set; }
+
+            public string BreachState
+            {
+                get { return _breachState; }
+                set
+                {
+                    if (!string.Equals(_breachState, value, StringComparison.Ordinal))
+                    {
+                        _breachState = value;
+                        if (_boundStore != null)
+                        {
+                            _boundStore.StageCallerEdit(
+                                "TicketSlaClock#" + Id + ":BreachState=" + value,
+                                true);
+                        }
+                    }
+                }
+            }
+        }
+
+        private sealed class FakeMonitorEventRow
+        {
+            public int ClockId { get; set; }
+            public int TicketId { get; set; }
+            public int CompanyId { get; set; }
+            public string MetricCode { get; set; }
+            public string EventType { get; set; }
+            public DateTime DetectedOn { get; set; }
+        }
+
+        /// <summary>
+        /// Deterministic in-memory model of EF6 SaveChangesToStore + DbContextTransaction:
+        /// - Unflushed caller edits stay dirty until FlushPendingChanges() / CommitCallerTransaction()
+        ///   accepts them (advancing RowVersion tokens).
+        /// - A failed SaveChanges WITHOUT prior FlushPendingChanges would leave dirty RowVersion
+        ///   entities stale; FlushPendingChanges accepts them inside the open transaction first,
+        ///   while RollbackCallerTransaction discards all uncommitted transaction writes.
+        /// </summary>
+        private sealed class FakeMonitorEventStore : ISlaMonitorEventStore
+        {
+            private readonly List<string> _dirtyCallerEdits = new List<string>();
+            private readonly List<string> _txUncommittedCallerEdits = new List<string>();
+            private readonly List<FakeMonitorEventRow> _txUncommittedEvents = new List<FakeMonitorEventRow>();
+            private bool _inTransaction;
+            private bool _hasDirtyRowVersionEntity;
+            private bool _storeRowVersionAdvancedWhileDirty;
+
+            public FakeMonitorEventStore()
+            {
+                PersistedEvents = new List<FakeMonitorEventRow>();
+                CommittedCallerEdits = new List<string>();
+                CommittedEvents = new List<FakeMonitorEventRow>();
+            }
+
+            public List<FakeMonitorEventRow> PersistedEvents { get; private set; }
+            public List<string> CommittedCallerEdits { get; private set; }
+            public List<FakeMonitorEventRow> CommittedEvents { get; private set; }
+
+            public Exception NextFlushException { get; set; }
+            public SimulatedPersistenceFailure NextInsertFailure { get; set; }
+            public int FailOnInsertAttemptNumber { get; set; }
+
+            public int FlushCount { get; private set; }
+            public int InsertAttemptCount { get; private set; }
+            public int StagedEventCount { get; private set; }
+            public int DetachedCount { get; private set; }
+            public bool StaleRowVersionDetected { get; private set; }
+
+            public bool HasPendingChanges
+            {
+                get { return _dirtyCallerEdits.Count > 0 || StagedEventCount > 0; }
+            }
+
+            public void BeginCallerTransaction()
+            {
+                _inTransaction = true;
+            }
+
+            public void StageCallerEdit(string description, bool hasRowVersion)
+            {
+                _dirtyCallerEdits.Add(description);
+                if (hasRowVersion)
+                {
+                    _hasDirtyRowVersionEntity = true;
+                }
+            }
+
+            public bool EventExists(int clockId, string eventType)
+            {
+                return PersistedEvents.Any(e =>
+                        e.ClockId == clockId
+                        && string.Equals(e.EventType, eventType, StringComparison.OrdinalIgnoreCase))
+                    || _txUncommittedEvents.Any(e =>
+                        e.ClockId == clockId
+                        && string.Equals(e.EventType, eventType, StringComparison.OrdinalIgnoreCase));
+            }
+
+            public void FlushPendingChanges()
+            {
+                FlushCount++;
+                if (NextFlushException != null)
+                {
+                    var ex = NextFlushException;
+                    NextFlushException = null;
+                    if (_hasDirtyRowVersionEntity)
+                    {
+                        _storeRowVersionAdvancedWhileDirty = true;
+                    }
+
+                    throw ex;
+                }
+
+                AcceptCallerEditsIntoTransaction();
+            }
+
+            public SlaMonitorSaveOutcome InsertEventIfNotDuplicate(
+                int clockId,
+                int ticketId,
+                int companyId,
+                string metricCode,
+                string eventType,
+                DateTime detectedOn)
+            {
+                InsertAttemptCount++;
+                StagedEventCount++;
+
+                var shouldFail = NextInsertFailure != null
+                    && (FailOnInsertAttemptNumber <= 0 || InsertAttemptCount == FailOnInsertAttemptNumber);
+
+                if (shouldFail)
+                {
+                    var failure = NextInsertFailure;
+                    if (FailOnInsertAttemptNumber <= 0)
+                    {
+                        NextInsertFailure = null;
+                    }
+
+                    if (_dirtyCallerEdits.Count > 0 && _hasDirtyRowVersionEntity)
+                    {
+                        // Models EF6 SaveChangesToStore when prior dirty entities were NOT flushed first:
+                        // SQL UPDATE bumped RowVersion before INSERT failed, without AcceptAllChanges().
+                        _storeRowVersionAdvancedWhileDirty = true;
+                    }
+
+                    var isDuplicate = SlaMonitorEventRules.IsDuplicateMonitorEventViolation(
+                        failure.IsConcurrency,
+                        failure.OnlyTargetEvent,
+                        failure.SqlErrors);
+
+                    StagedEventCount--;
+                    DetachedCount++;
+
+                    if (!isDuplicate)
+                    {
+                        throw failure.ExceptionToThrow;
+                    }
+
+                    return SlaMonitorSaveOutcome.DuplicateIgnored;
+                }
+
+                StagedEventCount--;
+                var row = new FakeMonitorEventRow
+                {
+                    ClockId = clockId,
+                    TicketId = ticketId,
+                    CompanyId = companyId,
+                    MetricCode = metricCode,
+                    EventType = eventType,
+                    DetectedOn = detectedOn
+                };
+
+                if (_inTransaction)
+                {
+                    _txUncommittedEvents.Add(row);
+                }
+                else
+                {
+                    PersistedEvents.Add(row);
+                }
+
+                return SlaMonitorSaveOutcome.Saved;
+            }
+
+            public void CommitCallerTransaction()
+            {
+                if (_storeRowVersionAdvancedWhileDirty && _hasDirtyRowVersionEntity)
+                {
+                    StaleRowVersionDetected = true;
+                    throw new SimulatedConcurrencyException("Stale RowVersion left in tracker");
+                }
+
+                AcceptCallerEditsIntoTransaction();
+                CommittedCallerEdits.AddRange(_txUncommittedCallerEdits);
+                CommittedEvents.AddRange(_txUncommittedEvents);
+                PersistedEvents.AddRange(_txUncommittedEvents);
+                _txUncommittedCallerEdits.Clear();
+                _txUncommittedEvents.Clear();
+                _inTransaction = false;
+            }
+
+            public void RollbackCallerTransaction()
+            {
+                _dirtyCallerEdits.Clear();
+                _txUncommittedCallerEdits.Clear();
+                _txUncommittedEvents.Clear();
+                _hasDirtyRowVersionEntity = false;
+                _storeRowVersionAdvancedWhileDirty = false;
+                _inTransaction = false;
+            }
+
+            private void AcceptCallerEditsIntoTransaction()
+            {
+                if (_dirtyCallerEdits.Count == 0)
+                {
+                    return;
+                }
+
+                if (_inTransaction)
+                {
+                    _txUncommittedCallerEdits.AddRange(_dirtyCallerEdits);
+                }
+                else
+                {
+                    CommittedCallerEdits.AddRange(_dirtyCallerEdits);
+                }
+
+                _dirtyCallerEdits.Clear();
+                _hasDirtyRowVersionEntity = false;
+            }
+        }
+
+        private static RejectionClockState PausedClock(DateTime pausedAt)
+        {
+            return new RejectionClockState
+            {
+                CompanyId = 10,
+                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
+                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
+                WarningDue = new DateTime(2026, 12, 1, 13, 0, 0),
+                PausedAt = pausedAt,
+                AccumulatedPauseMinutes = 0
+            };
+        }
+
+        /// <summary>
+        /// Test-side mirror of OnCommentAdded → StopResponseClock (same-company
+        /// calendar): qualify, finalise pause via the resume calc, then stop.
+        /// </summary>
+        private static void StopResponseLikeService(
+            RejectionClockState clock,
+            string actorCode,
+            string requesterCode,
+            bool isInternal,
+            DateTime now,
+            SlaCalendarVersionDto calendar)
+        {
+            if (!SlaPolicyRules.IsQualifyingSupportResponse(actorCode, requesterCode, isInternal))
+            {
+                return;
+            }
+
+            var target = clock.TargetDue;
+            var warning = clock.WarningDue;
+            var paused = clock.PausedAt;
+            var accumulated = clock.AccumulatedPauseMinutes;
+            var outcome = SlaClockResumeRules.TryResume(
+                ref target, ref warning, ref paused, ref accumulated,
+                now, clock.CompanyId, clock.CompanyId, calendar);
+            if (outcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
+            {
+                SlaClockResumeRules.FinalizePauseWithoutDueAdjustment(
+                    ref paused, ref accumulated, now);
+            }
+
+            clock.TargetDue = target;
+            clock.WarningDue = warning;
+            clock.PausedAt = paused;
+            clock.AccumulatedPauseMinutes = accumulated;
+            clock.StoppedAt = now;
+            clock.StopReason = "ResponseEvent";
+        }
+
+        private static bool Escapes<TException>(Action action) where TException : Exception
+        {
+            try
+            {
+                SlaClockHookGuard.Run(action);
+                return false;
+            }
+            catch (TException)
+            {
+                return true;
+            }
+        }
+
+        private static bool GuardedHookContract(string body, string auditAction, string hookCall)
+        {
+            var audit = body.IndexOf(auditAction, StringComparison.Ordinal);
+            var guard = body.IndexOf("SlaClockHookGuard.Run(() =>", StringComparison.Ordinal);
+            var hook = body.IndexOf(hookCall, StringComparison.Ordinal);
+            var failIf = body.IndexOf("if (slaError != null)", StringComparison.Ordinal);
+            var rollback = failIf < 0
+                ? -1
+                : body.IndexOf("RollbackPreservingOriginal(transaction);", failIf, StringComparison.Ordinal);
+            var fail = body.IndexOf("return TicketUpdateResult.Fail(slaError);", StringComparison.Ordinal);
+            var commit = body.IndexOf("return Commit(context, transaction);", StringComparison.Ordinal);
+            var hookOnce = hook >= 0
+                && body.IndexOf(hookCall, hook + 1, StringComparison.Ordinal) < 0;
+
+            return audit >= 0
+                && hookOnce
+                && audit < guard
+                && guard < hook
+                && hook < failIf
+                && failIf < rollback
+                && rollback < fail
+                && fail < commit
+                && body.Contains("catch (Exception)")
+                && body.Contains("throw;");
+        }
+
+        private static string MethodBody(string source, string signature)
+        {
+            var start = source.IndexOf(signature, StringComparison.Ordinal);
+            if (start < 0)
+            {
+                return string.Empty;
+            }
+
+            var ends = new[]
+                {
+                    source.IndexOf("\n        public ", start + signature.Length, StringComparison.Ordinal),
+                    source.IndexOf("\n        private ", start + signature.Length, StringComparison.Ordinal)
+                }
+                .Where(i => i > start)
+                .ToList();
+            var end = ends.Count == 0 ? source.Length : ends.Min();
+            return source.Substring(start, end - start);
+        }
+
+        private static string FindRepoFile(string relativePath)
+        {
+            var dir = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            while (dir != null)
+            {
+                var candidate = Path.Combine(dir.FullName, relativePath);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+
+                dir = dir.Parent;
+            }
+
+            throw new FileNotFoundException("Could not locate " + relativePath);
         }
 
         private static TatAuditEvent Audit(

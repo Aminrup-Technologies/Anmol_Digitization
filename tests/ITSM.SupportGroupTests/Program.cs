@@ -77,6 +77,12 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             AssignmentDoesNotInventInProgress();
             AdminManagerRoleAloneDoesNotGrantGroupClaim();
 
+            // G-01 / G-02 shared authorization predicates
+            GroupMustBeActiveAndOwnedByTicketCompany();
+            EmployeeCodesNormalizedConsistently();
+            TakeOwnershipPredicate();
+            ReassignPredicates();
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
@@ -1021,6 +1027,19 @@ namespace AnmolDristi.ITSM.SupportGroupTests
         private static GroupMemberRow Member(
             int groupId, string code, bool isTl, bool isActive, string status, int companyId)
         {
+            return MemberOfGroup(groupId, code, isTl, isActive, status, companyId, true, companyId);
+        }
+
+        private static GroupMemberRow MemberOfGroup(
+            int groupId,
+            string code,
+            bool isTl,
+            bool isActive,
+            string status,
+            int companyId,
+            bool groupIsActive,
+            int? groupCompanyId)
+        {
             return new GroupMemberRow
             {
                 SupportGroupId = groupId,
@@ -1028,8 +1047,128 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 IsTeamLeader = isTl,
                 IsActive = isActive,
                 EmployeeStatus = status,
-                EmployeeCompanyId = companyId
+                EmployeeCompanyId = companyId,
+                GroupIsActive = groupIsActive,
+                GroupCompanyId = groupCompanyId
             };
+        }
+
+        private static EmployeeAuthRow Employee(string code, string status, int? companyId)
+        {
+            return new EmployeeAuthRow { EmployeeCode = code, EmployeeStatus = status, CompanyId = companyId };
+        }
+
+        // ------------------------------------------------------------------
+        // G-01 / G-02: the predicates TicketUpdateService.TakeOwnership and
+        // ReassignTicket call (EF-backed behaviour is proven separately in
+        // tests/ITSM.AuthorizationIntegrationTests).
+        // ------------------------------------------------------------------
+
+        private static void GroupMustBeActiveAndOwnedByTicketCompany()
+        {
+            var inactiveGroup = new List<GroupMemberRow> { MemberOfGroup(9, "M1", false, true, "Active", Co, false, Co) };
+            var foreignGroup = new List<GroupMemberRow> { MemberOfGroup(9, "M1", false, true, "Active", Co, true, 2) };
+            var unknownGroup = new List<GroupMemberRow> { MemberOfGroup(9, "M1", false, true, "Active", Co, true, null) };
+            var tlInactiveGroup = new List<GroupMemberRow> { MemberOfGroup(9, "TL", true, true, "Active", Co, false, Co) };
+
+            Expect(!SupportGroupRules.IsActiveGroupMember(inactiveGroup, 9, "M1", Co),
+                "G-1 member of an INACTIVE group is not an active group member");
+            Expect(!SupportGroupRules.IsActiveGroupMember(foreignGroup, 9, "M1", Co),
+                "G-2 member of a group owned by ANOTHER company is not an active group member");
+            Expect(!SupportGroupRules.IsActiveGroupMember(unknownGroup, 9, "M1", Co),
+                "G-3 group with unknown company fails closed");
+            Expect(!SupportGroupRules.IsActiveTeamLeader(tlInactiveGroup, 9, "TL", Co),
+                "G-4 team leader of an inactive group is not an active team leader");
+            Expect(!SupportGroupRules.CanClaimAsGroupMember(foreignGroup, 9, "M1", Co, null)
+                    && !SupportGroupRules.CanGroupMemberAssignMember(inactiveGroup, 9, "M1", "M1", Co, null),
+                "G-5 claim/assign helpers inherit the group checks");
+        }
+
+        private static void EmployeeCodesNormalizedConsistently()
+        {
+            var members = new List<GroupMemberRow> { Member(9, "M1", false, true, "Active", Co) };
+            Expect(SupportGroupRules.IsActiveGroupMember(members, 9, "  m1 ", Co),
+                "G-6 padded / different-case code matches the same member");
+            Expect(SupportGroupRules.NormalizeEmployeeCode("  M1 ") == "M1"
+                    && SupportGroupRules.NormalizeEmployeeCode("   ") == null
+                    && SupportGroupRules.NormalizeEmployeeCode(null) == null,
+                "G-7 NormalizeEmployeeCode trims and maps blank to null");
+            Expect(SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Active", Co), " m1", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Active", Co), "M2", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Inactive", Co), "M1", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Active", 2), "M1", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Active", null), "M1", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(null, "M1", Co)
+                    && !SupportGroupRules.IsActiveEmployeeOfCompany(Employee("M1", "Active", Co), "M1", 0),
+                "G-8 IsActiveEmployeeOfCompany: same code, Active, same company; everything else fails closed");
+        }
+
+        private static void TakeOwnershipPredicate()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "M1", false, true, "Active", Co),
+                Member(9, "OFF", false, false, "Active", Co)
+            };
+            var m1 = Employee("M1", "Active", Co);
+
+            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", m1, false),
+                "G-9 active member of the ticket's group may claim");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "MAP", Employee("MAP", "Active", Co), true),
+                "G-10 mapped agent who is not a member cannot claim a group-owned ticket");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "OFF", Employee("OFF", "Active", Co), false),
+                "G-11 inactive membership cannot claim");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", Employee("M1", "Inactive", Co), false),
+                "G-12 inactive employee cannot claim even with an active membership row");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, "X1", "M1", m1, false),
+                "G-13 an assigned ticket cannot be claimed");
+            Expect(SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true)
+                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "N1", Employee("N1", "Active", Co), false),
+                "G-14 group-less: mapped agent may claim; an unmapped employee may not");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, 0, null, "M1", m1, false)
+                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", null, false)
+                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, null, m1, false),
+                "G-15 missing company, employee row or actor code fails closed");
+        }
+
+        private static void ReassignPredicates()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "M1", false, true, "Active", Co),
+                Member(9, "M2", false, true, "Active", Co),
+                Member(9, "OFF", false, false, "Active", Co)
+            };
+            var m1 = Employee("M1", "Active", Co);
+
+            Expect(SupportGroupRules.ResolveReassignActorPath(members, 9, Co, null, "M1", m1) == ReassignActorPath.GroupAssign
+                    && SupportGroupRules.ResolveReassignActorPath(members, 9, Co, "M2", "M1", m1) == ReassignActorPath.GroupReassign
+                    && SupportGroupRules.ResolveReassignActorPath(members, 9, Co, " m1 ", "M1", m1) == ReassignActorPath.CurrentAssignee,
+                "G-16 actor path: group assign, group hand-off, current assignee");
+            Expect(SupportGroupRules.ResolveReassignActorPath(members, 9, Co, null, "N1", Employee("N1", "Active", Co)) == ReassignActorPath.Denied
+                    && SupportGroupRules.ResolveReassignActorPath(members, 9, Co, "M2", "OFF", Employee("OFF", "Active", Co)) == ReassignActorPath.Denied,
+                "G-17 non-member and inactive-membership actors are denied");
+            Expect(SupportGroupRules.ResolveReassignActorPath(members, 9, Co, "M1", "M1", Employee("M1", "Inactive", Co)) == ReassignActorPath.Denied
+                    && SupportGroupRules.ResolveReassignActorPath(null, null, Co, "A1", "A1", Employee("A1", "Active", 2)) == ReassignActorPath.Denied
+                    && SupportGroupRules.ResolveReassignActorPath(null, null, Co, "A1", "A1", null) == ReassignActorPath.Denied,
+                "G-18 inactive, cross-company or unknown actor is denied even as the current assignee");
+            Expect(SupportGroupRules.ResolveReassignActorPath(null, null, Co, "A1", "A1", Employee("A1", "Active", Co)) == ReassignActorPath.CurrentAssignee
+                    && SupportGroupRules.ResolveReassignActorPath(null, null, Co, null, "A1", Employee("A1", "Active", Co)) == ReassignActorPath.Denied,
+                "G-19 group-less: only the current assignee may reassign");
+
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Active", Co)) == ReassignTargetCheck.Eligible
+                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.Eligible,
+                "G-20 eligible target: group member (group ticket) or active same-company employee (group-less)");
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Inactive", Co)) == ReassignTargetCheck.NotActive
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", null) == ReassignTargetCheck.NotActive
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M3", "Active", Co)) == ReassignTargetCheck.NotActive,
+                "G-21 inactive, unknown or mismatched target row is NotActive");
+            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", 2)) == ReassignTargetCheck.OtherCompany
+                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", null)) == ReassignTargetCheck.OtherCompany,
+                "G-22 cross-company or unknown-company target is OtherCompany");
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.NotGroupMember
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "OFF", Employee("OFF", "Active", Co)) == ReassignTargetCheck.NotGroupMember,
+                "G-23 target outside the ticket's group (or inactive membership) is NotGroupMember");
         }
 
         private static void Expect(bool condition, string name)

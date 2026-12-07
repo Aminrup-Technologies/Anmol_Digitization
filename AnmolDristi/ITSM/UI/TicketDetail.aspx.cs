@@ -1,4 +1,11 @@
 // ========================================================================
+// When: 2026-12-07 (G-18)
+// What: Page_Error answers event-validation, ViewState and
+//       request-validation rejections with a controlled 400 response and a
+//       sanitized log entry. A malformed posted ticket id shows a message.
+// Why:  A tampered ddlReassignTo postback surfaced the framework error
+//       page. Other exceptions still follow the application error handling.
+// ========================================================================
 // When: 2026-11-25
 // What: R5 moves status mutation to dropdown selection with explicit
 //       client confirmation and a post-success confirmation popup.
@@ -52,6 +59,11 @@ namespace AnmolDristi.ITSM.UI
                 hfTicketId.Value = ticketId.ToString();
                 LoadTicket(ticketId);
             }
+        }
+
+        protected void Page_Error(object sender, EventArgs e)
+        {
+            ItsmInvalidRequest.TryWriteRejection(Context, "TicketDetail", GetActorCode());
         }
 
         // ====================================================================
@@ -515,7 +527,13 @@ namespace AnmolDristi.ITSM.UI
 
         private bool TryGetTicketId(out int ticketId)
         {
-            return int.TryParse(hfTicketId.Value, out ticketId);
+            if (int.TryParse(hfTicketId.Value, out ticketId) && ticketId > 0)
+            {
+                return true;
+            }
+
+            ShowMessage("Invalid ticket request. Reload the ticket and try again.", false);
+            return false;
         }
 
         private byte[] GetRowVersion()

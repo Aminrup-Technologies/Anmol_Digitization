@@ -21,14 +21,28 @@
 //       membership on every path; GetActiveAgents company-scoped at caller;
 //       reopen eligibility + company-default fallback; Pending Approval
 //       blocks self-claim/self-assign only.
+//       2026-12-07 (N-1): RejectTicket / AddComment run their SLA hook via
+//       SlaClockHookGuard; an SLA InvalidOperationException rolls back and
+//       returns Fail, matching ChangeStatus / ApproveTicket.
+//       2026-12-07: Explicit rollbacks go through RollbackPreservingOriginal so a
+//       provider failure of Rollback (transaction already ended by SQL Server)
+//       cannot replace the exception being handled.
+//       2026-12-07 (G-01/G-02): TakeOwnership and ReassignTicket normalize the
+//       actor and target codes and decide with SupportGroupRules
+//       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) over
+//       EF-loaded rows. The actor must be an active employee of the ticket
+//       company on both paths; groups must be active and same-company.
 // Why: Pending/historical approvers must not gain processing rights.
 //      A state change without its audit row must not commit.
 //      R6 group queues must not land in In Progress with no assignee.
 // ========================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Data.Entity;
+using System.Data.Entity.Core;
 using System.Data.Entity.Infrastructure;
+using System.Diagnostics;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
 using AnmolDristi.ITSM.DAL.Entities;
@@ -269,7 +283,7 @@ namespace AnmolDristi.ITSM.BLL
                     }
                     catch (InvalidOperationException ex)
                     {
-                        transaction.Rollback();
+                        RollbackPreservingOriginal(transaction);
                         return TicketUpdateResult.Fail(ex.Message);
                     }
 
@@ -278,12 +292,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -291,6 +305,12 @@ namespace AnmolDristi.ITSM.BLL
 
         public TicketUpdateResult TakeOwnership(int ticketId, string actorCode, byte[] rowVersion)
         {
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return TicketUpdateResult.Fail("Ticket not found or access denied.");
+            }
+
             using (var context = new ItsmDbContext())
             using (var transaction = context.Database.BeginTransaction())
             {
@@ -327,9 +347,8 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("This ticket already has an assignee.");
                     }
 
-                    var actorActive = context.UserMasters.AsNoTracking().Any(u =>
-                        u.EmployeeCode == actorCode && u.EmployeeStatus == "Active");
-                    if (!actorActive)
+                    var actor = ItsmTicketAccess.LoadEmployee(context, actorCode);
+                    if (!SupportGroupRules.IsActiveEmployeeOfCompany(actor, actorCode, ticket.CompanyId.Value))
                     {
                         return TicketUpdateResult.Fail("Only an active employee can take a ticket.");
                     }
@@ -343,20 +362,26 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.SubCategoryId,
                         ticket.ItemId,
                         actorCode);
-                    // Group-owned: claimant must be an active group member.
-                    // Mapped-agent alone cannot claim a group-owned ticket.
+                    // Group-owned: claimant must be an active member of an active
+                    // group of the ticket company; mapped agent alone is not enough.
                     // Group-less: mapped-agent claim path unchanged.
-                    var groupMember = ticket.SupportGroupId.HasValue
-                        && ItsmTicketAccess.IsActiveGroupMember(
-                            context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
-                    if (!SupportGroupRules.AllowTakeOwnership(
-                            ticket.SupportGroupId, mappedAgent, groupMember))
+                    var members = ticket.SupportGroupId.HasValue
+                        ? ItsmTicketAccess.LoadGroupMemberRows(context, ticket.SupportGroupId.Value, actorCode)
+                        : new List<GroupMemberRow>();
+                    if (!SupportGroupRules.CanTakeOwnership(
+                            members,
+                            ticket.SupportGroupId,
+                            ticket.CompanyId.Value,
+                            ticket.AssigneeCode,
+                            actorCode,
+                            actor,
+                            mappedAgent))
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
                     var now = DateTime.Now;
-                    ticket.AssigneeCode = actorCode.Trim();
+                    ticket.AssigneeCode = actor.EmployeeCode.Trim();
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
@@ -377,12 +402,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -395,9 +420,16 @@ namespace AnmolDristi.ITSM.BLL
             byte[] rowVersion,
             string reason)
         {
-            if (string.IsNullOrWhiteSpace(newAssigneeCode))
+            newAssigneeCode = SupportGroupRules.NormalizeEmployeeCode(newAssigneeCode);
+            if (newAssigneeCode == null)
             {
                 return TicketUpdateResult.Fail("Select an active employee to reassign to.");
+            }
+
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return TicketUpdateResult.Fail("Ticket not found or access denied.");
             }
 
             using (var context = new ItsmDbContext())
@@ -418,39 +450,31 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    // R6 group path: unassigned + SupportGroupId + active member
-                    // (Agent or Team Leader). Individual assignee reassign path
-                    // preserved via CanProcessTicket. No Admin/Manager role grant.
-                    var isGroupMemberAssign = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
-                        && ticket.SupportGroupId.HasValue
-                        && ticket.CompanyId.HasValue
-                        && ItsmTicketAccess.IsActiveGroupMember(
-                            context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
-
-                    // When: 2026-12-04 (Phase E)
-                    // What: Already-assigned group ticket — an active member of the
-                    //       ticket's group (who is not the current assignee) may
-                    //       reassign to another active member of the SAME group and
-                    //       company. Mirrors SupportGroupRules.CanGroupMemberReassignMember
-                    //       (actor + target active members, non-blank current assignee).
-                    //       The current assignee keeps the existing individual path.
-                    // Why:  Group queues need a non-assignee hand-off, but it must be
-                    //       explained: a non-empty reason is mandatory (no default).
-                    //       SupportGroupId, RowVersion, status and audit rules stay.
-                    var isGroupMemberReassign = !isGroupMemberAssign
-                        && !string.IsNullOrWhiteSpace(ticket.AssigneeCode)
-                        && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode)
-                        && ticket.SupportGroupId.HasValue
-                        && ticket.CompanyId.HasValue
-                        && ItsmTicketAccess.IsActiveGroupMember(
-                            context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
-
-                    if (!isGroupMemberAssign
-                        && !isGroupMemberReassign
-                        && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
+                    // What: The actor must be an active employee of the ticket
+                    //       company. Then: an active member of the ticket's active,
+                    //       same-company group may assign an unassigned group ticket
+                    //       (R6) or hand off an assigned one (Phase E, mandatory
+                    //       reason); the current assignee keeps the individual path.
+                    //       No Admin/Manager role grant.
+                    // Why:  G-02 — the decision is SupportGroupRules over EF-loaded
+                    //       rows, the same predicates the tests exercise.
+                    var members = ticket.SupportGroupId.HasValue
+                        ? ItsmTicketAccess.LoadGroupMemberRows(
+                            context, ticket.SupportGroupId.Value, actorCode, newAssigneeCode)
+                        : new List<GroupMemberRow>();
+                    var actorPath = SupportGroupRules.ResolveReassignActorPath(
+                        members,
+                        ticket.SupportGroupId,
+                        ticket.CompanyId.Value,
+                        ticket.AssigneeCode,
+                        actorCode,
+                        ItsmTicketAccess.LoadEmployee(context, actorCode));
+                    if (actorPath == ReassignActorPath.Denied)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
+
+                    var isGroupMemberAssign = actorPath == ReassignActorPath.GroupAssign;
 
                     var reassignReason = reason == null ? string.Empty : reason.Trim();
                     if (isGroupMemberAssign)
@@ -491,29 +515,26 @@ namespace AnmolDristi.ITSM.BLL
                             PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
                     }
 
-                    var assignee = context.UserMasters.AsNoTracking()
-                        .Where(u => u.EmployeeCode == newAssigneeCode && u.EmployeeStatus == "Active")
-                        .Select(u => new { u.CompanyId })
-                        .FirstOrDefault();
-                    if (assignee == null)
+                    // P-1: every path — active target of the ticket company and,
+                    // when SupportGroupId is set, an active member of that group.
+                    var target = ItsmTicketAccess.LoadEmployee(context, newAssigneeCode);
+                    var targetCheck = SupportGroupRules.CheckReassignTarget(
+                        members,
+                        ticket.SupportGroupId,
+                        ticket.CompanyId.Value,
+                        newAssigneeCode,
+                        target);
+                    if (targetCheck == ReassignTargetCheck.NotActive)
                     {
                         return TicketUpdateResult.Fail("Target assignee is not an active user.");
                     }
 
-                    if (!assignee.CompanyId.HasValue
-                        || assignee.CompanyId.Value != ticket.CompanyId.Value)
+                    if (targetCheck == ReassignTargetCheck.OtherCompany)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
 
-                    // P-1: every path — when SupportGroupId is set, target must
-                    // be an active member of that group (company-scoped).
-                    if (ticket.SupportGroupId.HasValue
-                        && !ItsmTicketAccess.IsActiveGroupMember(
-                            context,
-                            ticket.SupportGroupId.Value,
-                            newAssigneeCode.Trim(),
-                            ticket.CompanyId.Value))
+                    if (targetCheck != ReassignTargetCheck.Eligible)
                     {
                         return TicketUpdateResult.Fail(
                             "Target must be an active member of the support group.");
@@ -526,7 +547,7 @@ namespace AnmolDristi.ITSM.BLL
 
                     var now = DateTime.Now;
                     var oldAssigneeCode = ticket.AssigneeCode;
-                    ticket.AssigneeCode = newAssigneeCode.Trim();
+                    ticket.AssigneeCode = target.EmployeeCode.Trim();
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
@@ -554,12 +575,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -632,12 +653,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -783,7 +804,7 @@ namespace AnmolDristi.ITSM.BLL
                         }
                         catch (InvalidOperationException ex)
                         {
-                            transaction.Rollback();
+                            RollbackPreservingOriginal(transaction);
                             return TicketUpdateResult.Fail(ex.Message);
                         }
 
@@ -808,12 +829,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -929,18 +950,26 @@ namespace AnmolDristi.ITSM.BLL
                         now);
                     if (auditError != null)
                     {
-                        transaction.Rollback();
+                        RollbackPreservingOriginal(transaction);
                         return TicketUpdateResult.Fail(auditError);
                     }
 
                     // R7: stop every still-running SLA clock at rejection time
                     // (finalise pause first). Same transaction as approval rows,
                     // status, and audit. StopReason = terminal status name.
-                    new SlaClockService().OnTicketRejected(
-                        context,
-                        ticket,
-                        rejectedStatus.Name,
-                        now);
+                    // EvaluateTicketClocks may already have flushed those rows
+                    // inside this transaction, so an SLA failure must roll back.
+                    var slaError = SlaClockHookGuard.Run(() =>
+                        new SlaClockService().OnTicketRejected(
+                            context,
+                            ticket,
+                            rejectedStatus.Name,
+                            now));
+                    if (slaError != null)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(slaError);
+                    }
 
                     ItsmNotification.EnqueueForEmployee(
                         context,
@@ -952,12 +981,12 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -1033,19 +1062,28 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(auditError);
                     }
 
-                    new SlaClockService().OnCommentAdded(
-                        context, ticket, actorCode, isInternal, now);
+                    // EvaluateTicketClocks may already have flushed the comment,
+                    // ticket, and audit rows inside this transaction, so an SLA
+                    // failure must roll back.
+                    var slaError = SlaClockHookGuard.Run(() =>
+                        new SlaClockService().OnCommentAdded(
+                            context, ticket, actorCode, isInternal, now));
+                    if (slaError != null)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(slaError);
+                    }
 
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -1149,38 +1187,31 @@ namespace AnmolDristi.ITSM.BLL
                     context, ticket.CompanyId.Value);
             }
 
-            var outcome = ReopenOwnershipRules.Resolve(
+            var decision = ReopenOwnershipRules.Decide(
+                priorAssignee,
                 eligible,
                 ticket.SupportGroupId,
                 companyDefaultGroupId);
 
-            if (outcome == ReopenOwnershipRules.Outcome.RetainAssignee)
+            if (decision.Error != null)
+            {
+                return decision.Error;
+            }
+
+            if (!decision.WritesReassignmentAudit)
             {
                 return null;
             }
 
-            if (outcome == ReopenOwnershipRules.Outcome.FailClosedNoCompanyDefault)
-            {
-                return ReopenOwnershipRules.FailClosedNoCompanyDefaultMessage;
-            }
-
-            var oldGroupId = ticket.SupportGroupId;
-            var detail = ReopenOwnershipRules.ReassignmentDetailClearIneligible;
-            if (outcome == ReopenOwnershipRules.Outcome.MoveToCompanyDefaultGroup)
-            {
-                ticket.SupportGroupId = companyDefaultGroupId.Value;
-                detail = ReopenOwnershipRules.SupportGroupChangeDetail(
-                    oldGroupId, companyDefaultGroupId.Value);
-            }
-
-            ticket.AssigneeCode = null;
+            ticket.SupportGroupId = decision.SupportGroupId;
+            ticket.AssigneeCode = decision.AssigneeCode;
             return AddAudit(
                 context,
                 ticket,
-                "Reassignment",
-                priorAssignee,
-                TicketTatRules.UnassignedValue,
-                detail,
+                decision.AuditActionType,
+                decision.AuditOldValue,
+                decision.AuditNewValue,
+                decision.AuditDetail,
                 actorCode,
                 now);
         }
@@ -1310,6 +1341,30 @@ namespace AnmolDristi.ITSM.BLL
             context.SaveChanges();
             transaction.Commit();
             return TicketUpdateResult.Ok();
+        }
+
+        /// <summary>
+        /// Explicit rollback inside a catch block. SQL Server may already have
+        /// ended the transaction (for example XACT_ABORT after a constraint
+        /// error), and EF6 then reports the failed Rollback as an
+        /// EntityException that would replace the exception being handled.
+        /// Only that provider failure is absorbed: nothing has committed and the
+        /// enclosing using block still disposes the transaction. Only the
+        /// exception type is logged, never its message.
+        /// </summary>
+        private static void RollbackPreservingOriginal(DbContextTransaction transaction)
+        {
+            try
+            {
+                transaction.Rollback();
+            }
+            catch (EntityException ex)
+            {
+                Trace.TraceWarning(
+                    "ITSM ticket transaction rollback failed ("
+                    + (ex.InnerException == null ? ex.GetType().Name : ex.InnerException.GetType().Name)
+                    + "); the transaction is disposed without commit.");
+            }
         }
 
         private static TicketUpdateResult ConcurrencyFail()
