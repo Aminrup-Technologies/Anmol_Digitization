@@ -1,0 +1,979 @@
+Build started 04-12-2026 18:38:26.
+The target "MvcBuildViews" listed in a BeforeTargets attribute at "C:\Program Files (x86)\MSBuild\Microsoft\VisualStudio\v14.0\Web\Microsoft.Web.Publishing.targets (852,131)" does not exist in the project, and will be ignored.
+Project "C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj" on node 1 (Build target(s)).
+CoreResGen:
+  No resources are out of date with respect to their source files. Skipping resource generation.
+PreComputeCompileTypeScript:
+  C:\Program Files (x86)\Microsoft SDKs\TypeScript\1.8\tsc.exe  --sourcemap --target ES5 --noEmitOnError
+CompileTypeScript:
+  C:\Program Files (x86)\Microsoft SDKs\TypeScript\1.8\tsc.exe  --sourcemap --target ES5 --noEmitOnError
+GenerateTargetFrameworkMonikerAttribute:
+Skipping target "GenerateTargetFrameworkMonikerAttribute" because all output files are up-to-date with respect to the input files.
+CoreCompile:
+Skipping target "CoreCompile" because all output files are up-to-date with respect to the input files.
+GetTypeScriptCopyToOutputDirectoryItems:
+  Adding items with BuildAction=TypeScriptCompile to the same collections that will be populated (with items of other BuildActions) by the GetCopyToOutputDirectoryItems target
+_CopyOutOfDateSourceItemsToOutputDirectory:
+Skipping target "_CopyOutOfDateSourceItemsToOutputDirectory" because all output files are up-to-date with respect to the input files.
+_CopyAppConfigFile:
+Skipping target "_CopyAppConfigFile" because all output files are up-to-date with respect to the input files.
+CopyFilesToOutputDirectory:
+  AnmolDristi -> C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\bin\AnmolDristi.dll
+CopyApplicationInsightsConfigToOutputDirectory:
+  Microsoft.ApplicationInsights.Web: Copying ApplicationInsights.config to bin\
+  Copying file from "ApplicationInsights.config" to "bin\ApplicationInsights.config".
+ValidatePublishProfileSettings:
+  Validating PublishProfile(LocalDeploy) settings.
+ValidateGlobalPackageSetting:
+  $(PackageAsSingleFile) is True
+  $(PackageFileName) is obj\Release\Package\AnmolDristi.zip. Validating...
+CollectFilesFromIntermediateAssembly:
+  Gather all files from Project items @(IntermediateAssembly). Adding:
+  bin\AnmolDristi.dll to bin\AnmolDristi.dll
+CollectFilesFromContent:
+  Gather all files from Project items @(Content). Adding:
+  404.aspx;Aata_Maida_Approval.aspx;Aata_Maida_Detailed.aspx;Aata_Maida_Form.aspx;aata_maida_frmctrl.aspx;Aata_Maida_Submitter.aspx;AccessDenied.aspx;AddMachine.aspx;add_branch.aspx;add_brandtypes.aspx;add_company.aspx;add_plants.aspx;add_plant_lines.aspx;add_prodcategory.aspx;add_prod_plants.aspx;add_region.aspx;add_users.aspx;AdminBatches.aspx;ApprovedClaimsView.aspx;apps.aspx;app_qc_inspectorreport.aspx;bopp_tape.aspx;bopp_tape_approval.aspx;bopp_tape_Detailed.aspx;bopp_tape_View.aspx;ccp_checklist.aspx;CCP_Checklist_detailed.aspx;ClaimsApproval_v2.aspx;ClaimsSubmitted.aspx;Claims_Config.aspx;CorrugatedBoardBoxReport.aspx;CorrugatedBoardBox_Approval.aspx;CorrugatedBoardBox_Detailed.aspx;CorrugatedBoardBox_View.aspx;Critical_Incident_Detailed.aspx;Critical_Incident_ViewPage.aspx;critical_quality_report.aspx;ITSM\UI\CreateTicket.aspx;ITSM\UI\TicketList.aspx;ITSM\UI\TicketDetail.aspx;ITSM\UI\DownloadAttachment.ashx;UploadedFiles\ITSM\web.config;ITSM\UI\ApprovalConfig.aspx;ITSM\UI\CategoryConfig.aspx;ITSM\UI\SupportGroupConfig.aspx;ITSM\UI\SlaConfig.aspx;ITSM\MENU_INTEGRATION.md;datamastering_home.aspx;DebugPermissions.aspx;DeviceTransfer.aspx;EditEmployee.aspx;FinalCbbWtVM.aspx;Final_CBB_Detailed.aspx;Form_Approval_Matrix.aspx;Form_Master.aspx;Global.asax;global_formctrl.aspx;heartbeat.aspx;home.aspx;HrmsBatchManager.aspx;HrmsDataImport.aspx;ImportCsv.aspx;LeakAndSlant_Detailed.aspx;leak_test.aspx;ManageEmployeeTolerance.aspx;ManagePolicyException.aspx;ManageExpenseSettings.aspx;MyClaimsView.aspx;MyClaimsView_v2.aspx;New_User.aspx;Oven_Report_Detailed.aspx;overwrap_approval.aspx;overwrap_Detailed.aspx;PermissionList.aspx;PM_LaminateTesting.aspx;PM_Laminate_Approval.aspx;PM_Laminate_FinalApproval.aspx;PM_Laminate_Report.aspx;PolicyMatrixAdmin.aspx;preDispatchVM.aspx;Pre_Dispatch_Detailed.aspx;Process_Approval.aspx;Process_FinalApproval.aspx;Process_Report.aspx;prod_misc.aspx;prod_misc_rpts.aspx;PVC_Tray.aspx;PVC_Tray_Detailed.aspx;PVC_Tray_ViewPage.aspx;pwdchange.aspx;qaqc_add_users.aspx;qaqc_leaktest_rev1.aspx;qaqc_mst_sku.aspx;packages.config;qaqc_home.aspx;qaqc_inspector_rpt.aspx;Dristi.Master;qaqc_oven_report.aspx;qaqc_oven_viewpage.aspx;qaqc_overwrap.aspx;qaqc_packet_weight.aspx;qaqc_packet_weight_view.aspx;qaqc_pcr_analytics.aspx;qaqc_pre_dispatch_QI_Report.aspx;qaqc_process_rpt.aspx;qaqc_qaapprovals.aspx;qaqc_qahome_rpt.aspx;qaqc_qcapprovals.aspx;qaqc_qcinspector_frmctrl.aspx;qaqc_qci_analtics.aspx;qaqc_rotaryline_approval.aspx;qaqc_rotaryline_detailview.aspx;qaqc_rotaryline_view.aspx;qaqc_rotary_line.aspx;qa_qc_FinalCbbWtReport.aspx;qualitydatamastering_home.aspx;redirect.aspx;ReloadSessionPerms.aspx;RM_Class2.aspx;RM_Class2_Approval.aspx;RM_Class2_Detailed.aspx;RM_Class2_FrmCtrl.aspx;RM_Class2_Submitter.aspx;RM_Class5.aspx;RM_Class_1.aspx;RM_Class_1_Approval.aspx;RM_Class_1_Detailed.aspx;rm_class_1_frmctrl.aspx;RM_Class_1_Submitter.aspx;RM_Class_3.aspx;RM_Class_3_Approval.aspx;RM_Class_3_Detailed.aspx;rm_class_3_frmctrl.aspx;RM_Class_3_Submitter.aspx;RM_Class_4.aspx;RM_Class_4_Approval.aspx;RM_Class_4_Detailed.aspx;rm_class_4_frmctrl.aspx;RM_Class_4_Submitter.aspx;RM_Class_5.aspx;RM_Class_5_Approval.aspx;RM_Class_5_Detailed.aspx;rm_class_5_frmctrl.aspx;RM_Class_5_Submitter.aspx;RoleList.aspx;RolePermissionAudit.aspx;RolePermissionManager.aspx;RouteDistanceCalculation.aspx;SalesMonthlyReview.aspx;Scripts\claims-ux-stabilization.js;Scripts\HrmsBatchManager.js;css\HrmsBatchManager.css;Controls\HrmsSyncInfoPanel.ascx;SubmitClaim.aspx;UiControlMapper.aspx;UserRoleAudit.aspx;UserRoleManager.aspx;ViewUiControlMappings.aspx;viewusers.aspx;VMS_AdminPending.aspx;VMS_DigitalPass.aspx;VMS_GateScanner.aspx;VMS_HostQuickLogin.aspx;VMS_MyVisitors.aspx;VMS_MyVisits.aspx;VMS_OrganizationDetails.aspx;VMS_ReceptionistLogs.aspx;VMS_Registration.aspx;VMS_SelfLogin.aspx;vm_ccp_checklist.aspx;vm_leak_test.aspx;vm_overwrap.aspx;vw_app_qcireport.aspx;NLog.config;ApplicationInsights.config;.bowerrc;WebData\anmolaing.png;WebData\anmolgurukul.png;WebData\Anmol_Logo.png;WebData\anmol_logo_GPTW.jpg;WebData\approval.jpg;WebData\confbook.png;WebData\crm.jpg;WebData\crm.png;WebData\crossgif.gif;WebData\Internal\bank.jpg;WebData\Internal\crossgif.gif;WebData\Internal\cross_icon.png;WebData\Internal\delete_icon.png;WebData\Internal\DoneRight.gif;WebData\Internal\edit.png;WebData\Internal\fi-sr-cross-circle.svg;WebData\Internal\fi-sr-disk.svg;WebData\Internal\fi-sr-pencil.svg;WebData\Internal\fi-sr-trash.svg;WebData\Internal\Hourglass.gif;WebData\Internal\pending.png;WebData\Internal\piggy.png;WebData\Internal\printer.png;WebData\Internal\right.png;WebData\Internal\rightarrow.gif;WebData\Internal\SingleTick.gif;WebData\Internal\success_gif.gif;WebData\Internal\tick-icon.png;WebData\Internal\view.svg;WebData\itop-logo-external.png;WebData\No_Image.jpg;WebData\PrimarySales.png;WebData\qaqc.png;WebData\sales.png;WebData\sapfiori.png;WebData\SecondarySales.png;WebData\SingleTick.gif;WebData\success_gif.gif;WebData\tada.jpg;WebData\TertiarySales.png;WebData\vault.jpg;WebData\webdatacapture.jpg;WebData\webtos.png;webdetails.aspx;WebsiteCredentialsView.aspx;LogoutHandler.ashx;DownloadExpense.ashx;UploadImageHandler.ashx;Web.config;PermDump.ashx;blank.aspx;login.aspx;SwitchUser.aspx;qaqc_qahome.aspx;qaqc_qchome.aspx;qaqc_qchome_rpt.aspx;qaqc_qcinspector_rpt_.aspx
+CollectFilesFromIntermediateSatelliteAssembliesWithTargetPath:
+  Gather all files from Project output (IntermediateSatelliteAssembliesWithTargetPath). Adding:
+CollectFilesFromReference:
+  Gather all files from Project items @(ReferenceCopyLocalPaths,ReferenceComWrappersToCopyLocal,ResolvedIsolatedComModules,_DeploymentLooseManifestFile,NativeReferenceFile).
+CollectFilesFromAllExtraReferenceFiles:
+  Gather all files from Project items @(AllExtraReferenceFiles). Adding:
+CollectFilesFrom_SourceItemsToCopyToOutputDirectory:
+  Gather all files from Project items @(_SourceItemsToCopyToOutputDirectoryAlways,_SourceItemsToCopyToOutputDirectory). Adding:
+  bin\NLog.config;bin\roslyn\csc.exe;bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll;bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll;bin\roslyn\Microsoft.CodeAnalysis.dll;bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll;bin\roslyn\Microsoft.CSharp.Core.targets;bin\roslyn\Microsoft.VisualBasic.Core.targets;bin\roslyn\System.Collections.Immutable.dll;bin\roslyn\System.Reflection.Metadata.dll;bin\roslyn\vbc.exe;bin\roslyn\VBCSCompiler.exe;bin\roslyn\VBCSCompiler.exe.config
+CollectFilesFrom_binDeployableAssemblies:
+  Gather all files from Project items @(_binDeployableAssemblies). Adding:
+PipelineCollectFilesPhase:
+  Publish Pipeline Collect Files Phase
+ExcludeGeneratedDebugSymbol:
+  Exclude All Debug Symbols
+PreTransformWebConfig:
+  Found The following for Config tranformation:
+  Web.config
+  Creating directory "C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\TransformWebConfig\transformed\UploadedFiles\ITSM\".
+  Copying Web.config to obj\Release\TransformWebConfig\original\Web.config.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\Web.Release.config to obj\Release\TransformWebConfig\assist\Web.config.
+TransformWebConfigCore:
+  Transforming Source File: C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\Web.config
+    Applying Transform File: C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\Web.Release.config
+    Output File: obj\Release\TransformWebConfig\transformed\Web.config
+  Transformation succeeded
+PostTransformWebConfig:
+  Transformed Web.config using C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\Web.Release.config into obj\Release\TransformWebConfig\transformed\Web.config.
+PreProfileTransformWebConfig:
+  Creating directory "C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\ProfileTransformWebConfig\transformed\UploadedFiles\ITSM\".
+PipelineTransformPhase:
+  Publish Pipeline Transform Phase
+CopyAllFilesToSingleFolderForAspNetCompileMerge:
+  Creating directory "obj\Release\AspnetCompileMerge\Source".
+  Copying all files to temporary location below for package/publish:
+  obj\Release\AspnetCompileMerge\Source.
+  Copying bin\AnmolDristi.dll to obj\Release\AspnetCompileMerge\Source\bin\AnmolDristi.dll.
+  Copying 404.aspx to obj\Release\AspnetCompileMerge\Source\404.aspx.
+  Copying Aata_Maida_Approval.aspx to obj\Release\AspnetCompileMerge\Source\Aata_Maida_Approval.aspx.
+  Copying Aata_Maida_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\Aata_Maida_Detailed.aspx.
+  Copying Aata_Maida_Form.aspx to obj\Release\AspnetCompileMerge\Source\Aata_Maida_Form.aspx.
+  Copying aata_maida_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\aata_maida_frmctrl.aspx.
+  Copying Aata_Maida_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\Aata_Maida_Submitter.aspx.
+  Copying AccessDenied.aspx to obj\Release\AspnetCompileMerge\Source\AccessDenied.aspx.
+  Copying AddMachine.aspx to obj\Release\AspnetCompileMerge\Source\AddMachine.aspx.
+  Copying add_branch.aspx to obj\Release\AspnetCompileMerge\Source\add_branch.aspx.
+  Copying add_brandtypes.aspx to obj\Release\AspnetCompileMerge\Source\add_brandtypes.aspx.
+  Copying add_company.aspx to obj\Release\AspnetCompileMerge\Source\add_company.aspx.
+  Copying add_plants.aspx to obj\Release\AspnetCompileMerge\Source\add_plants.aspx.
+  Copying add_plant_lines.aspx to obj\Release\AspnetCompileMerge\Source\add_plant_lines.aspx.
+  Copying add_prodcategory.aspx to obj\Release\AspnetCompileMerge\Source\add_prodcategory.aspx.
+  Copying add_prod_plants.aspx to obj\Release\AspnetCompileMerge\Source\add_prod_plants.aspx.
+  Copying add_region.aspx to obj\Release\AspnetCompileMerge\Source\add_region.aspx.
+  Copying add_users.aspx to obj\Release\AspnetCompileMerge\Source\add_users.aspx.
+  Copying AdminBatches.aspx to obj\Release\AspnetCompileMerge\Source\AdminBatches.aspx.
+  Copying ApprovedClaimsView.aspx to obj\Release\AspnetCompileMerge\Source\ApprovedClaimsView.aspx.
+  Copying apps.aspx to obj\Release\AspnetCompileMerge\Source\apps.aspx.
+  Copying app_qc_inspectorreport.aspx to obj\Release\AspnetCompileMerge\Source\app_qc_inspectorreport.aspx.
+  Copying bopp_tape.aspx to obj\Release\AspnetCompileMerge\Source\bopp_tape.aspx.
+  Copying bopp_tape_approval.aspx to obj\Release\AspnetCompileMerge\Source\bopp_tape_approval.aspx.
+  Copying bopp_tape_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\bopp_tape_Detailed.aspx.
+  Copying bopp_tape_View.aspx to obj\Release\AspnetCompileMerge\Source\bopp_tape_View.aspx.
+  Copying ccp_checklist.aspx to obj\Release\AspnetCompileMerge\Source\ccp_checklist.aspx.
+  Copying CCP_Checklist_detailed.aspx to obj\Release\AspnetCompileMerge\Source\CCP_Checklist_detailed.aspx.
+  Copying ClaimsApproval_v2.aspx to obj\Release\AspnetCompileMerge\Source\ClaimsApproval_v2.aspx.
+  Copying ClaimsSubmitted.aspx to obj\Release\AspnetCompileMerge\Source\ClaimsSubmitted.aspx.
+  Copying Claims_Config.aspx to obj\Release\AspnetCompileMerge\Source\Claims_Config.aspx.
+  Copying CorrugatedBoardBoxReport.aspx to obj\Release\AspnetCompileMerge\Source\CorrugatedBoardBoxReport.aspx.
+  Copying CorrugatedBoardBox_Approval.aspx to obj\Release\AspnetCompileMerge\Source\CorrugatedBoardBox_Approval.aspx.
+  Copying CorrugatedBoardBox_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\CorrugatedBoardBox_Detailed.aspx.
+  Copying CorrugatedBoardBox_View.aspx to obj\Release\AspnetCompileMerge\Source\CorrugatedBoardBox_View.aspx.
+  Copying Critical_Incident_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\Critical_Incident_Detailed.aspx.
+  Copying Critical_Incident_ViewPage.aspx to obj\Release\AspnetCompileMerge\Source\Critical_Incident_ViewPage.aspx.
+  Copying critical_quality_report.aspx to obj\Release\AspnetCompileMerge\Source\critical_quality_report.aspx.
+  Copying ITSM\UI\CreateTicket.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\CreateTicket.aspx.
+  Copying ITSM\UI\TicketList.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\TicketList.aspx.
+  Copying ITSM\UI\TicketDetail.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\TicketDetail.aspx.
+  Copying ITSM\UI\DownloadAttachment.ashx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\DownloadAttachment.ashx.
+  Copying UploadedFiles\ITSM\web.config to obj\Release\AspnetCompileMerge\Source\UploadedFiles\ITSM\web.config.
+  Copying ITSM\UI\ApprovalConfig.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\ApprovalConfig.aspx.
+  Copying ITSM\UI\CategoryConfig.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\CategoryConfig.aspx.
+  Copying ITSM\UI\SupportGroupConfig.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\SupportGroupConfig.aspx.
+  Copying ITSM\UI\SlaConfig.aspx to obj\Release\AspnetCompileMerge\Source\ITSM\UI\SlaConfig.aspx.
+  Copying ITSM\MENU_INTEGRATION.md to obj\Release\AspnetCompileMerge\Source\ITSM\MENU_INTEGRATION.md.
+  Copying datamastering_home.aspx to obj\Release\AspnetCompileMerge\Source\datamastering_home.aspx.
+  Copying DebugPermissions.aspx to obj\Release\AspnetCompileMerge\Source\DebugPermissions.aspx.
+  Copying DeviceTransfer.aspx to obj\Release\AspnetCompileMerge\Source\DeviceTransfer.aspx.
+  Copying EditEmployee.aspx to obj\Release\AspnetCompileMerge\Source\EditEmployee.aspx.
+  Copying FinalCbbWtVM.aspx to obj\Release\AspnetCompileMerge\Source\FinalCbbWtVM.aspx.
+  Copying Final_CBB_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\Final_CBB_Detailed.aspx.
+  Copying Form_Approval_Matrix.aspx to obj\Release\AspnetCompileMerge\Source\Form_Approval_Matrix.aspx.
+  Copying Form_Master.aspx to obj\Release\AspnetCompileMerge\Source\Form_Master.aspx.
+  Copying Global.asax to obj\Release\AspnetCompileMerge\Source\Global.asax.
+  Copying global_formctrl.aspx to obj\Release\AspnetCompileMerge\Source\global_formctrl.aspx.
+  Copying heartbeat.aspx to obj\Release\AspnetCompileMerge\Source\heartbeat.aspx.
+  Copying home.aspx to obj\Release\AspnetCompileMerge\Source\home.aspx.
+  Copying HrmsBatchManager.aspx to obj\Release\AspnetCompileMerge\Source\HrmsBatchManager.aspx.
+  Copying HrmsDataImport.aspx to obj\Release\AspnetCompileMerge\Source\HrmsDataImport.aspx.
+  Copying ImportCsv.aspx to obj\Release\AspnetCompileMerge\Source\ImportCsv.aspx.
+  Copying LeakAndSlant_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\LeakAndSlant_Detailed.aspx.
+  Copying leak_test.aspx to obj\Release\AspnetCompileMerge\Source\leak_test.aspx.
+  Copying ManageEmployeeTolerance.aspx to obj\Release\AspnetCompileMerge\Source\ManageEmployeeTolerance.aspx.
+  Copying ManagePolicyException.aspx to obj\Release\AspnetCompileMerge\Source\ManagePolicyException.aspx.
+  Copying ManageExpenseSettings.aspx to obj\Release\AspnetCompileMerge\Source\ManageExpenseSettings.aspx.
+  Copying MyClaimsView.aspx to obj\Release\AspnetCompileMerge\Source\MyClaimsView.aspx.
+  Copying MyClaimsView_v2.aspx to obj\Release\AspnetCompileMerge\Source\MyClaimsView_v2.aspx.
+  Copying New_User.aspx to obj\Release\AspnetCompileMerge\Source\New_User.aspx.
+  Copying Oven_Report_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\Oven_Report_Detailed.aspx.
+  Copying overwrap_approval.aspx to obj\Release\AspnetCompileMerge\Source\overwrap_approval.aspx.
+  Copying overwrap_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\overwrap_Detailed.aspx.
+  Copying PermissionList.aspx to obj\Release\AspnetCompileMerge\Source\PermissionList.aspx.
+  Copying PM_LaminateTesting.aspx to obj\Release\AspnetCompileMerge\Source\PM_LaminateTesting.aspx.
+  Copying PM_Laminate_Approval.aspx to obj\Release\AspnetCompileMerge\Source\PM_Laminate_Approval.aspx.
+  Copying PM_Laminate_FinalApproval.aspx to obj\Release\AspnetCompileMerge\Source\PM_Laminate_FinalApproval.aspx.
+  Copying PM_Laminate_Report.aspx to obj\Release\AspnetCompileMerge\Source\PM_Laminate_Report.aspx.
+  Copying PolicyMatrixAdmin.aspx to obj\Release\AspnetCompileMerge\Source\PolicyMatrixAdmin.aspx.
+  Copying preDispatchVM.aspx to obj\Release\AspnetCompileMerge\Source\preDispatchVM.aspx.
+  Copying Pre_Dispatch_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\Pre_Dispatch_Detailed.aspx.
+  Copying Process_Approval.aspx to obj\Release\AspnetCompileMerge\Source\Process_Approval.aspx.
+  Copying Process_FinalApproval.aspx to obj\Release\AspnetCompileMerge\Source\Process_FinalApproval.aspx.
+  Copying Process_Report.aspx to obj\Release\AspnetCompileMerge\Source\Process_Report.aspx.
+  Copying prod_misc.aspx to obj\Release\AspnetCompileMerge\Source\prod_misc.aspx.
+  Copying prod_misc_rpts.aspx to obj\Release\AspnetCompileMerge\Source\prod_misc_rpts.aspx.
+  Copying PVC_Tray.aspx to obj\Release\AspnetCompileMerge\Source\PVC_Tray.aspx.
+  Copying PVC_Tray_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\PVC_Tray_Detailed.aspx.
+  Copying PVC_Tray_ViewPage.aspx to obj\Release\AspnetCompileMerge\Source\PVC_Tray_ViewPage.aspx.
+  Copying pwdchange.aspx to obj\Release\AspnetCompileMerge\Source\pwdchange.aspx.
+  Copying qaqc_add_users.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_add_users.aspx.
+  Copying qaqc_leaktest_rev1.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_leaktest_rev1.aspx.
+  Copying qaqc_mst_sku.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_mst_sku.aspx.
+  Copying packages.config to obj\Release\AspnetCompileMerge\Source\packages.config.
+  Copying qaqc_home.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_home.aspx.
+  Copying qaqc_inspector_rpt.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_inspector_rpt.aspx.
+  Copying Dristi.Master to obj\Release\AspnetCompileMerge\Source\Dristi.Master.
+  Copying qaqc_oven_report.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_oven_report.aspx.
+  Copying qaqc_oven_viewpage.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_oven_viewpage.aspx.
+  Copying qaqc_overwrap.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_overwrap.aspx.
+  Copying qaqc_packet_weight.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_packet_weight.aspx.
+  Copying qaqc_packet_weight_view.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_packet_weight_view.aspx.
+  Copying qaqc_pcr_analytics.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_pcr_analytics.aspx.
+  Copying qaqc_pre_dispatch_QI_Report.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_pre_dispatch_QI_Report.aspx.
+  Copying qaqc_process_rpt.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_process_rpt.aspx.
+  Copying qaqc_qaapprovals.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qaapprovals.aspx.
+  Copying qaqc_qahome_rpt.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qahome_rpt.aspx.
+  Copying qaqc_qcapprovals.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qcapprovals.aspx.
+  Copying qaqc_qcinspector_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qcinspector_frmctrl.aspx.
+  Copying qaqc_qci_analtics.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qci_analtics.aspx.
+  Copying qaqc_rotaryline_approval.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_rotaryline_approval.aspx.
+  Copying qaqc_rotaryline_detailview.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_rotaryline_detailview.aspx.
+  Copying qaqc_rotaryline_view.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_rotaryline_view.aspx.
+  Copying qaqc_rotary_line.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_rotary_line.aspx.
+  Copying qa_qc_FinalCbbWtReport.aspx to obj\Release\AspnetCompileMerge\Source\qa_qc_FinalCbbWtReport.aspx.
+  Copying qualitydatamastering_home.aspx to obj\Release\AspnetCompileMerge\Source\qualitydatamastering_home.aspx.
+  Copying redirect.aspx to obj\Release\AspnetCompileMerge\Source\redirect.aspx.
+  Copying ReloadSessionPerms.aspx to obj\Release\AspnetCompileMerge\Source\ReloadSessionPerms.aspx.
+  Copying RM_Class2.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class2.aspx.
+  Copying RM_Class2_Approval.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class2_Approval.aspx.
+  Copying RM_Class2_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class2_Detailed.aspx.
+  Copying RM_Class2_FrmCtrl.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class2_FrmCtrl.aspx.
+  Copying RM_Class2_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class2_Submitter.aspx.
+  Copying RM_Class5.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class5.aspx.
+  Copying RM_Class_1.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_1.aspx.
+  Copying RM_Class_1_Approval.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_1_Approval.aspx.
+  Copying RM_Class_1_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_1_Detailed.aspx.
+  Copying rm_class_1_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\rm_class_1_frmctrl.aspx.
+  Copying RM_Class_1_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_1_Submitter.aspx.
+  Copying RM_Class_3.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_3.aspx.
+  Copying RM_Class_3_Approval.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_3_Approval.aspx.
+  Copying RM_Class_3_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_3_Detailed.aspx.
+  Copying rm_class_3_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\rm_class_3_frmctrl.aspx.
+  Copying RM_Class_3_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_3_Submitter.aspx.
+  Copying RM_Class_4.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_4.aspx.
+  Copying RM_Class_4_Approval.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_4_Approval.aspx.
+  Copying RM_Class_4_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_4_Detailed.aspx.
+  Copying rm_class_4_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\rm_class_4_frmctrl.aspx.
+  Copying RM_Class_4_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_4_Submitter.aspx.
+  Copying RM_Class_5.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_5.aspx.
+  Copying RM_Class_5_Approval.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_5_Approval.aspx.
+  Copying RM_Class_5_Detailed.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_5_Detailed.aspx.
+  Copying rm_class_5_frmctrl.aspx to obj\Release\AspnetCompileMerge\Source\rm_class_5_frmctrl.aspx.
+  Copying RM_Class_5_Submitter.aspx to obj\Release\AspnetCompileMerge\Source\RM_Class_5_Submitter.aspx.
+  Copying RoleList.aspx to obj\Release\AspnetCompileMerge\Source\RoleList.aspx.
+  Copying RolePermissionAudit.aspx to obj\Release\AspnetCompileMerge\Source\RolePermissionAudit.aspx.
+  Copying RolePermissionManager.aspx to obj\Release\AspnetCompileMerge\Source\RolePermissionManager.aspx.
+  Copying RouteDistanceCalculation.aspx to obj\Release\AspnetCompileMerge\Source\RouteDistanceCalculation.aspx.
+  Copying SalesMonthlyReview.aspx to obj\Release\AspnetCompileMerge\Source\SalesMonthlyReview.aspx.
+  Copying Scripts\claims-ux-stabilization.js to obj\Release\AspnetCompileMerge\Source\Scripts\claims-ux-stabilization.js.
+  Copying Scripts\HrmsBatchManager.js to obj\Release\AspnetCompileMerge\Source\Scripts\HrmsBatchManager.js.
+  Copying css\HrmsBatchManager.css to obj\Release\AspnetCompileMerge\Source\css\HrmsBatchManager.css.
+  Copying Controls\HrmsSyncInfoPanel.ascx to obj\Release\AspnetCompileMerge\Source\Controls\HrmsSyncInfoPanel.ascx.
+  Copying SubmitClaim.aspx to obj\Release\AspnetCompileMerge\Source\SubmitClaim.aspx.
+  Copying UiControlMapper.aspx to obj\Release\AspnetCompileMerge\Source\UiControlMapper.aspx.
+  Copying UserRoleAudit.aspx to obj\Release\AspnetCompileMerge\Source\UserRoleAudit.aspx.
+  Copying UserRoleManager.aspx to obj\Release\AspnetCompileMerge\Source\UserRoleManager.aspx.
+  Copying ViewUiControlMappings.aspx to obj\Release\AspnetCompileMerge\Source\ViewUiControlMappings.aspx.
+  Copying viewusers.aspx to obj\Release\AspnetCompileMerge\Source\viewusers.aspx.
+  Copying VMS_AdminPending.aspx to obj\Release\AspnetCompileMerge\Source\VMS_AdminPending.aspx.
+  Copying VMS_DigitalPass.aspx to obj\Release\AspnetCompileMerge\Source\VMS_DigitalPass.aspx.
+  Copying VMS_GateScanner.aspx to obj\Release\AspnetCompileMerge\Source\VMS_GateScanner.aspx.
+  Copying VMS_HostQuickLogin.aspx to obj\Release\AspnetCompileMerge\Source\VMS_HostQuickLogin.aspx.
+  Copying VMS_MyVisitors.aspx to obj\Release\AspnetCompileMerge\Source\VMS_MyVisitors.aspx.
+  Copying VMS_MyVisits.aspx to obj\Release\AspnetCompileMerge\Source\VMS_MyVisits.aspx.
+  Copying VMS_OrganizationDetails.aspx to obj\Release\AspnetCompileMerge\Source\VMS_OrganizationDetails.aspx.
+  Copying VMS_ReceptionistLogs.aspx to obj\Release\AspnetCompileMerge\Source\VMS_ReceptionistLogs.aspx.
+  Copying VMS_Registration.aspx to obj\Release\AspnetCompileMerge\Source\VMS_Registration.aspx.
+  Copying VMS_SelfLogin.aspx to obj\Release\AspnetCompileMerge\Source\VMS_SelfLogin.aspx.
+  Copying vm_ccp_checklist.aspx to obj\Release\AspnetCompileMerge\Source\vm_ccp_checklist.aspx.
+  Copying vm_leak_test.aspx to obj\Release\AspnetCompileMerge\Source\vm_leak_test.aspx.
+  Copying vm_overwrap.aspx to obj\Release\AspnetCompileMerge\Source\vm_overwrap.aspx.
+  Copying vw_app_qcireport.aspx to obj\Release\AspnetCompileMerge\Source\vw_app_qcireport.aspx.
+  Copying NLog.config to obj\Release\AspnetCompileMerge\Source\NLog.config.
+  Copying ApplicationInsights.config to obj\Release\AspnetCompileMerge\Source\ApplicationInsights.config.
+  Copying .bowerrc to obj\Release\AspnetCompileMerge\Source\.bowerrc.
+  Copying WebData\anmolaing.png to obj\Release\AspnetCompileMerge\Source\WebData\anmolaing.png.
+  Copying WebData\anmolgurukul.png to obj\Release\AspnetCompileMerge\Source\WebData\anmolgurukul.png.
+  Copying WebData\Anmol_Logo.png to obj\Release\AspnetCompileMerge\Source\WebData\Anmol_Logo.png.
+  Copying WebData\anmol_logo_GPTW.jpg to obj\Release\AspnetCompileMerge\Source\WebData\anmol_logo_GPTW.jpg.
+  Copying WebData\approval.jpg to obj\Release\AspnetCompileMerge\Source\WebData\approval.jpg.
+  Copying WebData\confbook.png to obj\Release\AspnetCompileMerge\Source\WebData\confbook.png.
+  Copying WebData\crm.jpg to obj\Release\AspnetCompileMerge\Source\WebData\crm.jpg.
+  Copying WebData\crm.png to obj\Release\AspnetCompileMerge\Source\WebData\crm.png.
+  Copying WebData\crossgif.gif to obj\Release\AspnetCompileMerge\Source\WebData\crossgif.gif.
+  Copying WebData\Internal\bank.jpg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\bank.jpg.
+  Copying WebData\Internal\crossgif.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\crossgif.gif.
+  Copying WebData\Internal\cross_icon.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\cross_icon.png.
+  Copying WebData\Internal\delete_icon.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\delete_icon.png.
+  Copying WebData\Internal\DoneRight.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\DoneRight.gif.
+  Copying WebData\Internal\edit.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\edit.png.
+  Copying WebData\Internal\fi-sr-cross-circle.svg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\fi-sr-cross-circle.svg.
+  Copying WebData\Internal\fi-sr-disk.svg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\fi-sr-disk.svg.
+  Copying WebData\Internal\fi-sr-pencil.svg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\fi-sr-pencil.svg.
+  Copying WebData\Internal\fi-sr-trash.svg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\fi-sr-trash.svg.
+  Copying WebData\Internal\Hourglass.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\Hourglass.gif.
+  Copying WebData\Internal\pending.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\pending.png.
+  Copying WebData\Internal\piggy.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\piggy.png.
+  Copying WebData\Internal\printer.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\printer.png.
+  Copying WebData\Internal\right.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\right.png.
+  Copying WebData\Internal\rightarrow.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\rightarrow.gif.
+  Copying WebData\Internal\SingleTick.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\SingleTick.gif.
+  Copying WebData\Internal\success_gif.gif to obj\Release\AspnetCompileMerge\Source\WebData\Internal\success_gif.gif.
+  Copying WebData\Internal\tick-icon.png to obj\Release\AspnetCompileMerge\Source\WebData\Internal\tick-icon.png.
+  Copying WebData\Internal\view.svg to obj\Release\AspnetCompileMerge\Source\WebData\Internal\view.svg.
+  Copying WebData\itop-logo-external.png to obj\Release\AspnetCompileMerge\Source\WebData\itop-logo-external.png.
+  Copying WebData\No_Image.jpg to obj\Release\AspnetCompileMerge\Source\WebData\No_Image.jpg.
+  Copying WebData\PrimarySales.png to obj\Release\AspnetCompileMerge\Source\WebData\PrimarySales.png.
+  Copying WebData\qaqc.png to obj\Release\AspnetCompileMerge\Source\WebData\qaqc.png.
+  Copying WebData\sales.png to obj\Release\AspnetCompileMerge\Source\WebData\sales.png.
+  Copying WebData\sapfiori.png to obj\Release\AspnetCompileMerge\Source\WebData\sapfiori.png.
+  Copying WebData\SecondarySales.png to obj\Release\AspnetCompileMerge\Source\WebData\SecondarySales.png.
+  Copying WebData\SingleTick.gif to obj\Release\AspnetCompileMerge\Source\WebData\SingleTick.gif.
+  Copying WebData\success_gif.gif to obj\Release\AspnetCompileMerge\Source\WebData\success_gif.gif.
+  Copying WebData\tada.jpg to obj\Release\AspnetCompileMerge\Source\WebData\tada.jpg.
+  Copying WebData\TertiarySales.png to obj\Release\AspnetCompileMerge\Source\WebData\TertiarySales.png.
+  Copying WebData\vault.jpg to obj\Release\AspnetCompileMerge\Source\WebData\vault.jpg.
+  Copying WebData\webdatacapture.jpg to obj\Release\AspnetCompileMerge\Source\WebData\webdatacapture.jpg.
+  Copying WebData\webtos.png to obj\Release\AspnetCompileMerge\Source\WebData\webtos.png.
+  Copying webdetails.aspx to obj\Release\AspnetCompileMerge\Source\webdetails.aspx.
+  Copying WebsiteCredentialsView.aspx to obj\Release\AspnetCompileMerge\Source\WebsiteCredentialsView.aspx.
+  Copying LogoutHandler.ashx to obj\Release\AspnetCompileMerge\Source\LogoutHandler.ashx.
+  Copying DownloadExpense.ashx to obj\Release\AspnetCompileMerge\Source\DownloadExpense.ashx.
+  Copying UploadImageHandler.ashx to obj\Release\AspnetCompileMerge\Source\UploadImageHandler.ashx.
+  Copying PermDump.ashx to obj\Release\AspnetCompileMerge\Source\PermDump.ashx.
+  Copying blank.aspx to obj\Release\AspnetCompileMerge\Source\blank.aspx.
+  Copying login.aspx to obj\Release\AspnetCompileMerge\Source\login.aspx.
+  Copying SwitchUser.aspx to obj\Release\AspnetCompileMerge\Source\SwitchUser.aspx.
+  Copying qaqc_qahome.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qahome.aspx.
+  Copying qaqc_qchome.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qchome.aspx.
+  Copying qaqc_qchome_rpt.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qchome_rpt.aspx.
+  Copying qaqc_qcinspector_rpt_.aspx to obj\Release\AspnetCompileMerge\Source\qaqc_qcinspector_rpt_.aspx.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\BouncyCastle.Cryptography.2.6.2\lib\net461\BouncyCastle.Cryptography.dll to obj\Release\AspnetCompileMerge\Source\bin\BouncyCastle.Cryptography.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\ClosedXML.0.94.2\lib\net46\ClosedXML.dll to obj\Release\AspnetCompileMerge\Source\bin\ClosedXML.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\CsvHelper.33.1.0\lib\net48\CsvHelper.dll to obj\Release\AspnetCompileMerge\Source\bin\CsvHelper.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\DocumentFormat.OpenXml.2.7.2\lib\net46\DocumentFormat.OpenXml.dll to obj\Release\AspnetCompileMerge\Source\bin\DocumentFormat.OpenXml.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\EntityFramework.6.4.4\lib\net45\EntityFramework.dll to obj\Release\AspnetCompileMerge\Source\bin\EntityFramework.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\EntityFramework.6.4.4\lib\net45\EntityFramework.SqlServer.dll to obj\Release\AspnetCompileMerge\Source\bin\EntityFramework.SqlServer.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\EPPlus.4.5.3.3\lib\net40\EPPlus.dll to obj\Release\AspnetCompileMerge\Source\bin\EPPlus.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\ExcelNumberFormat.1.0.3\lib\net20\ExcelNumberFormat.dll to obj\Release\AspnetCompileMerge\Source\bin\ExcelNumberFormat.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\FastMember.1.3.0\lib\net45\FastMember.dll to obj\Release\AspnetCompileMerge\Source\bin\FastMember.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\iTextSharp.5.5.13.5\lib\net461\itextsharp.dll to obj\Release\AspnetCompileMerge\Source\bin\itextsharp.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.Agent.Intercept.2.4.0\lib\net45\Microsoft.AI.Agent.Intercept.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.Agent.Intercept.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.DependencyCollector.2.9.0\lib\net45\Microsoft.AI.DependencyCollector.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.DependencyCollector.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.PerfCounterCollector.2.9.0\lib\net45\Microsoft.AI.PerfCounterCollector.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.PerfCounterCollector.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.WindowsServer.TelemetryChannel.2.9.0\lib\net45\Microsoft.AI.ServerTelemetryChannel.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.ServerTelemetryChannel.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.Web.2.9.0\lib\net45\Microsoft.AI.Web.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.Web.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.WindowsServer.2.9.0\lib\net45\Microsoft.AI.WindowsServer.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.AI.WindowsServer.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.2.22.0\lib\net46\Microsoft.ApplicationInsights.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.ApplicationInsights.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.ApplicationInsights.NLogTarget.2.22.0\lib\net452\Microsoft.ApplicationInsights.NLogTarget.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.ApplicationInsights.NLogTarget.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Bcl.AsyncInterfaces.8.0.0\lib\net462\Microsoft.Bcl.AsyncInterfaces.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.Bcl.AsyncInterfaces.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Bcl.HashCode.1.1.1\lib\net461\Microsoft.Bcl.HashCode.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.Bcl.HashCode.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.1.0.0\lib\net45\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll to obj\Release\AspnetCompileMerge\Source\bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Newtonsoft.Json.13.0.3\lib\net45\Newtonsoft.Json.dll to obj\Release\AspnetCompileMerge\Source\bin\Newtonsoft.Json.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\NLog.5.3.4\lib\net46\NLog.dll to obj\Release\AspnetCompileMerge\Source\bin\NLog.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\QRCoder.1.8.0\lib\net40\QRCoder.dll to obj\Release\AspnetCompileMerge\Source\bin\QRCoder.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Buffers.4.5.1\lib\net461\System.Buffers.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Buffers.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Diagnostics.DiagnosticSource.5.0.0\lib\net46\System.Diagnostics.DiagnosticSource.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Diagnostics.DiagnosticSource.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.IO.FileSystem.Primitives.4.0.1\lib\net46\System.IO.FileSystem.Primitives.dll to obj\Release\AspnetCompileMerge\Source\bin\System.IO.FileSystem.Primitives.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.IO.Packaging.4.0.0\lib\net46\System.IO.Packaging.dll to obj\Release\AspnetCompileMerge\Source\bin\System.IO.Packaging.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Memory.4.5.4\lib\net461\System.Memory.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Memory.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Numerics.Vectors.4.5.0\lib\net46\System.Numerics.Vectors.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Numerics.Vectors.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Runtime.CompilerServices.Unsafe.5.0.0\lib\net45\System.Runtime.CompilerServices.Unsafe.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Runtime.CompilerServices.Unsafe.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\System.Threading.Tasks.Extensions.4.5.4\lib\net461\System.Threading.Tasks.Extensions.dll to obj\Release\AspnetCompileMerge\Source\bin\System.Threading.Tasks.Extensions.dll.
+  Copying obj\Release\Interop.zkemkeeper.dll to obj\Release\AspnetCompileMerge\Source\bin\Interop.zkemkeeper.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\NLog.config to obj\Release\AspnetCompileMerge\Source\bin\NLog.config.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\csc.exe to obj\Release\AspnetCompileMerge\Source\bin\roslyn\csc.exe.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.Build.Tasks.CodeAnalysis.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.CodeAnalysis.CSharp.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.CodeAnalysis.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.CodeAnalysis.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.CodeAnalysis.VisualBasic.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.CSharp.Core.targets to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.CSharp.Core.targets.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\Microsoft.VisualBasic.Core.targets to obj\Release\AspnetCompileMerge\Source\bin\roslyn\Microsoft.VisualBasic.Core.targets.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\System.Collections.Immutable.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\System.Collections.Immutable.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\System.Reflection.Metadata.dll to obj\Release\AspnetCompileMerge\Source\bin\roslyn\System.Reflection.Metadata.dll.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\vbc.exe to obj\Release\AspnetCompileMerge\Source\bin\roslyn\vbc.exe.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\VBCSCompiler.exe to obj\Release\AspnetCompileMerge\Source\bin\roslyn\VBCSCompiler.exe.
+  Copying C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\packages\Microsoft.Net.Compilers.1.0.0\tools\VBCSCompiler.exe.config to obj\Release\AspnetCompileMerge\Source\bin\roslyn\VBCSCompiler.exe.config.
+  Copying obj\Release\TransformWebConfig\transformed\Web.config to obj\Release\AspnetCompileMerge\Source\Web.config.
+AspNetPreCompile:
+  C:\Windows\Microsoft.NET\Framework\v4.0.30319\aspnet_compiler.exe -v / -p C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\AspnetCompileMerge\Source -u -c C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\AspnetCompileMerge\TempBuildDir 
+ASPNETCOMPILER : warning : The following assembly has dependencies on a version of the .NET Framework that is higher than the target and might not load correctly during runtime causing a failure: AnmolDristi, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null. The dependencies are: System.Net.Http, Version=4.2.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a. You should either ensure that the dependent assembly is correct for the target framework, or ensure that the target framework you are addressing is that of the dependent assembly. [C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj]
+ASPNETCOMPILER : warning : The following assembly has dependencies on a version of the .NET Framework that is higher than the target and might not load correctly during runtime causing a failure: Microsoft.AI.WindowsServer, Version=2.9.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35. The dependencies are: System.Net.Http, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a. You should either ensure that the dependent assembly is correct for the target framework, or ensure that the target framework you are addressing is that of the dependent assembly. [C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj]
+PipelineAspNetCompileMergePhase:
+  Publish Pipeline AspnetCompileMerge Phase
+CopyAllFilesToSingleFolderForPackage:
+  Creating directory "obj\Release\Package\PackageTmp".
+  Copying all files to temporary location below for package/publish:
+  obj\Release\Package\PackageTmp.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PrecompiledApp.config to obj\Release\Package\PackageTmp\PrecompiledApp.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\App_global.asax.compiled to obj\Release\Package\PackageTmp\bin\App_global.asax.compiled.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\App_global.asax.dll to obj\Release\Package\PackageTmp\bin\App_global.asax.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\AnmolDristi.dll to obj\Release\Package\PackageTmp\bin\AnmolDristi.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\404.aspx to obj\Release\Package\PackageTmp\404.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Aata_Maida_Approval.aspx to obj\Release\Package\PackageTmp\Aata_Maida_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Aata_Maida_Detailed.aspx to obj\Release\Package\PackageTmp\Aata_Maida_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Aata_Maida_Form.aspx to obj\Release\Package\PackageTmp\Aata_Maida_Form.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\aata_maida_frmctrl.aspx to obj\Release\Package\PackageTmp\aata_maida_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Aata_Maida_Submitter.aspx to obj\Release\Package\PackageTmp\Aata_Maida_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\AccessDenied.aspx to obj\Release\Package\PackageTmp\AccessDenied.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\AddMachine.aspx to obj\Release\Package\PackageTmp\AddMachine.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_branch.aspx to obj\Release\Package\PackageTmp\add_branch.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_brandtypes.aspx to obj\Release\Package\PackageTmp\add_brandtypes.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_company.aspx to obj\Release\Package\PackageTmp\add_company.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_plants.aspx to obj\Release\Package\PackageTmp\add_plants.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_plant_lines.aspx to obj\Release\Package\PackageTmp\add_plant_lines.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_prodcategory.aspx to obj\Release\Package\PackageTmp\add_prodcategory.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_prod_plants.aspx to obj\Release\Package\PackageTmp\add_prod_plants.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_region.aspx to obj\Release\Package\PackageTmp\add_region.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\add_users.aspx to obj\Release\Package\PackageTmp\add_users.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\AdminBatches.aspx to obj\Release\Package\PackageTmp\AdminBatches.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ApprovedClaimsView.aspx to obj\Release\Package\PackageTmp\ApprovedClaimsView.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\apps.aspx to obj\Release\Package\PackageTmp\apps.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\app_qc_inspectorreport.aspx to obj\Release\Package\PackageTmp\app_qc_inspectorreport.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bopp_tape.aspx to obj\Release\Package\PackageTmp\bopp_tape.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bopp_tape_approval.aspx to obj\Release\Package\PackageTmp\bopp_tape_approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bopp_tape_Detailed.aspx to obj\Release\Package\PackageTmp\bopp_tape_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bopp_tape_View.aspx to obj\Release\Package\PackageTmp\bopp_tape_View.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ccp_checklist.aspx to obj\Release\Package\PackageTmp\ccp_checklist.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\CCP_Checklist_detailed.aspx to obj\Release\Package\PackageTmp\CCP_Checklist_detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ClaimsApproval_v2.aspx to obj\Release\Package\PackageTmp\ClaimsApproval_v2.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ClaimsSubmitted.aspx to obj\Release\Package\PackageTmp\ClaimsSubmitted.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Claims_Config.aspx to obj\Release\Package\PackageTmp\Claims_Config.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\CorrugatedBoardBoxReport.aspx to obj\Release\Package\PackageTmp\CorrugatedBoardBoxReport.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\CorrugatedBoardBox_Approval.aspx to obj\Release\Package\PackageTmp\CorrugatedBoardBox_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\CorrugatedBoardBox_Detailed.aspx to obj\Release\Package\PackageTmp\CorrugatedBoardBox_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\CorrugatedBoardBox_View.aspx to obj\Release\Package\PackageTmp\CorrugatedBoardBox_View.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Critical_Incident_Detailed.aspx to obj\Release\Package\PackageTmp\Critical_Incident_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Critical_Incident_ViewPage.aspx to obj\Release\Package\PackageTmp\Critical_Incident_ViewPage.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\critical_quality_report.aspx to obj\Release\Package\PackageTmp\critical_quality_report.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\CreateTicket.aspx to obj\Release\Package\PackageTmp\ITSM\UI\CreateTicket.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\TicketList.aspx to obj\Release\Package\PackageTmp\ITSM\UI\TicketList.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\TicketDetail.aspx to obj\Release\Package\PackageTmp\ITSM\UI\TicketDetail.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\DownloadAttachment.ashx to obj\Release\Package\PackageTmp\ITSM\UI\DownloadAttachment.ashx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\UploadedFiles\ITSM\web.config to obj\Release\Package\PackageTmp\UploadedFiles\ITSM\web.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\ApprovalConfig.aspx to obj\Release\Package\PackageTmp\ITSM\UI\ApprovalConfig.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\CategoryConfig.aspx to obj\Release\Package\PackageTmp\ITSM\UI\CategoryConfig.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\SupportGroupConfig.aspx to obj\Release\Package\PackageTmp\ITSM\UI\SupportGroupConfig.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\UI\SlaConfig.aspx to obj\Release\Package\PackageTmp\ITSM\UI\SlaConfig.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ITSM\MENU_INTEGRATION.md to obj\Release\Package\PackageTmp\ITSM\MENU_INTEGRATION.md.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\datamastering_home.aspx to obj\Release\Package\PackageTmp\datamastering_home.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\DebugPermissions.aspx to obj\Release\Package\PackageTmp\DebugPermissions.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\DeviceTransfer.aspx to obj\Release\Package\PackageTmp\DeviceTransfer.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\EditEmployee.aspx to obj\Release\Package\PackageTmp\EditEmployee.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\FinalCbbWtVM.aspx to obj\Release\Package\PackageTmp\FinalCbbWtVM.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Final_CBB_Detailed.aspx to obj\Release\Package\PackageTmp\Final_CBB_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Form_Approval_Matrix.aspx to obj\Release\Package\PackageTmp\Form_Approval_Matrix.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Form_Master.aspx to obj\Release\Package\PackageTmp\Form_Master.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\global_formctrl.aspx to obj\Release\Package\PackageTmp\global_formctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\heartbeat.aspx to obj\Release\Package\PackageTmp\heartbeat.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\home.aspx to obj\Release\Package\PackageTmp\home.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\HrmsBatchManager.aspx to obj\Release\Package\PackageTmp\HrmsBatchManager.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\HrmsDataImport.aspx to obj\Release\Package\PackageTmp\HrmsDataImport.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ImportCsv.aspx to obj\Release\Package\PackageTmp\ImportCsv.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\LeakAndSlant_Detailed.aspx to obj\Release\Package\PackageTmp\LeakAndSlant_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\leak_test.aspx to obj\Release\Package\PackageTmp\leak_test.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ManageEmployeeTolerance.aspx to obj\Release\Package\PackageTmp\ManageEmployeeTolerance.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ManagePolicyException.aspx to obj\Release\Package\PackageTmp\ManagePolicyException.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ManageExpenseSettings.aspx to obj\Release\Package\PackageTmp\ManageExpenseSettings.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\MyClaimsView.aspx to obj\Release\Package\PackageTmp\MyClaimsView.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\MyClaimsView_v2.aspx to obj\Release\Package\PackageTmp\MyClaimsView_v2.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\New_User.aspx to obj\Release\Package\PackageTmp\New_User.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Oven_Report_Detailed.aspx to obj\Release\Package\PackageTmp\Oven_Report_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\overwrap_approval.aspx to obj\Release\Package\PackageTmp\overwrap_approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\overwrap_Detailed.aspx to obj\Release\Package\PackageTmp\overwrap_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PermissionList.aspx to obj\Release\Package\PackageTmp\PermissionList.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PM_LaminateTesting.aspx to obj\Release\Package\PackageTmp\PM_LaminateTesting.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PM_Laminate_Approval.aspx to obj\Release\Package\PackageTmp\PM_Laminate_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PM_Laminate_FinalApproval.aspx to obj\Release\Package\PackageTmp\PM_Laminate_FinalApproval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PM_Laminate_Report.aspx to obj\Release\Package\PackageTmp\PM_Laminate_Report.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PolicyMatrixAdmin.aspx to obj\Release\Package\PackageTmp\PolicyMatrixAdmin.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\preDispatchVM.aspx to obj\Release\Package\PackageTmp\preDispatchVM.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Pre_Dispatch_Detailed.aspx to obj\Release\Package\PackageTmp\Pre_Dispatch_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Process_Approval.aspx to obj\Release\Package\PackageTmp\Process_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Process_FinalApproval.aspx to obj\Release\Package\PackageTmp\Process_FinalApproval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Process_Report.aspx to obj\Release\Package\PackageTmp\Process_Report.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\prod_misc.aspx to obj\Release\Package\PackageTmp\prod_misc.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\prod_misc_rpts.aspx to obj\Release\Package\PackageTmp\prod_misc_rpts.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PVC_Tray.aspx to obj\Release\Package\PackageTmp\PVC_Tray.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PVC_Tray_Detailed.aspx to obj\Release\Package\PackageTmp\PVC_Tray_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PVC_Tray_ViewPage.aspx to obj\Release\Package\PackageTmp\PVC_Tray_ViewPage.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\pwdchange.aspx to obj\Release\Package\PackageTmp\pwdchange.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_add_users.aspx to obj\Release\Package\PackageTmp\qaqc_add_users.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_leaktest_rev1.aspx to obj\Release\Package\PackageTmp\qaqc_leaktest_rev1.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_mst_sku.aspx to obj\Release\Package\PackageTmp\qaqc_mst_sku.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\packages.config to obj\Release\Package\PackageTmp\packages.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_home.aspx to obj\Release\Package\PackageTmp\qaqc_home.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_inspector_rpt.aspx to obj\Release\Package\PackageTmp\qaqc_inspector_rpt.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Dristi.Master to obj\Release\Package\PackageTmp\Dristi.Master.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_oven_report.aspx to obj\Release\Package\PackageTmp\qaqc_oven_report.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_oven_viewpage.aspx to obj\Release\Package\PackageTmp\qaqc_oven_viewpage.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_overwrap.aspx to obj\Release\Package\PackageTmp\qaqc_overwrap.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_packet_weight.aspx to obj\Release\Package\PackageTmp\qaqc_packet_weight.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_packet_weight_view.aspx to obj\Release\Package\PackageTmp\qaqc_packet_weight_view.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_pcr_analytics.aspx to obj\Release\Package\PackageTmp\qaqc_pcr_analytics.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_pre_dispatch_QI_Report.aspx to obj\Release\Package\PackageTmp\qaqc_pre_dispatch_QI_Report.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_process_rpt.aspx to obj\Release\Package\PackageTmp\qaqc_process_rpt.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qaapprovals.aspx to obj\Release\Package\PackageTmp\qaqc_qaapprovals.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qahome_rpt.aspx to obj\Release\Package\PackageTmp\qaqc_qahome_rpt.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qcapprovals.aspx to obj\Release\Package\PackageTmp\qaqc_qcapprovals.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qcinspector_frmctrl.aspx to obj\Release\Package\PackageTmp\qaqc_qcinspector_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qci_analtics.aspx to obj\Release\Package\PackageTmp\qaqc_qci_analtics.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_rotaryline_approval.aspx to obj\Release\Package\PackageTmp\qaqc_rotaryline_approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_rotaryline_detailview.aspx to obj\Release\Package\PackageTmp\qaqc_rotaryline_detailview.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_rotaryline_view.aspx to obj\Release\Package\PackageTmp\qaqc_rotaryline_view.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_rotary_line.aspx to obj\Release\Package\PackageTmp\qaqc_rotary_line.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qa_qc_FinalCbbWtReport.aspx to obj\Release\Package\PackageTmp\qa_qc_FinalCbbWtReport.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qualitydatamastering_home.aspx to obj\Release\Package\PackageTmp\qualitydatamastering_home.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\redirect.aspx to obj\Release\Package\PackageTmp\redirect.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ReloadSessionPerms.aspx to obj\Release\Package\PackageTmp\ReloadSessionPerms.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class2.aspx to obj\Release\Package\PackageTmp\RM_Class2.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class2_Approval.aspx to obj\Release\Package\PackageTmp\RM_Class2_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class2_Detailed.aspx to obj\Release\Package\PackageTmp\RM_Class2_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class2_FrmCtrl.aspx to obj\Release\Package\PackageTmp\RM_Class2_FrmCtrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class2_Submitter.aspx to obj\Release\Package\PackageTmp\RM_Class2_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class5.aspx to obj\Release\Package\PackageTmp\RM_Class5.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_1.aspx to obj\Release\Package\PackageTmp\RM_Class_1.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_1_Approval.aspx to obj\Release\Package\PackageTmp\RM_Class_1_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_1_Detailed.aspx to obj\Release\Package\PackageTmp\RM_Class_1_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\rm_class_1_frmctrl.aspx to obj\Release\Package\PackageTmp\rm_class_1_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_1_Submitter.aspx to obj\Release\Package\PackageTmp\RM_Class_1_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_3.aspx to obj\Release\Package\PackageTmp\RM_Class_3.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_3_Approval.aspx to obj\Release\Package\PackageTmp\RM_Class_3_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_3_Detailed.aspx to obj\Release\Package\PackageTmp\RM_Class_3_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\rm_class_3_frmctrl.aspx to obj\Release\Package\PackageTmp\rm_class_3_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_3_Submitter.aspx to obj\Release\Package\PackageTmp\RM_Class_3_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_4.aspx to obj\Release\Package\PackageTmp\RM_Class_4.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_4_Approval.aspx to obj\Release\Package\PackageTmp\RM_Class_4_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_4_Detailed.aspx to obj\Release\Package\PackageTmp\RM_Class_4_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\rm_class_4_frmctrl.aspx to obj\Release\Package\PackageTmp\rm_class_4_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_4_Submitter.aspx to obj\Release\Package\PackageTmp\RM_Class_4_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_5.aspx to obj\Release\Package\PackageTmp\RM_Class_5.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_5_Approval.aspx to obj\Release\Package\PackageTmp\RM_Class_5_Approval.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_5_Detailed.aspx to obj\Release\Package\PackageTmp\RM_Class_5_Detailed.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\rm_class_5_frmctrl.aspx to obj\Release\Package\PackageTmp\rm_class_5_frmctrl.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RM_Class_5_Submitter.aspx to obj\Release\Package\PackageTmp\RM_Class_5_Submitter.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RoleList.aspx to obj\Release\Package\PackageTmp\RoleList.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RolePermissionAudit.aspx to obj\Release\Package\PackageTmp\RolePermissionAudit.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RolePermissionManager.aspx to obj\Release\Package\PackageTmp\RolePermissionManager.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\RouteDistanceCalculation.aspx to obj\Release\Package\PackageTmp\RouteDistanceCalculation.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\SalesMonthlyReview.aspx to obj\Release\Package\PackageTmp\SalesMonthlyReview.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Scripts\claims-ux-stabilization.js to obj\Release\Package\PackageTmp\Scripts\claims-ux-stabilization.js.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Scripts\HrmsBatchManager.js to obj\Release\Package\PackageTmp\Scripts\HrmsBatchManager.js.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\css\HrmsBatchManager.css to obj\Release\Package\PackageTmp\css\HrmsBatchManager.css.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Controls\HrmsSyncInfoPanel.ascx to obj\Release\Package\PackageTmp\Controls\HrmsSyncInfoPanel.ascx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\SubmitClaim.aspx to obj\Release\Package\PackageTmp\SubmitClaim.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\UiControlMapper.aspx to obj\Release\Package\PackageTmp\UiControlMapper.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\UserRoleAudit.aspx to obj\Release\Package\PackageTmp\UserRoleAudit.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\UserRoleManager.aspx to obj\Release\Package\PackageTmp\UserRoleManager.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ViewUiControlMappings.aspx to obj\Release\Package\PackageTmp\ViewUiControlMappings.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\viewusers.aspx to obj\Release\Package\PackageTmp\viewusers.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_AdminPending.aspx to obj\Release\Package\PackageTmp\VMS_AdminPending.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_DigitalPass.aspx to obj\Release\Package\PackageTmp\VMS_DigitalPass.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_GateScanner.aspx to obj\Release\Package\PackageTmp\VMS_GateScanner.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_HostQuickLogin.aspx to obj\Release\Package\PackageTmp\VMS_HostQuickLogin.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_MyVisitors.aspx to obj\Release\Package\PackageTmp\VMS_MyVisitors.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_MyVisits.aspx to obj\Release\Package\PackageTmp\VMS_MyVisits.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_OrganizationDetails.aspx to obj\Release\Package\PackageTmp\VMS_OrganizationDetails.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_ReceptionistLogs.aspx to obj\Release\Package\PackageTmp\VMS_ReceptionistLogs.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_Registration.aspx to obj\Release\Package\PackageTmp\VMS_Registration.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\VMS_SelfLogin.aspx to obj\Release\Package\PackageTmp\VMS_SelfLogin.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\vm_ccp_checklist.aspx to obj\Release\Package\PackageTmp\vm_ccp_checklist.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\vm_leak_test.aspx to obj\Release\Package\PackageTmp\vm_leak_test.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\vm_overwrap.aspx to obj\Release\Package\PackageTmp\vm_overwrap.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\vw_app_qcireport.aspx to obj\Release\Package\PackageTmp\vw_app_qcireport.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\NLog.config to obj\Release\Package\PackageTmp\NLog.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\ApplicationInsights.config to obj\Release\Package\PackageTmp\ApplicationInsights.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\.bowerrc to obj\Release\Package\PackageTmp\.bowerrc.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\anmolaing.png to obj\Release\Package\PackageTmp\WebData\anmolaing.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\anmolgurukul.png to obj\Release\Package\PackageTmp\WebData\anmolgurukul.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Anmol_Logo.png to obj\Release\Package\PackageTmp\WebData\Anmol_Logo.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\anmol_logo_GPTW.jpg to obj\Release\Package\PackageTmp\WebData\anmol_logo_GPTW.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\approval.jpg to obj\Release\Package\PackageTmp\WebData\approval.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\confbook.png to obj\Release\Package\PackageTmp\WebData\confbook.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\crm.jpg to obj\Release\Package\PackageTmp\WebData\crm.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\crm.png to obj\Release\Package\PackageTmp\WebData\crm.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\crossgif.gif to obj\Release\Package\PackageTmp\WebData\crossgif.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\bank.jpg to obj\Release\Package\PackageTmp\WebData\Internal\bank.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\crossgif.gif to obj\Release\Package\PackageTmp\WebData\Internal\crossgif.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\cross_icon.png to obj\Release\Package\PackageTmp\WebData\Internal\cross_icon.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\delete_icon.png to obj\Release\Package\PackageTmp\WebData\Internal\delete_icon.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\DoneRight.gif to obj\Release\Package\PackageTmp\WebData\Internal\DoneRight.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\edit.png to obj\Release\Package\PackageTmp\WebData\Internal\edit.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\fi-sr-cross-circle.svg to obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-cross-circle.svg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\fi-sr-disk.svg to obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-disk.svg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\fi-sr-pencil.svg to obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-pencil.svg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\fi-sr-trash.svg to obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-trash.svg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\Hourglass.gif to obj\Release\Package\PackageTmp\WebData\Internal\Hourglass.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\pending.png to obj\Release\Package\PackageTmp\WebData\Internal\pending.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\piggy.png to obj\Release\Package\PackageTmp\WebData\Internal\piggy.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\printer.png to obj\Release\Package\PackageTmp\WebData\Internal\printer.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\right.png to obj\Release\Package\PackageTmp\WebData\Internal\right.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\rightarrow.gif to obj\Release\Package\PackageTmp\WebData\Internal\rightarrow.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\SingleTick.gif to obj\Release\Package\PackageTmp\WebData\Internal\SingleTick.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\success_gif.gif to obj\Release\Package\PackageTmp\WebData\Internal\success_gif.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\tick-icon.png to obj\Release\Package\PackageTmp\WebData\Internal\tick-icon.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\Internal\view.svg to obj\Release\Package\PackageTmp\WebData\Internal\view.svg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\itop-logo-external.png to obj\Release\Package\PackageTmp\WebData\itop-logo-external.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\No_Image.jpg to obj\Release\Package\PackageTmp\WebData\No_Image.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\PrimarySales.png to obj\Release\Package\PackageTmp\WebData\PrimarySales.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\qaqc.png to obj\Release\Package\PackageTmp\WebData\qaqc.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\sales.png to obj\Release\Package\PackageTmp\WebData\sales.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\sapfiori.png to obj\Release\Package\PackageTmp\WebData\sapfiori.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\SecondarySales.png to obj\Release\Package\PackageTmp\WebData\SecondarySales.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\SingleTick.gif to obj\Release\Package\PackageTmp\WebData\SingleTick.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\success_gif.gif to obj\Release\Package\PackageTmp\WebData\success_gif.gif.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\tada.jpg to obj\Release\Package\PackageTmp\WebData\tada.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\TertiarySales.png to obj\Release\Package\PackageTmp\WebData\TertiarySales.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\vault.jpg to obj\Release\Package\PackageTmp\WebData\vault.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\webdatacapture.jpg to obj\Release\Package\PackageTmp\WebData\webdatacapture.jpg.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebData\webtos.png to obj\Release\Package\PackageTmp\WebData\webtos.png.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\webdetails.aspx to obj\Release\Package\PackageTmp\webdetails.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\WebsiteCredentialsView.aspx to obj\Release\Package\PackageTmp\WebsiteCredentialsView.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\LogoutHandler.ashx to obj\Release\Package\PackageTmp\LogoutHandler.ashx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\DownloadExpense.ashx to obj\Release\Package\PackageTmp\DownloadExpense.ashx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\UploadImageHandler.ashx to obj\Release\Package\PackageTmp\UploadImageHandler.ashx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\PermDump.ashx to obj\Release\Package\PackageTmp\PermDump.ashx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\blank.aspx to obj\Release\Package\PackageTmp\blank.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\login.aspx to obj\Release\Package\PackageTmp\login.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\SwitchUser.aspx to obj\Release\Package\PackageTmp\SwitchUser.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qahome.aspx to obj\Release\Package\PackageTmp\qaqc_qahome.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qchome.aspx to obj\Release\Package\PackageTmp\qaqc_qchome.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qchome_rpt.aspx to obj\Release\Package\PackageTmp\qaqc_qchome_rpt.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\qaqc_qcinspector_rpt_.aspx to obj\Release\Package\PackageTmp\qaqc_qcinspector_rpt_.aspx.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\BouncyCastle.Cryptography.dll to obj\Release\Package\PackageTmp\bin\BouncyCastle.Cryptography.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\ClosedXML.dll to obj\Release\Package\PackageTmp\bin\ClosedXML.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\CsvHelper.dll to obj\Release\Package\PackageTmp\bin\CsvHelper.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\DocumentFormat.OpenXml.dll to obj\Release\Package\PackageTmp\bin\DocumentFormat.OpenXml.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\EntityFramework.dll to obj\Release\Package\PackageTmp\bin\EntityFramework.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\EntityFramework.SqlServer.dll to obj\Release\Package\PackageTmp\bin\EntityFramework.SqlServer.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\EPPlus.dll to obj\Release\Package\PackageTmp\bin\EPPlus.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\ExcelNumberFormat.dll to obj\Release\Package\PackageTmp\bin\ExcelNumberFormat.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\FastMember.dll to obj\Release\Package\PackageTmp\bin\FastMember.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\itextsharp.dll to obj\Release\Package\PackageTmp\bin\itextsharp.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.Agent.Intercept.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.Agent.Intercept.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.DependencyCollector.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.DependencyCollector.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.PerfCounterCollector.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.PerfCounterCollector.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.ServerTelemetryChannel.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.ServerTelemetryChannel.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.Web.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.Web.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.AI.WindowsServer.dll to obj\Release\Package\PackageTmp\bin\Microsoft.AI.WindowsServer.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.ApplicationInsights.dll to obj\Release\Package\PackageTmp\bin\Microsoft.ApplicationInsights.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.ApplicationInsights.NLogTarget.dll to obj\Release\Package\PackageTmp\bin\Microsoft.ApplicationInsights.NLogTarget.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.Bcl.AsyncInterfaces.dll to obj\Release\Package\PackageTmp\bin\Microsoft.Bcl.AsyncInterfaces.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.Bcl.HashCode.dll to obj\Release\Package\PackageTmp\bin\Microsoft.Bcl.HashCode.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll to obj\Release\Package\PackageTmp\bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Newtonsoft.Json.dll to obj\Release\Package\PackageTmp\bin\Newtonsoft.Json.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\NLog.dll to obj\Release\Package\PackageTmp\bin\NLog.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\QRCoder.dll to obj\Release\Package\PackageTmp\bin\QRCoder.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Buffers.dll to obj\Release\Package\PackageTmp\bin\System.Buffers.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Diagnostics.DiagnosticSource.dll to obj\Release\Package\PackageTmp\bin\System.Diagnostics.DiagnosticSource.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.IO.FileSystem.Primitives.dll to obj\Release\Package\PackageTmp\bin\System.IO.FileSystem.Primitives.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.IO.Packaging.dll to obj\Release\Package\PackageTmp\bin\System.IO.Packaging.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Memory.dll to obj\Release\Package\PackageTmp\bin\System.Memory.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Numerics.Vectors.dll to obj\Release\Package\PackageTmp\bin\System.Numerics.Vectors.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Runtime.CompilerServices.Unsafe.dll to obj\Release\Package\PackageTmp\bin\System.Runtime.CompilerServices.Unsafe.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\System.Threading.Tasks.Extensions.dll to obj\Release\Package\PackageTmp\bin\System.Threading.Tasks.Extensions.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\Interop.zkemkeeper.dll to obj\Release\Package\PackageTmp\bin\Interop.zkemkeeper.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\NLog.config to obj\Release\Package\PackageTmp\bin\NLog.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\csc.exe to obj\Release\Package\PackageTmp\bin\roslyn\csc.exe.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.CodeAnalysis.dll to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.CSharp.Core.targets to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CSharp.Core.targets.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\Microsoft.VisualBasic.Core.targets to obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.VisualBasic.Core.targets.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\System.Collections.Immutable.dll to obj\Release\Package\PackageTmp\bin\roslyn\System.Collections.Immutable.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\System.Reflection.Metadata.dll to obj\Release\Package\PackageTmp\bin\roslyn\System.Reflection.Metadata.dll.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\vbc.exe to obj\Release\Package\PackageTmp\bin\roslyn\vbc.exe.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\VBCSCompiler.exe to obj\Release\Package\PackageTmp\bin\roslyn\VBCSCompiler.exe.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\bin\roslyn\VBCSCompiler.exe.config to obj\Release\Package\PackageTmp\bin\roslyn\VBCSCompiler.exe.config.
+  Copying obj\Release\AspnetCompileMerge\TempBuildDir\Web.config to obj\Release\Package\PackageTmp\Web.config.
+PipelinePreDeployCopyAllFilesToOneFolder:
+  Publish Pipeline Deploy phase Stage PipelinePreDeployCopyAllFilesToOneFolder
+WebFileSystemPublish:
+  Copying obj\Release\Package\PackageTmp\.bowerrc to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\.bowerrc.
+  Copying obj\Release\Package\PackageTmp\404.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\404.aspx.
+  Copying obj\Release\Package\PackageTmp\Aata_Maida_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Aata_Maida_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\Aata_Maida_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Aata_Maida_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\Aata_Maida_Form.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Aata_Maida_Form.aspx.
+  Copying obj\Release\Package\PackageTmp\aata_maida_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\aata_maida_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\Aata_Maida_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Aata_Maida_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\AccessDenied.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\AccessDenied.aspx.
+  Copying obj\Release\Package\PackageTmp\AddMachine.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\AddMachine.aspx.
+  Copying obj\Release\Package\PackageTmp\add_branch.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_branch.aspx.
+  Copying obj\Release\Package\PackageTmp\add_brandtypes.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_brandtypes.aspx.
+  Copying obj\Release\Package\PackageTmp\add_company.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_company.aspx.
+  Copying obj\Release\Package\PackageTmp\add_plants.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_plants.aspx.
+  Copying obj\Release\Package\PackageTmp\add_plant_lines.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_plant_lines.aspx.
+  Copying obj\Release\Package\PackageTmp\add_prodcategory.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_prodcategory.aspx.
+  Copying obj\Release\Package\PackageTmp\add_prod_plants.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_prod_plants.aspx.
+  Copying obj\Release\Package\PackageTmp\add_region.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_region.aspx.
+  Copying obj\Release\Package\PackageTmp\add_users.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\add_users.aspx.
+  Copying obj\Release\Package\PackageTmp\AdminBatches.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\AdminBatches.aspx.
+  Copying obj\Release\Package\PackageTmp\ApplicationInsights.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ApplicationInsights.config.
+  Copying obj\Release\Package\PackageTmp\ApprovedClaimsView.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ApprovedClaimsView.aspx.
+  Copying obj\Release\Package\PackageTmp\apps.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\apps.aspx.
+  Copying obj\Release\Package\PackageTmp\app_qc_inspectorreport.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\app_qc_inspectorreport.aspx.
+  Copying obj\Release\Package\PackageTmp\blank.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\blank.aspx.
+  Copying obj\Release\Package\PackageTmp\bopp_tape.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bopp_tape.aspx.
+  Copying obj\Release\Package\PackageTmp\bopp_tape_approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bopp_tape_approval.aspx.
+  Copying obj\Release\Package\PackageTmp\bopp_tape_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bopp_tape_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\bopp_tape_View.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bopp_tape_View.aspx.
+  Copying obj\Release\Package\PackageTmp\ccp_checklist.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ccp_checklist.aspx.
+  Copying obj\Release\Package\PackageTmp\CCP_Checklist_detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\CCP_Checklist_detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\ClaimsApproval_v2.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ClaimsApproval_v2.aspx.
+  Copying obj\Release\Package\PackageTmp\ClaimsSubmitted.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ClaimsSubmitted.aspx.
+  Copying obj\Release\Package\PackageTmp\Claims_Config.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Claims_Config.aspx.
+  Copying obj\Release\Package\PackageTmp\CorrugatedBoardBoxReport.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\CorrugatedBoardBoxReport.aspx.
+  Copying obj\Release\Package\PackageTmp\CorrugatedBoardBox_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\CorrugatedBoardBox_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\CorrugatedBoardBox_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\CorrugatedBoardBox_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\CorrugatedBoardBox_View.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\CorrugatedBoardBox_View.aspx.
+  Copying obj\Release\Package\PackageTmp\Critical_Incident_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Critical_Incident_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\Critical_Incident_ViewPage.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Critical_Incident_ViewPage.aspx.
+  Copying obj\Release\Package\PackageTmp\critical_quality_report.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\critical_quality_report.aspx.
+  Copying obj\Release\Package\PackageTmp\datamastering_home.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\datamastering_home.aspx.
+  Copying obj\Release\Package\PackageTmp\DebugPermissions.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\DebugPermissions.aspx.
+  Copying obj\Release\Package\PackageTmp\DeviceTransfer.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\DeviceTransfer.aspx.
+  Copying obj\Release\Package\PackageTmp\DownloadExpense.ashx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\DownloadExpense.ashx.
+  Copying obj\Release\Package\PackageTmp\Dristi.Master to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Dristi.Master.
+  Copying obj\Release\Package\PackageTmp\EditEmployee.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\EditEmployee.aspx.
+  Copying obj\Release\Package\PackageTmp\FinalCbbWtVM.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\FinalCbbWtVM.aspx.
+  Copying obj\Release\Package\PackageTmp\Final_CBB_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Final_CBB_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\Form_Approval_Matrix.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Form_Approval_Matrix.aspx.
+  Copying obj\Release\Package\PackageTmp\Form_Master.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Form_Master.aspx.
+  Copying obj\Release\Package\PackageTmp\global_formctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\global_formctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\heartbeat.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\heartbeat.aspx.
+  Copying obj\Release\Package\PackageTmp\home.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\home.aspx.
+  Copying obj\Release\Package\PackageTmp\HrmsBatchManager.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\HrmsBatchManager.aspx.
+  Copying obj\Release\Package\PackageTmp\HrmsDataImport.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\HrmsDataImport.aspx.
+  Copying obj\Release\Package\PackageTmp\ImportCsv.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ImportCsv.aspx.
+  Copying obj\Release\Package\PackageTmp\LeakAndSlant_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\LeakAndSlant_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\leak_test.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\leak_test.aspx.
+  Copying obj\Release\Package\PackageTmp\login.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\login.aspx.
+  Copying obj\Release\Package\PackageTmp\LogoutHandler.ashx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\LogoutHandler.ashx.
+  Copying obj\Release\Package\PackageTmp\ManageEmployeeTolerance.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ManageEmployeeTolerance.aspx.
+  Copying obj\Release\Package\PackageTmp\ManageExpenseSettings.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ManageExpenseSettings.aspx.
+  Copying obj\Release\Package\PackageTmp\ManagePolicyException.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ManagePolicyException.aspx.
+  Copying obj\Release\Package\PackageTmp\MyClaimsView.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\MyClaimsView.aspx.
+  Copying obj\Release\Package\PackageTmp\MyClaimsView_v2.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\MyClaimsView_v2.aspx.
+  Copying obj\Release\Package\PackageTmp\New_User.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\New_User.aspx.
+  Copying obj\Release\Package\PackageTmp\NLog.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\NLog.config.
+  Copying obj\Release\Package\PackageTmp\Oven_Report_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Oven_Report_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\overwrap_approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\overwrap_approval.aspx.
+  Copying obj\Release\Package\PackageTmp\overwrap_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\overwrap_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\packages.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\packages.config.
+  Copying obj\Release\Package\PackageTmp\PermDump.ashx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PermDump.ashx.
+  Copying obj\Release\Package\PackageTmp\PermissionList.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PermissionList.aspx.
+  Copying obj\Release\Package\PackageTmp\PM_LaminateTesting.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PM_LaminateTesting.aspx.
+  Copying obj\Release\Package\PackageTmp\PM_Laminate_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PM_Laminate_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\PM_Laminate_FinalApproval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PM_Laminate_FinalApproval.aspx.
+  Copying obj\Release\Package\PackageTmp\PM_Laminate_Report.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PM_Laminate_Report.aspx.
+  Copying obj\Release\Package\PackageTmp\PolicyMatrixAdmin.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PolicyMatrixAdmin.aspx.
+  Copying obj\Release\Package\PackageTmp\PrecompiledApp.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PrecompiledApp.config.
+  Copying obj\Release\Package\PackageTmp\preDispatchVM.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\preDispatchVM.aspx.
+  Copying obj\Release\Package\PackageTmp\Pre_Dispatch_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Pre_Dispatch_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\Process_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Process_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\Process_FinalApproval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Process_FinalApproval.aspx.
+  Copying obj\Release\Package\PackageTmp\Process_Report.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Process_Report.aspx.
+  Copying obj\Release\Package\PackageTmp\prod_misc.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\prod_misc.aspx.
+  Copying obj\Release\Package\PackageTmp\prod_misc_rpts.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\prod_misc_rpts.aspx.
+  Copying obj\Release\Package\PackageTmp\PVC_Tray.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PVC_Tray.aspx.
+  Copying obj\Release\Package\PackageTmp\PVC_Tray_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PVC_Tray_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\PVC_Tray_ViewPage.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\PVC_Tray_ViewPage.aspx.
+  Copying obj\Release\Package\PackageTmp\pwdchange.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\pwdchange.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_add_users.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_add_users.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_home.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_home.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_inspector_rpt.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_inspector_rpt.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_leaktest_rev1.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_leaktest_rev1.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_mst_sku.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_mst_sku.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_oven_report.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_oven_report.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_oven_viewpage.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_oven_viewpage.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_overwrap.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_overwrap.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_packet_weight.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_packet_weight.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_packet_weight_view.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_packet_weight_view.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_pcr_analytics.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_pcr_analytics.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_pre_dispatch_QI_Report.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_pre_dispatch_QI_Report.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_process_rpt.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_process_rpt.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qaapprovals.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qaapprovals.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qahome.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qahome.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qahome_rpt.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qahome_rpt.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qcapprovals.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qcapprovals.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qchome.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qchome.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qchome_rpt.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qchome_rpt.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qcinspector_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qcinspector_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qcinspector_rpt_.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qcinspector_rpt_.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_qci_analtics.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_qci_analtics.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_rotaryline_approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_rotaryline_approval.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_rotaryline_detailview.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_rotaryline_detailview.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_rotaryline_view.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_rotaryline_view.aspx.
+  Copying obj\Release\Package\PackageTmp\qaqc_rotary_line.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qaqc_rotary_line.aspx.
+  Copying obj\Release\Package\PackageTmp\qa_qc_FinalCbbWtReport.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qa_qc_FinalCbbWtReport.aspx.
+  Copying obj\Release\Package\PackageTmp\qualitydatamastering_home.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\qualitydatamastering_home.aspx.
+  Copying obj\Release\Package\PackageTmp\redirect.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\redirect.aspx.
+  Copying obj\Release\Package\PackageTmp\ReloadSessionPerms.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ReloadSessionPerms.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class2.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class2.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class2_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class2_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class2_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class2_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class2_FrmCtrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class2_FrmCtrl.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class2_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class2_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class5.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class5.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_1.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_1.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_1_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_1_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_1_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_1_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\rm_class_1_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\rm_class_1_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_1_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_1_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_3.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_3.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_3_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_3_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_3_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_3_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\rm_class_3_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\rm_class_3_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_3_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_3_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_4.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_4.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_4_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_4_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_4_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_4_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\rm_class_4_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\rm_class_4_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_4_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_4_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_5.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_5.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_5_Approval.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_5_Approval.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_5_Detailed.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_5_Detailed.aspx.
+  Copying obj\Release\Package\PackageTmp\rm_class_5_frmctrl.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\rm_class_5_frmctrl.aspx.
+  Copying obj\Release\Package\PackageTmp\RM_Class_5_Submitter.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RM_Class_5_Submitter.aspx.
+  Copying obj\Release\Package\PackageTmp\RoleList.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RoleList.aspx.
+  Copying obj\Release\Package\PackageTmp\RolePermissionAudit.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RolePermissionAudit.aspx.
+  Copying obj\Release\Package\PackageTmp\RolePermissionManager.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RolePermissionManager.aspx.
+  Copying obj\Release\Package\PackageTmp\RouteDistanceCalculation.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\RouteDistanceCalculation.aspx.
+  Copying obj\Release\Package\PackageTmp\SalesMonthlyReview.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\SalesMonthlyReview.aspx.
+  Copying obj\Release\Package\PackageTmp\SubmitClaim.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\SubmitClaim.aspx.
+  Copying obj\Release\Package\PackageTmp\SwitchUser.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\SwitchUser.aspx.
+  Copying obj\Release\Package\PackageTmp\UiControlMapper.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\UiControlMapper.aspx.
+  Copying obj\Release\Package\PackageTmp\UploadImageHandler.ashx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\UploadImageHandler.ashx.
+  Copying obj\Release\Package\PackageTmp\UserRoleAudit.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\UserRoleAudit.aspx.
+  Copying obj\Release\Package\PackageTmp\UserRoleManager.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\UserRoleManager.aspx.
+  Copying obj\Release\Package\PackageTmp\ViewUiControlMappings.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ViewUiControlMappings.aspx.
+  Copying obj\Release\Package\PackageTmp\viewusers.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\viewusers.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_AdminPending.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_AdminPending.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_DigitalPass.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_DigitalPass.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_GateScanner.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_GateScanner.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_HostQuickLogin.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_HostQuickLogin.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_MyVisitors.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_MyVisitors.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_MyVisits.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_MyVisits.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_OrganizationDetails.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_OrganizationDetails.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_ReceptionistLogs.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_ReceptionistLogs.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_Registration.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_Registration.aspx.
+  Copying obj\Release\Package\PackageTmp\VMS_SelfLogin.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\VMS_SelfLogin.aspx.
+  Copying obj\Release\Package\PackageTmp\vm_ccp_checklist.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\vm_ccp_checklist.aspx.
+  Copying obj\Release\Package\PackageTmp\vm_leak_test.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\vm_leak_test.aspx.
+  Copying obj\Release\Package\PackageTmp\vm_overwrap.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\vm_overwrap.aspx.
+  Copying obj\Release\Package\PackageTmp\vw_app_qcireport.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\vw_app_qcireport.aspx.
+  Copying obj\Release\Package\PackageTmp\Web.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Web.config.
+  Copying obj\Release\Package\PackageTmp\webdetails.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\webdetails.aspx.
+  Copying obj\Release\Package\PackageTmp\WebsiteCredentialsView.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebsiteCredentialsView.aspx.
+  Copying obj\Release\Package\PackageTmp\bin\AnmolDristi.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\AnmolDristi.dll.
+  Copying obj\Release\Package\PackageTmp\bin\App_global.asax.compiled to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\App_global.asax.compiled.
+  Copying obj\Release\Package\PackageTmp\bin\App_global.asax.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\App_global.asax.dll.
+  Copying obj\Release\Package\PackageTmp\bin\BouncyCastle.Cryptography.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\BouncyCastle.Cryptography.dll.
+  Copying obj\Release\Package\PackageTmp\bin\ClosedXML.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\ClosedXML.dll.
+  Copying obj\Release\Package\PackageTmp\bin\CsvHelper.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\CsvHelper.dll.
+  Copying obj\Release\Package\PackageTmp\bin\DocumentFormat.OpenXml.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\DocumentFormat.OpenXml.dll.
+  Copying obj\Release\Package\PackageTmp\bin\EntityFramework.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\EntityFramework.dll.
+  Copying obj\Release\Package\PackageTmp\bin\EntityFramework.SqlServer.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\EntityFramework.SqlServer.dll.
+  Copying obj\Release\Package\PackageTmp\bin\EPPlus.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\EPPlus.dll.
+  Copying obj\Release\Package\PackageTmp\bin\ExcelNumberFormat.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\ExcelNumberFormat.dll.
+  Copying obj\Release\Package\PackageTmp\bin\FastMember.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\FastMember.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Interop.zkemkeeper.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Interop.zkemkeeper.dll.
+  Copying obj\Release\Package\PackageTmp\bin\itextsharp.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\itextsharp.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.Agent.Intercept.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.Agent.Intercept.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.DependencyCollector.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.DependencyCollector.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.PerfCounterCollector.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.PerfCounterCollector.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.ServerTelemetryChannel.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.ServerTelemetryChannel.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.Web.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.Web.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.AI.WindowsServer.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.AI.WindowsServer.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.ApplicationInsights.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.ApplicationInsights.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.ApplicationInsights.NLogTarget.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.ApplicationInsights.NLogTarget.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.Bcl.AsyncInterfaces.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.Bcl.AsyncInterfaces.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.Bcl.HashCode.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.Bcl.HashCode.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll.
+  Copying obj\Release\Package\PackageTmp\bin\Newtonsoft.Json.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\Newtonsoft.Json.dll.
+  Copying obj\Release\Package\PackageTmp\bin\NLog.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\NLog.config.
+  Copying obj\Release\Package\PackageTmp\bin\NLog.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\NLog.dll.
+  Copying obj\Release\Package\PackageTmp\bin\QRCoder.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\QRCoder.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Buffers.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Buffers.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Diagnostics.DiagnosticSource.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Diagnostics.DiagnosticSource.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.IO.FileSystem.Primitives.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.IO.FileSystem.Primitives.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.IO.Packaging.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.IO.Packaging.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Memory.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Memory.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Numerics.Vectors.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Numerics.Vectors.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Runtime.CompilerServices.Unsafe.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Runtime.CompilerServices.Unsafe.dll.
+  Copying obj\Release\Package\PackageTmp\bin\System.Threading.Tasks.Extensions.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\System.Threading.Tasks.Extensions.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\csc.exe to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\csc.exe.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.Build.Tasks.CodeAnalysis.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.CodeAnalysis.CSharp.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.CodeAnalysis.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.CodeAnalysis.VisualBasic.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.CSharp.Core.targets to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.CSharp.Core.targets.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\Microsoft.VisualBasic.Core.targets to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\Microsoft.VisualBasic.Core.targets.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\System.Collections.Immutable.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\System.Collections.Immutable.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\System.Reflection.Metadata.dll to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\System.Reflection.Metadata.dll.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\vbc.exe to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\vbc.exe.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\VBCSCompiler.exe to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\VBCSCompiler.exe.
+  Copying obj\Release\Package\PackageTmp\bin\roslyn\VBCSCompiler.exe.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\bin\roslyn\VBCSCompiler.exe.config.
+  Copying obj\Release\Package\PackageTmp\Controls\HrmsSyncInfoPanel.ascx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Controls\HrmsSyncInfoPanel.ascx.
+  Copying obj\Release\Package\PackageTmp\css\HrmsBatchManager.css to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\css\HrmsBatchManager.css.
+  Copying obj\Release\Package\PackageTmp\ITSM\MENU_INTEGRATION.md to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\MENU_INTEGRATION.md.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\ApprovalConfig.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\ApprovalConfig.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\CategoryConfig.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\CategoryConfig.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\CreateTicket.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\CreateTicket.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\DownloadAttachment.ashx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\DownloadAttachment.ashx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\SlaConfig.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\SlaConfig.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\SupportGroupConfig.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\SupportGroupConfig.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\TicketDetail.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\TicketDetail.aspx.
+  Copying obj\Release\Package\PackageTmp\ITSM\UI\TicketList.aspx to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\ITSM\UI\TicketList.aspx.
+  Copying obj\Release\Package\PackageTmp\Scripts\claims-ux-stabilization.js to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Scripts\claims-ux-stabilization.js.
+  Copying obj\Release\Package\PackageTmp\Scripts\HrmsBatchManager.js to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\Scripts\HrmsBatchManager.js.
+  Copying obj\Release\Package\PackageTmp\UploadedFiles\ITSM\web.config to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\UploadedFiles\ITSM\web.config.
+  Copying obj\Release\Package\PackageTmp\WebData\anmolaing.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\anmolaing.png.
+  Copying obj\Release\Package\PackageTmp\WebData\anmolgurukul.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\anmolgurukul.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Anmol_Logo.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Anmol_Logo.png.
+  Copying obj\Release\Package\PackageTmp\WebData\anmol_logo_GPTW.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\anmol_logo_GPTW.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\approval.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\approval.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\confbook.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\confbook.png.
+  Copying obj\Release\Package\PackageTmp\WebData\crm.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\crm.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\crm.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\crm.png.
+  Copying obj\Release\Package\PackageTmp\WebData\crossgif.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\crossgif.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\itop-logo-external.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\itop-logo-external.png.
+  Copying obj\Release\Package\PackageTmp\WebData\No_Image.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\No_Image.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\PrimarySales.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\PrimarySales.png.
+  Copying obj\Release\Package\PackageTmp\WebData\qaqc.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\qaqc.png.
+  Copying obj\Release\Package\PackageTmp\WebData\sales.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\sales.png.
+  Copying obj\Release\Package\PackageTmp\WebData\sapfiori.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\sapfiori.png.
+  Copying obj\Release\Package\PackageTmp\WebData\SecondarySales.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\SecondarySales.png.
+  Copying obj\Release\Package\PackageTmp\WebData\SingleTick.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\SingleTick.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\success_gif.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\success_gif.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\tada.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\tada.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\TertiarySales.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\TertiarySales.png.
+  Copying obj\Release\Package\PackageTmp\WebData\vault.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\vault.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\webdatacapture.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\webdatacapture.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\webtos.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\webtos.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\bank.jpg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\bank.jpg.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\crossgif.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\crossgif.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\cross_icon.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\cross_icon.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\delete_icon.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\delete_icon.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\DoneRight.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\DoneRight.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\edit.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\edit.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-cross-circle.svg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\fi-sr-cross-circle.svg.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-disk.svg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\fi-sr-disk.svg.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-pencil.svg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\fi-sr-pencil.svg.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\fi-sr-trash.svg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\fi-sr-trash.svg.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\Hourglass.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\Hourglass.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\pending.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\pending.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\piggy.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\piggy.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\printer.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\printer.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\right.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\right.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\rightarrow.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\rightarrow.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\SingleTick.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\SingleTick.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\success_gif.gif to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\success_gif.gif.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\tick-icon.png to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\tick-icon.png.
+  Copying obj\Release\Package\PackageTmp\WebData\Internal\view.svg to D:\DeployPackages\PhaseE-c61f1e8-clean-publish\WebData\Internal\view.svg.
+PreAutoParameterizationWebConfigConnectionStrings:
+  Creating directory "C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\CSAutoParameterize\transformed\UploadedFiles\ITSM\".
+  Copying obj\Release\Package\PackageTmp\UploadedFiles\ITSM\web.config to obj\Release\CSAutoParameterize\original\UploadedFiles\ITSM\web.config.
+  Copying obj\Release\Package\PackageTmp\Web.config to obj\Release\CSAutoParameterize\original\Web.config.
+AutoParameterizationWebConfigConnectionStringsCore:
+  Transforming Source File: C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\Package\PackageTmp\UploadedFiles\ITSM\web.config
+    Applying Transform File: <?xml version="1.0"?>
+          <configuration xmlns:xdt="http://schemas.microsoft.com/XML-Document-Transform">
+            <connectionStrings>
+              <add
+                connectionString="{% token='$(ReplacableToken_#(parameter)_#(tokennumber))' xpathlocator='name' parameter='$(name)-Web.config Connection String' description='$(name) Connection String used in web.config by the application to access the database.' defaultValue='$(connectionString)' tags='SqlConnectionString' %}"
+                xdt:Transform="SetTokenizedAttributes(connectionString)" xdt:SupressWarnings="True" />
+            </connectionStrings>
+          </configuration>
+    No element in the source document matches '/configuration/connectionStrings'
+    Not executing SetTokenizedAttributes (transform line 6, 15)
+    Output File: obj\Release\CSAutoParameterize\transformed\UploadedFiles\ITSM\web.config
+  Transformation succeeded
+  Transforming Source File: C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\obj\Release\Package\PackageTmp\Web.config
+    Applying Transform File: <?xml version="1.0"?>
+          <configuration xmlns:xdt="http://schemas.microsoft.com/XML-Document-Transform">
+            <connectionStrings>
+              <add
+                connectionString="{% token='$(ReplacableToken_#(parameter)_#(tokennumber))' xpathlocator='name' parameter='$(name)-Web.config Connection String' description='$(name) Connection String used in web.config by the application to access the database.' defaultValue='$(connectionString)' tags='SqlConnectionString' %}"
+                xdt:Transform="SetTokenizedAttributes(connectionString)" xdt:SupressWarnings="True" />
+            </connectionStrings>
+          </configuration>
+    Output File: obj\Release\CSAutoParameterize\transformed\Web.config
+  Transformation succeeded
+PostAutoParameterizationWebConfigConnectionStrings:
+  Auto ConnectionString Transformed obj\Release\Package\PackageTmp\UploadedFiles\ITSM\web.config into obj\Release\CSAutoParameterize\transformed\UploadedFiles\ITSM\web.config.
+  Auto ConnectionString Transformed obj\Release\Package\PackageTmp\Web.config into obj\Release\CSAutoParameterize\transformed\Web.config.
+PipelineMsdeploySpecificTransformPhase:
+  Publish Pipeline Deploy phase Stage PipelineMsdeploySpecificTransformPhase
+PipelineDeployPhase:
+  Publish Pipeline Deploy Phase
+CleanLockedAspNetMergeDir:
+  Directory "obj\\AspnetCompileMerge\TempBuildDir" doesn't exist. Skipping.
+Done Building Project "C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj" (Build target(s)).
+
+Build succeeded.
+
+"C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj" (Build target) (1) ->
+(AspNetPreCompile target) -> 
+  ASPNETCOMPILER : warning : The following assembly has dependencies on a version of the .NET Framework that is higher than the target and might not load correctly during runtime causing a failure: AnmolDristi, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null. The dependencies are: System.Net.Http, Version=4.2.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a. You should either ensure that the dependent assembly is correct for the target framework, or ensure that the target framework you are addressing is that of the dependent assembly. [C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj]
+  ASPNETCOMPILER : warning : The following assembly has dependencies on a version of the .NET Framework that is higher than the target and might not load correctly during runtime causing a failure: Microsoft.AI.WindowsServer, Version=2.9.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35. The dependencies are: System.Net.Http, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a. You should either ensure that the dependent assembly is correct for the target framework, or ensure that the target framework you are addressing is that of the dependent assembly. [C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\AnmolDristi.csproj]
+
+    2 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:16.78

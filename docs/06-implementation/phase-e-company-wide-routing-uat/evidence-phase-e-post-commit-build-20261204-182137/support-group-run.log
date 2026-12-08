@@ -1,0 +1,89 @@
+PASS  1 Item agent beats Category and Parent agents
+PASS  1 agent win is routable with no group and no error
+PASS  2 Category agent beats Parent agent
+PASS  3 Parent Category agent beats ALL group mappings (Item, Category, Parent, default)
+PASS  3 agent win leaves SupportGroupId null
+PASS  4 inactive mapping / inactive agent falls through to next eligible agent level
+PASS  4 all agents ineligible falls through to group routing
+PASS  4 blank agent code is not eligible
+PASS  5 agent whose employee company differs falls through to next level
+PASS  5 wrong mapping company / unknown agent company ignored; group routing used
+PASS  6 Item group beats Category and Parent group
+PASS  6 Category group beats Parent group
+PASS  6 Parent group wins when Item and Category have none
+PASS  6 Item group for a different Item does not match; Category group used
+PASS  7 inactive and wrong-company group rows are ignored
+PASS  7 only ineligible groups present fails closed
+PASS  7b Category mapping with mismatched CategoryId does not win
+PASS  7b falls through to matching Parent Category group
+PASS  7c Item-level group never matches a ticket without an Item
+PASS  7c Item-level agent never matches a ticket without an Item
+PASS  8 category group beats company default group
+PASS  8 company default group used when no category group matched
+PASS  8 default group id of 0 or null is not a default
+PASS  9 no destination is not routable
+PASS  9 no destination leaves assignee and group null
+PASS  9 no destination carries a clear ConfigurationError
+PASS  9 fail-closed is not a group queue
+PASS  9 null mapping collections fail closed
+PASS  9 non-positive company id fails closed
+PASS  9 FailCreate helper builds fail-closed outcome
+PASS  9 FailCreate supplies default message
+PASS  10 ResolveDispatch signature has no branch parameter
+PASS  10 ResolveDispatch parameter list matches Phase E contract
+PASS  10 mapping rows carry no BranchId / IsBranchDefault
+PASS  10 branch-scoped ResolveIndividual removed
+PASS  11a group win assignee is null (not TL)
+PASS  11a group win stores group id
+PASS  11a group win is group queue
+PASS  11a GroupWin sets IsRoutable and no error
+PASS  22 group win preserves SupportGroupId and leaves AssigneeCode empty
+PASS  22 claim/assign eligibility does not drop SupportGroupId
+PASS  12a conflicting individual at Category level rejected
+PASS  12a conflicting individual at Parent Category rejected
+PASS  12a Parent individual does not conflict with Category shape
+PASS  12a Item individual does not conflict with Category shape
+PASS  12a conflicting individual at Item level rejected
+PASS  12a Category individual does not conflict with Item shape
+PASS  12a inactive individual never conflicts
+PASS  12b conflicting group at Category level rejected
+PASS  12b conflicting group at Parent Category rejected
+PASS  12b conflicting group at Item level rejected
+PASS  12b Item group does not conflict with Category shape
+PASS  12b Category group does not conflict with Item shape
+PASS  12b Item group does not conflict with Parent shape
+PASS  12 Category-level validation requires SubCategoryId
+PASS  13a second active Team Leader rejected
+PASS  13b activate group without active TL rejected
+PASS  13c HR-inactive Team Leader cannot keep group active
+PASS  13d inactive member cannot be assignment target
+PASS  13e deactivate blocked while unresolved tickets reference group
+PASS  13e deactivate allowed when no unresolved tickets
+PASS  14a active ordinary group member can claim
+PASS  14a ordinary member is not Team Leader (TL-specific predicate)
+PASS  14b active TL can claim (TL and group-member predicates)
+PASS  14c active TL can assign active member
+PASS  14d ordinary Agent can assign to another active group member
+PASS  14d ordinary Agent can assign unassigned ticket to self
+PASS  14e group win does not auto-assign
+PASS  14e active TL may manually self-assign via claim
+PASS  14e ordinary active member may manually self-assign via claim
+PASS  14e TL and member may assign the unassigned ticket to self
+PASS  11 active member can reassign an already-assigned ticket to active member
+PASS  11 active TL (as group member) can reassign an already-assigned ticket
+PASS  11 active member can reassign an already-assigned ticket to self
+PASS  12 reassign helper false when ticket is unassigned
+PASS  12 unassigned path uses CanGroupMemberAssignMember instead
+PASS  12 assign helper false once the ticket is assigned
+PASS  12 reassign helper false without group id or target
+PASS  13 unauthorised employee cannot claim, assign or reassign
+PASS  13 already-assigned ticket blocks group claim/assign path
+PASS  13 cross-company membership cannot claim or be assignment target
+PASS  13 cross-group member cannot claim or be assignment target
+PASS  13 cross-company actor/target denied on reassign
+PASS  13 cross-group actor/target denied on reassign
+PASS  13 reassign denied when ticket company differs from membership company
+PASS  21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved
+PASS  14 assignment alone does not invent In Progress; R6 final-approval status rules unchanged
+PASS  15 Admin/Manager role alone does not grant group claim (permission gap documented)
+All ITSM Phase E support-group tests passed.

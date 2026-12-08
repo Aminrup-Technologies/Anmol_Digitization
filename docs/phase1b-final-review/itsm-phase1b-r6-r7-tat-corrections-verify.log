@@ -1,0 +1,195 @@
+ITSM Phase 1B – Targeted R6/R7/TAT Corrections verify log
+Worktree: D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval
+Branch: cursor/itsm-r6-final-approval-status-22da
+HEAD: 677a87c51098bfe0386686bb191fe31570a86f30
+Date: 2026-12-03
+No commit / push / merge / deploy / SQL / migration.
+
+==== ApprovalRulesTests build+run ====
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  ItsmApprovalRulesTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.ApprovalRulesTests\bin\Release\ItsmApprovalRulesTests.exe
+PASS ITSM_Manager does not grant approval
+PASS Agent and Admin roles do not gain a new approval grant
+PASS the requester cannot approve the requester's own ticket
+PASS a different employee is not treated as the requester
+PASS the literal code 1 is not an approver by itself
+PASS unauthorized role label does not grant approval
+PASS configured-approver SoD still blocks the requester
+PASS configured approver rejection uses Rejected when active
+PASS rejection falls back to Cancelled when Rejected is absent
+PASS rejection refuses when neither Rejected nor Cancelled is active
+PASS rejection refuses a null status catalog without inventing a row
+PASS Approval.View alone opens Approvals tab
+PASS Approval.View with pending flag still opens Approvals tab
+PASS pending-mapped flag alone opens Approvals tab without Approval.View
+PASS neither Approval.View nor pending-mapped flag denies Approvals tab
+PASS ITSM_Manager role alone does not open Approvals tab
+PASS assigned SR final approval → In Progress
+PASS unassigned SR (null AssigneeCode) final approval → New
+PASS unassigned SR (empty/whitespace AssigneeCode) final approval → New
+PASS unassigned group ticket → New; SupportGroupId unchanged; AssigneeCode empty
+PASS partial approval (still pending) does not apply final lifecycle status
+PASS last approval cleared applies final lifecycle status
+PASS final approval StatusChange targets In Progress/New; partial skips StatusChange
+All ITSM approval-rule tests passed.
+EXIT=0
+
+==== SupportGroupTests build+run ====
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  ItsmSupportGroupTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.SupportGroupTests\bin\Release\ItsmSupportGroupTests.exe
+PASS  1 Category group beats Parent Category group
+PASS  1 Category group leaves assignee null
+PASS  2 Parent Category group wins when Category has none
+PASS  2 Parent Category group is group queue
+PASS  3 Category group beats Parent Category individual
+PASS  3 individual agent not assigned on group win
+PASS  4 no group when only individual
+PASS  4 Parent Category individual wins when no groups
+PASS  5 unmapped when nothing matches
+PASS  6 group win assignee is null (not TL)
+PASS  6 group win stores group id
+PASS  6 group win is group queue
+PASS  7 individual Item mapping used when no group wins
+PASS  8 conflicting individual + group at Category level rejected
+PASS  8 conflicting individual at Parent Category rejected
+PASS  9 second active Team Leader rejected
+PASS  10 activate group without active TL rejected
+PASS  11 inactive member cannot be assignment target
+PASS  12 active ordinary group member can claim
+PASS  12 ordinary member is not Team Leader (TL-specific predicate)
+PASS  13 active TL can claim (TL and group-member predicates)
+PASS  14 active TL can assign active member
+PASS  14b ordinary Agent can assign to another active group member
+PASS  14b ordinary Agent can assign unassigned ticket to self
+PASS  18 group win does not auto-assign
+PASS  18 active TL may manually self-assign via claim
+PASS  18 ordinary active member may manually self-assign via claim
+PASS  18 TL and member may assign the unassigned ticket to self
+PASS  15 deactivate blocked while unresolved tickets reference group
+PASS  15 deactivate allowed when no unresolved tickets
+PASS  16 HR-inactive Team Leader cannot keep group active
+PASS  17 Category mapping with mismatched CategoryId does not win
+PASS  17 falls through to matching Parent Category group
+PASS  19 unauthorised employee cannot claim or assign
+PASS  19 already-assigned ticket blocks group claim/assign path
+PASS  20 cross-company membership cannot claim or be assignment target
+PASS  20 cross-group member cannot claim or be assignment target
+PASS  21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved
+PASS  22 group win preserves SupportGroupId and leaves AssigneeCode empty
+PASS  22 claim/assign eligibility does not drop SupportGroupId
+PASS  23 assignment alone does not invent In Progress; R6 final-approval status rules unchanged
+PASS  24 Admin/Manager role alone does not grant group claim (permission gap documented)
+All ITSM R6 support-group tests passed.
+EXIT=0
+
+==== SlaTests build+run ====
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  ItsmSlaTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.SlaTests\bin\Release\ItsmSlaTests.exe
+PASS 1 item specificity beats category
+PASS 2 company-wide wildcard matches
+PASS 3 equal specificity across policies is ambiguous
+PASS 4 higher specificity wins
+PASS 5 configured pause matches
+PASS 5b unlisted On Hold does not pause
+PASS 6 empty pause list leaves Pending Approval running
+PASS 7 non-requester public comment qualifies
+PASS 8 requester comment does not qualify
+PASS 9 internal note does not qualify
+PASS 10 Friday 17:00 + 2h → Monday 10:00 (got 30-11-2026 10:00:00)
+PASS 11 50% of 8h from 09:00 → 13:00 (got 30-11-2026 13:00:00)
+PASS 12 resume remaining 6h from Mon 14:00 → Tue 11:00 (got 01-12-2026 11:00:00)
+PASS 13a after pause1 due Tue 10:00 (got 01-12-2026 10:00:00)
+PASS 13b after pause2 due Tue 13:00 (got 01-12-2026 13:00:00)
+PASS 14 overnight/weekend/holiday resume → Tue 11:00 (got 01-12-2026 11:00:00)
+PASS 15 partial-day remaining 1.5h from Tue 09:30 → 11:00 (got 01-12-2026 11:00:00)
+PASS 16 compatible same-score filters flagged
+PASS 17 incompatible priority filters not ambiguous
+PASS 18 empty calendar rejected
+PASS 19 duplicate window rejected
+PASS 20 open>=close rejected
+PASS 21 inverted between is zero
+PASS 22 overlapping windows rejected
+PASS 23 split-day non-overlapping windows accepted
+PASS 24 same-policy rules are not admin-ambiguous
+PASS 25 different specificity is not admin-ambiguous
+PASS 25b equal specificity compatible filters are admin-ambiguous
+PASS 26 pre-persist ambiguity rejects candidate (no row to insert)
+PASS 26b identical dimensions on same policy rejected before persist
+PASS 27 soft-removed applicability does not affect resolution
+PASS 27b soft-removed peers are excluded from candidate validation
+PASS 28 future EffectiveFrom is not eligible
+PASS 28b past EffectiveTo is not eligible
+PASS 28c open-ended window covering now is eligible
+PASS 29 half-open boundary intervals (touching Close=Open) accepted
+PASS 30 overlapping clock times on different days accepted
+PASS 31 hour draft survives encode/decode (unrelated postback seam)
+PASS 33 successor hours copy preserves windows
+PASS 33b successor holiday copy excludes removed id and keeps others
+PASS 33c full holiday copy preserves both rows
+PASS 34 overlapping company-wide windows rejected before persist without sentinel id
+PASS 35 disjoint effective windows allow future company-wide policy creation
+PASS 35b current window ending before future policy starts is not ambiguous
+PASS 36 non-positive policy id formats as the new policy
+PASS 36b int.MinValue is never surfaced as a numeric policy id
+PASS 36c positive policy id keeps numeric label
+PASS WHO-1 SR Manager flag seeds Reporting Manager only
+PASS WHO-1 CR with both flags seeds IT Head only (no Reporting Manager)
+PASS WHO-1 CR Manager-only flag redirects to IT Head seeding
+PASS WHO-1 NormalizeConfigFlags clears CR Manager and enables IT Head
+PASS WHO-1 role membership alone never grants approval
+PASS R7-R1 active clock stops at rejection timestamp with Rejected reason
+PASS R7-R2/R3 paused clock finalises pause then stops; accumulated pause preserved
+PASS R7-R4 stop reason is Rejected preferred else Cancelled
+PASS R7-R5 already-stopped clock is not overwritten
+PASS R7-R6 stopped clocks are ineligible for further warning/breach
+PASS R7-R7 repeat rejection stop does not duplicate or shift StoppedAt
+PASS R7-R8 R6 final-approval status + Response-clock qualification still hold
+PASS AC-1 partial approval does not apply approval completion
+PASS AC-2 final approval with assignee → completion + In Progress
+PASS AC-3 final approval without assignee → completion + New
+PASS AC-4 paused clock resumes on approval completion; ClockStart preserved
+PASS AC-5 approval completion does not stop Response/Resolution; monitor-eligible after resume
+PASS AC-6 already-stopped clock is not resumed by approval completion
+PASS AC-7 completion refused when previous status is not Pending Approval; rejection path unchanged
+PASS AC-8 Pending Approval→In Progress StatusChange ends pause in TAT (4.5h, got 4.5)
+PASS TAT-1 Assigned→Closed Closure TAT is 7.0h (got 7)
+PASS TAT-2 In Progress→Resolved Resolution TAT is 5.0h (got 5)
+PASS TAT-3 On Hold pause excluded; Resolution TAT is 3.0h (got 3)
+PASS TAT-3b Pending Approval pause excluded from Closure TAT (5.0h, got 5)
+PASS TAT-4 reassignment preserves first assignment timestamp
+PASS TAT-4b create-time assignee uses CreatedOn as assignment start
+PASS TAT-5 reopen uses latest In Progress; Resolution TAT 2.0h (got 2)
+PASS TAT-6 stopped clock markers are preserved (TAT does not mutate clocks)
+PASS TAT-7 without assignment/processing audits yields null TAT hours
+PASS TAT-8 R6 final-approval + R7 rejection stop + pause membership still hold
+PASS TAT-R1 first resolution uses first In Progress → Resolved (5.0h)
+PASS TAT-R2 reopened unresolved ignores stale ResolvedOn (in progress)
+PASS TAT-R3 reopened+resolved uses latest processing start (2.0h)
+PASS TAT-R4 multiple reopen cycles use latest Resolved→In Progress (2.0h)
+PASS TAT-R5 missing processing-start history yields unavailable Resolution TAT
+PASS TAT-R6 invalid chronology / stale ResolvedOn before processing start → null
+PASS TAT-R7 company-scoped reference accepts same company only
+PASS TAT-R8 missing calendar yields unavailable hour metrics (timestamps retained)
+All ITSM R7 SLA / WHO-1 tests passed.
+EXIT=0
+
+==== AnmolDristi Release build ====
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  AnmolDristi -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\AnmolDristi\bin\AnmolDristi.dll
+  Microsoft.ApplicationInsights.Web: Copying ApplicationInsights.config to bin\
+EXIT=0
+
+==== git diff --check ====
+(empty output above means clean)
+EXIT=0
+
+PASS_COUNTS Approval=23 SupportGroup=42 Sla=85
+SUMMARY exits: Approval=0 SupportGroup=0 Sla=0 App=0 DiffCheck=0

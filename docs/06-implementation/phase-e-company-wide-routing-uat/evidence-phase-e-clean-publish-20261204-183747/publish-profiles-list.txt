@@ -1,0 +1,9 @@
+
+    Directory: C:\Users\ANMOL\AppData\Local\Temp\phase-e-clean-publish-20261204-183747\AnmolDristi\Properties\PublishProfiles
+
+Mode                 LastWriteTime         Length Name
+----                 -------------         ------ ----
+-a---          04-12-2026    18:37           2098 ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml
+-a---          04-12-2026    18:37            885 ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml.user
+-a---          04-12-2026    18:37           1050 LocalDeploy.pubxml
+
