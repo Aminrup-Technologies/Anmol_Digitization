@@ -7,6 +7,9 @@
 //       tests exercise the same predicates as production.
 //       2026-12-07: Decide returns the post-reopen assignee, support group,
 //       and Reassignment audit tuple that ApplyReopenOwnership writes.
+//       2026-12-08 (Gate 1 / M-1): group-less reopen retain also requires
+//       ITSM_Agent eligibility; revoked agent role fails closed to the
+//       established clear / company-default path.
 // ========================================================================
 
 using System;
@@ -32,7 +35,9 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>
         /// Eligible when Active, same company as the ticket, and — for
         /// group-owned tickets — still an active member of that support group.
-        /// Blank assignee is treated as nothing to retain (caller skips).
+        /// Group-less (Gate 1): also requires ITSM_Agent role capability
+        /// (<paramref name="holdsItsmAgentRole"/>). Blank assignee is treated
+        /// as nothing to retain (caller skips).
         /// </summary>
         public static bool IsPreviousAssigneeEligible(
             string assigneeCode,
@@ -40,7 +45,8 @@ namespace AnmolDristi.ITSM.BLL
             int? employeeCompanyId,
             int ticketCompanyId,
             int? supportGroupId,
-            bool isActiveGroupMember)
+            bool isActiveGroupMember,
+            bool holdsItsmAgentRole)
         {
             if (string.IsNullOrWhiteSpace(assigneeCode) || ticketCompanyId <= 0)
             {
@@ -57,12 +63,21 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
-            if (supportGroupId.HasValue && !isActiveGroupMember)
+            if (supportGroupId.HasValue)
             {
-                return false;
+                return isActiveGroupMember;
             }
 
-            return true;
+            // Gate 1 / M-1: agent-path retain uses the same Active + company +
+            // ITSM_Agent predicate shape as assignment (role alone insufficient).
+            var employee = new EmployeeAuthRow
+            {
+                EmployeeCode = assigneeCode.Trim(),
+                EmployeeStatus = employeeStatus,
+                CompanyId = employeeCompanyId
+            };
+            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                employee, assigneeCode, ticketCompanyId, holdsItsmAgentRole);
         }
 
         /// <summary>

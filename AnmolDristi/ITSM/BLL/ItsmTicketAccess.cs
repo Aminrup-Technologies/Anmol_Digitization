@@ -15,6 +15,10 @@
 //       2026-12-07 (G-01/G-02): group membership is decided by
 //       SupportGroupRules over EF-loaded rows (LoadGroupMemberRows,
 //       LoadEmployee), the same predicates claim and reassignment use.
+//       2026-12-08 (Decision A / Gate 1): HoldsItsmAgentAssignmentRole and
+//       IsEligibleAgentPathAssignee resolve RoleKey ITSM_Agent only via
+//       ItsmAgentRoleLookup (DAL). ITSMAdmin alone fails closed. Missing
+//       role rows fail closed (false).
 // Why: A TicketApprovals row must not make an approver a general processor.
 //       Non-terminal status is not authorization. The permission gate
 //       must be tenant-scoped to prevent cross-company access via ?id=.
@@ -205,6 +209,81 @@ namespace AnmolDristi.ITSM.BLL
                 .Take(2)
                 .ToList();
             return rows.Count == 1 ? rows[0] : null;
+        }
+
+        /// <summary>
+        /// Gate 1: true when the employee holds RoleKey ITSM_Agent on a
+        /// UserMaster row for <paramref name="companyId"/>. Role presence
+        /// alone is not assignment eligibility — use
+        /// <see cref="IsEligibleAgentPathAssignee"/> for Active + company +
+        /// role. Blank code, non-positive company, or no matching row
+        /// returns false (fail closed).
+        /// </summary>
+        public static bool HoldsItsmAgentAssignmentRole(
+            ItsmDbContext context,
+            string employeeCode,
+            int companyId)
+        {
+            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
+            if (context == null || code == null || companyId <= 0)
+            {
+                return false;
+            }
+
+            return ItsmAgentRoleLookup.EmployeeHoldsItsmAgentRole(
+                context, code, companyId);
+        }
+
+        /// <summary>
+        /// Centralized Decision A / Gate 1 check: Active employee of the
+        /// ticket company who holds ITSM_Agent on that same company row.
+        /// Prefer this over combining HoldsItsmAgentAssignmentRole with a
+        /// separate Active check.
+        /// </summary>
+        public static bool IsEligibleAgentPathAssignee(
+            ItsmDbContext context,
+            string employeeCode,
+            int ticketCompanyId)
+        {
+            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
+            if (context == null || code == null || ticketCompanyId <= 0)
+            {
+                return false;
+            }
+
+            var employee = LoadEmployee(context, code);
+            var holdsRole = HoldsItsmAgentAssignmentRole(
+                context, code, ticketCompanyId);
+            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                employee, code, ticketCompanyId, holdsRole);
+        }
+
+        /// <summary>
+        /// Gate 1: Active employees in the company who hold ITSM_Agent.
+        /// Used to filter agent-path reassignment pickers.
+        /// </summary>
+        public static HashSet<string> LoadItsmAgentEmployeeCodes(
+            ItsmDbContext context,
+            int companyId)
+        {
+            var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (context == null || companyId <= 0)
+            {
+                return codes;
+            }
+
+            var rows = ItsmAgentRoleLookup.LoadActiveItsmAgentEmployeeCodes(
+                context, companyId);
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var code = SupportGroupRules.NormalizeEmployeeCode(rows[i]);
+                if (code != null)
+                {
+                    codes.Add(code);
+                }
+            }
+
+            return codes;
         }
 
         /// <summary>

@@ -42,6 +42,9 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\PendingApprovalAssignmentRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ReopenOwnershipRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ActiveAgentLookupRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ItsmAgentEligibilityRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketListAccessRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\AttachmentAccessRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
     <Compile Include="Program.cs" />

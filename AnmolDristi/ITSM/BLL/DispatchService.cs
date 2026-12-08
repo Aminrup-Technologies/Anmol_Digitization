@@ -9,6 +9,13 @@
 // Why:  Owner-confirmed company-wide category routing. A ticket must never be
 //       created without a destination, and an inactive or cross-company
 //       agent must never win a ticket.
+// When: 2026-12-08 (Decision A / Gate 1)
+// What: ProjectIndividuals stamps AgentHoldsItsmAgentRole from RoleKey
+//       ITSM_Agent only so ResolveEligibleAgent fails closed for mapped
+//       employees who are Active but not ITSM Agents (ITSMAdmin alone
+//       does not qualify).
+// Why:  Automatic agent routing must use the same eligibility as manual
+//       agent-path assignment.
 // ========================================================================
 
 using System;
@@ -208,7 +215,8 @@ namespace AnmolDristi.ITSM.BLL
                     .Where(m => m.IsActive
                         && m.CompanyId == companyId
                         && m.CategoryId != null),
-                context);
+                context,
+                companyId);
         }
 
         private static List<IndividualMappingRow> LoadIndividuals(
@@ -234,17 +242,24 @@ namespace AnmolDristi.ITSM.BLL
                         && m.CategoryId == categoryId
                         && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
                         && (m.ItemId == null || (hasItem && m.ItemId == itemKey))),
-                context);
+                context,
+                companyId);
         }
 
         // What: Join to MST_UserMaster so eligibility fields come from the
-        //       agent's current employee row, not the mapping.
-        // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus.
+        //       agent's current employee row, not the mapping. Gate 1 then
+        //       stamps AgentHoldsItsmAgentRole from ITSM_Agent RoleKey only
+        //       using the caller-supplied companyId (L-1: never infer company
+        //       from the first mapping row alone).
+        // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus +
+        //       ITSM_Agent role capability. Early empty mapping exit leaves
+        //       AgentHoldsItsmAgentRole false (fail closed).
         private static List<IndividualMappingRow> ProjectIndividuals(
             IQueryable<SupportMapping> mappings,
-            ItsmDbContext context)
+            ItsmDbContext context,
+            int companyId)
         {
-            return mappings
+            var rows = mappings
                 .Join(
                     context.UserMasters.AsNoTracking(),
                     m => m.SupportAgentCode,
@@ -259,9 +274,25 @@ namespace AnmolDristi.ITSM.BLL
                         SupportAgentCode = m.SupportAgentCode,
                         AgentCompanyId = u.CompanyId,
                         AgentStatus = u.EmployeeStatus,
-                        IsActive = m.IsActive
+                        IsActive = m.IsActive,
+                        AgentHoldsItsmAgentRole = false
                     })
                 .ToList();
+
+            // L-1: empty mapping set — nothing to stamp; all remain false.
+            if (rows.Count == 0 || companyId <= 0)
+            {
+                return rows;
+            }
+
+            var agentCodes = ItsmTicketAccess.LoadItsmAgentEmployeeCodes(context, companyId);
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var code = SupportGroupRules.NormalizeEmployeeCode(rows[i].SupportAgentCode);
+                rows[i].AgentHoldsItsmAgentRole = code != null && agentCodes.Contains(code);
+            }
+
+            return rows;
         }
 
         // What: Active company default group Id, or null when none.

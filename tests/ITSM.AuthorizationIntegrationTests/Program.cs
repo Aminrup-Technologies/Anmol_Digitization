@@ -21,6 +21,7 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
         private const string InactiveClaimant = "Only an active employee can take a ticket.";
         private const string TargetNotActive = "Target assignee is not an active user.";
         private const string TargetNotMember = "Target must be an active member of the support group.";
+        private const string TargetNotItsmAgent = "Target must be an eligible ITSM Agent.";
 
         private static int _passes;
         private static int _failures;
@@ -64,6 +65,15 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
                 Run(ReassignToTargetOutsideGroupDenied);
                 Run(ReassignGroupLessKeepsAssigneePath);
                 Run(ReassignPendingApprovalRules);
+
+                // Gate 1 FreeBuff — ITSM_Agent-only agent path + My Queue / picker
+                Run(Gate1AdminAloneDeniedOnAgentPath);
+                Run(Gate1BothRolesQualifiesThroughAgent);
+                Run(Gate1GetActiveAgentsReturnsOnlyItsmAgents);
+                Run(Gate1GetAgentQueueActorScoped);
+                Run(Gate1CompanyScopedRoleLookup);
+                Run(Gate1GetAgentQueueActorCodeTrustBoundary);
+                Run(Gate1ReopenClearsRevokedItsmAgent);
             }
             catch (Exception ex)
             {
@@ -305,20 +315,27 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
 
         private static void ReassignGroupLessKeepsAssigneePath()
         {
-            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.NonMember);
-            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.MappedAgent, AuthDb.NonMember, null),
+            // Decision A (2026-12-08): group-less assignee path keeps actor
+            // rules; target must be an established ITSM Agent (MappedAgent /
+            // Member* seeded with RoleKey ITSM_Agent).
+            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
+            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.Member1, AuthDb.MappedAgent, null),
                 "Reassignment requires a reason.",
                 "B-9a group-less ticket: the assignee still needs a reason");
-            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.MappedAgent, AuthDb.Member1, "Not mine"), AccessDenied,
+            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.Member1, AuthDb.NonMember, "Not mine"), AccessDenied,
                 "B-9b group-less ticket: a non-assignee cannot reassign");
 
-            var result = Reassign(ticketId, AuthDb.MappedAgent, AuthDb.NonMember, "Wrong queue");
+            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.NonMember, AuthDb.MappedAgent, "Wrong queue"),
+                TargetNotItsmAgent,
+                "B-9c group-less ticket: Active non-agent target is rejected (Decision A)");
+
+            var result = Reassign(ticketId, AuthDb.Member1, AuthDb.MappedAgent, "Hand to peer agent");
             Expect(
                 result.Success
-                && Assignee(ticketId) == AuthDb.MappedAgent
-                && SingleAudit(ticketId, AuthDb.NonMember, AuthDb.MappedAgent, "Wrong queue", AuthDb.NonMember)
-                && Notifications(ticketId, AuthDb.MappedAgent) == 1,
-                "B-9c group-less ticket: the assignee reassigns to an active same-company employee (behaviour preserved)");
+                && Assignee(ticketId) == AuthDb.Member1
+                && SingleAudit(ticketId, AuthDb.MappedAgent, AuthDb.Member1, "Hand to peer agent", AuthDb.MappedAgent)
+                && Notifications(ticketId, AuthDb.Member1) == 1,
+                "B-9d group-less ticket: the assignee reassigns to an eligible ITSM Agent");
         }
 
         private static void ReassignPendingApprovalRules()
@@ -343,6 +360,195 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
                 && Status(ticketId) == AuthDb.StatusPendingApproval
                 && SingleAudit(ticketId, "Unassigned", AuthDb.Member2, "GroupAssign", AuthDb.Member1),
                 "B-10d Pending Approval: peer assignment of an unassigned group ticket is still allowed");
+        }
+
+        // ------------------------------------------------------------------
+        // Gate 1 FreeBuff
+        // ------------------------------------------------------------------
+
+        private static void Gate1AdminAloneDeniedOnAgentPath()
+        {
+            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
+            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.AdminOnly, AuthDb.MappedAgent, "Admin alone"),
+                TargetNotItsmAgent,
+                "G1-1 ITSMAdmin alone cannot be selected for agent-path reassignment");
+
+            var unassigned = Ticket(AuthDb.StatusNew, null, null);
+            ExpectDenied(unassigned, () => Claim(unassigned, AuthDb.AdminOnly), AccessDenied,
+                "G1-2 ITSMAdmin alone cannot claim a group-less ticket");
+        }
+
+        private static void Gate1BothRolesQualifiesThroughAgent()
+        {
+            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
+            var result = Reassign(ticketId, AuthDb.BothRoles, AuthDb.MappedAgent, "Both roles via Agent");
+            Expect(
+                result.Success && Assignee(ticketId) == AuthDb.BothRoles,
+                "G1-3 employee holding both roles qualifies through ITSM_Agent");
+        }
+
+        private static void Gate1GetActiveAgentsReturnsOnlyItsmAgents()
+        {
+            var agents = new TicketListService().GetActiveAgents(AuthDb.MappedAgent);
+            var codes = new System.Collections.Generic.HashSet<string>(
+                System.Linq.Enumerable.Select(agents, a => a.EmployeeCode),
+                System.StringComparer.OrdinalIgnoreCase);
+
+            Expect(
+                codes.Contains(AuthDb.MappedAgent)
+                && codes.Contains(AuthDb.BothRoles)
+                && codes.Contains(AuthDb.Member1)
+                && !codes.Contains(AuthDb.AdminOnly)
+                && !codes.Contains(AuthDb.NonMember)
+                && !codes.Contains(AuthDb.OtherCompanyEmployee)
+                && !codes.Contains(AuthDb.InactiveEmployee),
+                "G1-4 GetActiveAgents returns only eligible same-company ITSM Agents");
+        }
+
+        private static void Gate1GetAgentQueueActorScoped()
+        {
+            var ownTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
+            var otherTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.Member1);
+
+            var own = new TicketListService().GetAgentQueue(
+                AuthDb.MappedAgent,
+                new TicketListFilter());
+            var spoof = new TicketListService().GetAgentQueue(
+                AuthDb.MappedAgent,
+                new TicketListFilter { AssigneeCode = AuthDb.Member1 });
+
+            var ownIds = new System.Collections.Generic.HashSet<int>(
+                System.Linq.Enumerable.Select(own, t => t.Id));
+            var spoofIds = new System.Collections.Generic.HashSet<int>(
+                System.Linq.Enumerable.Select(spoof, t => t.Id));
+
+            Expect(
+                ownIds.Contains(ownTicket) && !ownIds.Contains(otherTicket),
+                "G1-5 My Queue returns the actor's own assigned tickets without Queue.View");
+            // Fail closed on a mismatched AssigneeCode — do not return the
+            // other employee's tickets and do not silently rewrite the filter.
+            Expect(
+                spoofIds.Count == 0,
+                "G1-6 My Queue cannot be used to retrieve another employee's tickets");
+        }
+
+        private static void Gate1CompanyScopedRoleLookup()
+        {
+            // Constraint: EmployeeCode is the MST_UserMaster PK — duplicate
+            // same-code rows across companies are not representable. Test the
+            // company predicate with distinct records instead.
+            Expect(
+                !string.IsNullOrWhiteSpace(AuthDb.EmployeeCodeIsPrimaryKeyConstraint),
+                "G1-7a documented: " + AuthDb.EmployeeCodeIsPrimaryKeyConstraint);
+
+            using (var context = new AnmolDristi.ITSM.DAL.ItsmDbContext())
+            {
+                Expect(
+                    ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                        context, AuthDb.MappedAgent, AuthDb.CompanyA)
+                    && !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                        context, AuthDb.MappedAgent, AuthDb.CompanyB),
+                    "G1-7b ITSM_Agent on company-A row does not satisfy company-B lookup");
+
+                Expect(
+                    ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyB)
+                    && !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyA),
+                    "G1-7c other-company agent role does not satisfy ticket-company lookup");
+
+                Expect(
+                    !ItsmTicketAccess.IsEligibleAgentPathAssignee(
+                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyA),
+                    "G1-7d other-company ITSM_Agent cannot qualify for ticket-company agent path");
+            }
+        }
+
+        private static void Gate1GetAgentQueueActorCodeTrustBoundary()
+        {
+            // Architectural limitation (documented on GetAgentQueue): BLL trusts
+            // caller-supplied actorCode as Session WORKMAN. Spoofing actorCode
+            // scopes the queue to that code — this is not independent BLL auth.
+            var mappedTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
+            var memberTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.Member1);
+
+            var asMapped = new TicketListService().GetAgentQueue(
+                AuthDb.MappedAgent, new TicketListFilter());
+            var asMember = new TicketListService().GetAgentQueue(
+                AuthDb.Member1, new TicketListFilter());
+
+            var mappedIds = new System.Collections.Generic.HashSet<int>(
+                System.Linq.Enumerable.Select(asMapped, t => t.Id));
+            var memberIds = new System.Collections.Generic.HashSet<int>(
+                System.Linq.Enumerable.Select(asMember, t => t.Id));
+
+            Expect(
+                mappedIds.Contains(mappedTicket) && !mappedIds.Contains(memberTicket)
+                && memberIds.Contains(memberTicket) && !memberIds.Contains(mappedTicket),
+                "G1-8 actorCode spoof scopes My Queue to the supplied code "
+                + "(BLL trusts Session-derived identity; no independent authentication)");
+        }
+
+        private static void Gate1ReopenClearsRevokedItsmAgent()
+        {
+            _ticketSeq++;
+            var ticketId = AuthDb.SeedResolvedGroupLessTicket(
+                "AUTH-RO-" + _ticketSeq, AuthDb.MappedAgent);
+
+            try
+            {
+                AuthDb.RevokeItsmAgentRole(AuthDb.MappedAgent);
+                using (var context = new AnmolDristi.ITSM.DAL.ItsmDbContext())
+                {
+                    Expect(
+                        !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                            context, AuthDb.MappedAgent, AuthDb.CompanyA),
+                        "G1-9a MappedAgent ITSM_Agent role revoked before reopen");
+                }
+
+                var beforeAssignee = Assignee(ticketId);
+                var result = new TicketUpdateService().ChangeStatus(
+                    ticketId,
+                    AuthDb.StatusInProgress,
+                    AuthDb.Requester,
+                    "Requester reopen after agent role revoked",
+                    AuthDb.RowVersion(ticketId),
+                    null);
+
+                var afterAssignee = Assignee(ticketId);
+                var supportGroup = AuthDb.Scalar(
+                    "SELECT ISNULL(SupportGroupId, 0) FROM itsm.Tickets WHERE Id = " + ticketId);
+                var status = Status(ticketId);
+                var clearAudit = AuthDb.Scalar(
+                    "SELECT COUNT(*) FROM itsm.TicketAuditLog WHERE TicketId = " + ticketId
+                    + " AND ActionType = 'Reassignment' AND OldValue = @o AND NewValue = @n "
+                    + "AND Detail LIKE @d AND ActorCode = @a",
+                    new System.Data.SqlClient.SqlParameter("@o", AuthDb.MappedAgent),
+                    new System.Data.SqlClient.SqlParameter("@n", "Unassigned"),
+                    new System.Data.SqlClient.SqlParameter(
+                        "@d", "%" + ReopenOwnershipRules.ReassignmentDetailClearIneligible + "%"),
+                    new System.Data.SqlClient.SqlParameter("@a", AuthDb.Requester));
+                var statusAudit = AuthDb.Scalar(
+                    "SELECT COUNT(*) FROM itsm.TicketAuditLog WHERE TicketId = " + ticketId
+                    + " AND ActionType = 'StatusChange' AND OldValue = N'Resolved' "
+                    + "AND NewValue = N'In Progress' AND ActorCode = @a",
+                    new System.Data.SqlClient.SqlParameter("@a", AuthDb.Requester));
+
+                Expect(
+                    beforeAssignee == AuthDb.MappedAgent
+                    && result.Success
+                    && status == AuthDb.StatusInProgress
+                    && afterAssignee == null
+                    && supportGroup == AuthDb.GroupDefaultA
+                    && clearAudit == 1
+                    && statusAudit == 1,
+                    "G1-9b reopen after ITSM_Agent revoke clears assignee to company default "
+                    + "with Reassignment + StatusChange audits");
+            }
+            finally
+            {
+                AuthDb.EnsureItsmAgentRole(AuthDb.MappedAgent);
+            }
         }
 
         // ------------------------------------------------------------------

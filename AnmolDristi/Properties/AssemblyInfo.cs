@@ -21,6 +21,7 @@ using System.Runtime.InteropServices;
 
 [assembly: InternalsVisibleTo("ItsmSlaMonitorIntegrationTests")]
 [assembly: InternalsVisibleTo("ItsmNotificationTests")]
+[assembly: InternalsVisibleTo("ItsmAuthorizationIntegrationTests")]
 
 // The following GUID is for the ID of the typelib if this project is exposed to COM
 [assembly: Guid("0ef93370-9a88-455a-a095-0634916a07c3")]

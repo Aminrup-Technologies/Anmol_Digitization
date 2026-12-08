@@ -368,6 +368,11 @@ namespace AnmolDristi.ITSM.BLL
                     var members = ticket.SupportGroupId.HasValue
                         ? ItsmTicketAccess.LoadGroupMemberRows(context, ticket.SupportGroupId.Value, actorCode)
                         : new List<GroupMemberRow>();
+                    // Gate 1 (2026-12-08): group-less claim requires ITSM_Agent
+                    // via centralized eligibility; group-owned claim is membership-only.
+                    var actorHoldsAgentRole = !ticket.SupportGroupId.HasValue
+                        && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                            context, actorCode, ticket.CompanyId.Value);
                     if (!SupportGroupRules.CanTakeOwnership(
                             members,
                             ticket.SupportGroupId,
@@ -375,7 +380,8 @@ namespace AnmolDristi.ITSM.BLL
                             ticket.AssigneeCode,
                             actorCode,
                             actor,
-                            mappedAgent))
+                            mappedAgent,
+                            actorHoldsAgentRole))
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
                     }
@@ -515,15 +521,28 @@ namespace AnmolDristi.ITSM.BLL
                             PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
                     }
 
-                    // P-1: every path — active target of the ticket company and,
-                    // when SupportGroupId is set, an active member of that group.
+                    // P-1 / Gate 1 (2026-12-08): active target of the ticket
+                    // company; when SupportGroupId is set, an active member of
+                    // that group; when group-less, centralized ITSM_Agent
+                    // eligibility (not ITSMAdmin alone).
                     var target = ItsmTicketAccess.LoadEmployee(context, newAssigneeCode);
+                    var targetHoldsAgentRole = false;
+                    if (!ticket.SupportGroupId.HasValue)
+                    {
+                        // L-2: do not invent true — role lookup only; Active +
+                        // company are enforced inside CheckReassignTarget via
+                        // ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee.
+                        targetHoldsAgentRole = ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                            context, newAssigneeCode, ticket.CompanyId.Value);
+                    }
+
                     var targetCheck = SupportGroupRules.CheckReassignTarget(
                         members,
                         ticket.SupportGroupId,
                         ticket.CompanyId.Value,
                         newAssigneeCode,
-                        target);
+                        target,
+                        targetHoldsAgentRole);
                     if (targetCheck == ReassignTargetCheck.NotActive)
                     {
                         return TicketUpdateResult.Fail("Target assignee is not an active user.");
@@ -532,6 +551,12 @@ namespace AnmolDristi.ITSM.BLL
                     if (targetCheck == ReassignTargetCheck.OtherCompany)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                    }
+
+                    if (targetCheck == ReassignTargetCheck.NotItsmAgent)
+                    {
+                        return TicketUpdateResult.Fail(
+                            ItsmAgentEligibilityRules.TargetMustBeItsmAgentMessage);
                     }
 
                     if (targetCheck != ReassignTargetCheck.Eligible)
@@ -1171,6 +1196,11 @@ namespace AnmolDristi.ITSM.BLL
                     ticket.CompanyId.Value);
             }
 
+            // Gate 1 / M-1: group-less retain requires ITSM_Agent; group-owned
+            // retain stays membership-based (holdsItsmAgentRole ignored).
+            var holdsItsmAgentRole = !ticket.SupportGroupId.HasValue
+                && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                    context, priorAssignee, ticket.CompanyId.Value);
             var eligible = employee != null
                 && ReopenOwnershipRules.IsPreviousAssigneeEligible(
                     priorAssignee,
@@ -1178,7 +1208,8 @@ namespace AnmolDristi.ITSM.BLL
                     employee.CompanyId,
                     ticket.CompanyId.Value,
                     ticket.SupportGroupId,
-                    isGroupMember);
+                    isGroupMember,
+                    holdsItsmAgentRole);
 
             int? companyDefaultGroupId = null;
             if (!eligible && !ticket.SupportGroupId.HasValue)

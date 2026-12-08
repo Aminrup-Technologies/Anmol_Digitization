@@ -87,9 +87,31 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public class TicketListService
     {
-        public List<TicketListItemDto> GetAgentQueue(string assigneeCode, TicketListFilter filter)
+        /// <summary>
+        /// Decision B / Gate 1 M-3: assigned-to-me queue for one actor.
+        /// <paramref name="actorCode"/> is the trust-root identity for this
+        /// System.Web-free BLL: production UI must pass Session["WORKMAN"]
+        /// (see TicketList.aspx.cs). A mismatched filter.AssigneeCode fails
+        /// closed to an empty list; a matching or blank filter is overwritten
+        /// to <paramref name="actorCode"/>. Does not require ITSM.Queue.View
+        /// and does not grant general queue access.
+        /// </summary>
+        /// <remarks>
+        /// Limitation: this method cannot independently authenticate
+        /// <paramref name="actorCode"/>. Any caller that supplies another
+        /// employee's code as actorCode receives that employee's assigned
+        /// open tickets (company-scoped). Independent BLL authentication is
+        /// not claimed.
+        /// </remarks>
+        public List<TicketListItemDto> GetAgentQueue(string actorCode, TicketListFilter filter)
         {
-            var companyId = ItsmTenantContext.ResolveCompanyId(assigneeCode);
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
             if (companyId <= 0)
             {
                 return new List<TicketListItemDto>();
@@ -100,7 +122,14 @@ namespace AnmolDristi.ITSM.BLL
                 filter = new TicketListFilter();
             }
 
-            filter.AssigneeCode = assigneeCode;
+            // M-3: never trust a caller-supplied AssigneeCode override.
+            if (!TicketListAccessRules.AllowMyAssignedQueueForActor(
+                    actorCode, filter.AssigneeCode))
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            filter.AssigneeCode = actorCode;
             filter.OpenOnly = true;
 
             using (var context = new ItsmDbContext())
@@ -420,11 +449,12 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Active employees in the authenticated actor's company. Company is
-        /// resolved from <paramref name="actorCode"/> via ItsmTenantContext —
-        /// never from UI. Missing tenant returns an empty list. Inclusion uses
-        /// <see cref="ActiveAgentLookupRules.IncludeEmployee"/> (same predicate
-        /// covered by unit tests).
+        /// Gate 1 (2026-12-08): Active ITSM Agents (RoleKey ITSM_Agent only)
+        /// in the authenticated actor's company. Used by the agent-path
+        /// reassignment picker. Company is resolved from
+        /// <paramref name="actorCode"/> via ItsmTenantContext — never from UI.
+        /// Missing tenant or no agent-role holders returns an empty list.
+        /// Group-routed pickers use <see cref="GetGroupActiveMembers"/> instead.
         /// </summary>
         public List<AgentLookupDto> GetActiveAgents(string actorCode)
         {
@@ -436,14 +466,21 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                // Tenant-narrow in SQL; Active/company inclusion is the shared
-                // production predicate (EF6 cannot translate the helper).
+                var agentCodes = ItsmTicketAccess.LoadItsmAgentEmployeeCodes(context, companyId);
+                if (agentCodes.Count == 0)
+                {
+                    return new List<AgentLookupDto>();
+                }
+
+                // Tenant-narrow in SQL; Active/company/agent-role inclusion is
+                // applied in memory (EF6 cannot translate the shared helpers).
                 return context.UserMasters
                     .AsNoTracking()
                     .Where(u => u.CompanyId == companyId)
                     .AsEnumerable()
                     .Where(u => ActiveAgentLookupRules.IncludeEmployee(
-                        companyId, u.CompanyId, u.EmployeeStatus))
+                        companyId, u.CompanyId, u.EmployeeStatus)
+                        && agentCodes.Contains(u.EmployeeCode))
                     .OrderBy(u => u.EmployeeName)
                     .Select(u => new AgentLookupDto
                     {

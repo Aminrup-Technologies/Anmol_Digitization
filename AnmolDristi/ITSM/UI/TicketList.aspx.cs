@@ -17,6 +17,17 @@
 //       pending ApproverCode rows (ApprovalQueueVisibilityRules). Queue
 //       contents stay GetApprovalQueue (own pending only).
 // Why: Mapped L1 could approve by id but could not discover the tab.
+// When: 2026-12-08 (Decision B)
+// What: My Queue tab is always available; BindQueue still calls only
+//       GetAgentQueue (assigned-to-me). All Open still requires
+//       ITSM.Queue.View. Default tab stays MyTickets when the actor lacks
+//       Queue.View so requesters are not redirected into an empty agent view.
+// Why: Assignees must discover their own tickets without general queue access.
+// When: 2026-12-08 (Gate 1 review / M-3)
+// What: My Queue actor identity is Session["WORKMAN"] only. BindQueue never
+//       reads an actor code from query string, form fields, or filter
+//       AssigneeCode. The BLL trusts the Session-derived actorCode and cannot
+//       independently authenticate without System.Web.
 // ========================================================================
 
 using System;
@@ -61,7 +72,8 @@ namespace AnmolDristi.ITSM.UI
         /// Sets server-side visibility on agent/approval tabs based on
         /// RBAC permissions. UI visibility is NOT the security boundary —
         /// each service method enforces its own predicate independently.
-        /// ITSM.Queue.View gates My Queue and All Open.
+        /// Decision B: My Queue is always visible (GetAgentQueue = own
+        /// assignments only). ITSM.Queue.View still gates All Open.
         /// AUTH-1: Pending Approvals when ITSM.Approval.View OR the actor
         /// has company-scoped pending ApproverCode rows. Role alone does not.
         /// My Tickets is visible to all authenticated employees.
@@ -71,7 +83,8 @@ namespace AnmolDristi.ITSM.UI
             bool hasQueueView = HasPermission("ITSM.Queue.View");
             bool canAccessApprovals = CanAccessApprovalsTab();
 
-            tabMyQueue.Visible = hasQueueView;
+            // Decision B: assigned-to-me discovery without general Queue.View.
+            tabMyQueue.Visible = true;
             tabAllOpen.Visible = hasQueueView;
             // R6 group unclaimed queue — service filters by membership.
             // Digitization mapped-agent unassigned queue is also shown here.
@@ -82,12 +95,14 @@ namespace AnmolDristi.ITSM.UI
 
         /// <summary>
         /// Returns the default tab based on what is actually visible.
-        /// Agents see My Queue; normal employees see My Tickets.
+        /// Agents with Queue.View land on My Queue; others keep My Tickets
+        /// (Decision B does not force requesters into the assignment tab).
         /// </summary>
         private string GetDefaultTab()
         {
-            if (tabMyQueue.Visible) return "MyQueue";
+            if (HasPermission("ITSM.Queue.View") && tabMyQueue.Visible) return "MyQueue";
             if (tabMyTickets.Visible) return "MyTickets";
+            if (tabMyQueue.Visible) return "MyQueue";
             if (tabAllOpen.Visible) return "AllOpen";
             if (tabApprovals.Visible) return "Approvals";
             return "MyTickets";
@@ -257,6 +272,9 @@ namespace AnmolDristi.ITSM.UI
             switch (tab)
             {
                 case "MyQueue":
+                    // Decision B: always authorized; GetAgentQueue scopes to
+                    // the actor's own AssigneeCode (no general queue widen).
+                    return true;
                 case "AllOpen":
                     return HasPermission("ITSM.Queue.View");
                 case "Approvals":
@@ -355,6 +373,8 @@ namespace AnmolDristi.ITSM.UI
 
             try
             {
+                // Established auth boundary for ITSM pages: Session WORKMAN.
+                // Do not substitute query-string / form employee codes here.
                 var workman = Session["WORKMAN"].ToString();
                 var filter = BuildFilter();
                 var service = new TicketListService();
@@ -362,6 +382,9 @@ namespace AnmolDristi.ITSM.UI
                 switch (tab)
                 {
                     case "MyQueue":
+                        // M-3: actor = Session WORKMAN only; BuildFilter never
+                        // sets AssigneeCode. BLL still rejects a mismatched
+                        // AssigneeCode if a future caller invents one.
                         gvTickets.DataSource = service.GetAgentQueue(workman, filter);
                         break;
                     case "Unassigned":

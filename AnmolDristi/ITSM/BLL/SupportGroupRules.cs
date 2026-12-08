@@ -10,6 +10,10 @@
 //       group owned by the ticket company; claim and reassignment decisions
 //       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) are
 //       the predicates TicketUpdateService calls with EF-loaded rows.
+//       2026-12-08 (Decision A): agent-path routing and group-less reassign /
+//       claim require an established ITSM Agent role capability in addition
+//       to Active same-company employee status. Group-routed membership
+//       paths are unchanged.
 //
 // Routing priority (no branchId anywhere):
 //   1. Most-specific eligible AGENT:  Item -> Category (SubCategory) -> Parent Category
@@ -101,6 +105,12 @@ namespace AnmolDristi.ITSM.BLL
         public string AgentStatus { get; set; }
 
         public bool IsActive { get; set; }
+
+        /// <summary>
+        /// Gate 1: true when the mapped agent holds RoleKey ITSM_Agent.
+        /// ITSMAdmin alone must remain false. Unknown / false fails closed.
+        /// </summary>
+        public bool AgentHoldsItsmAgentRole { get; set; }
     }
 
     public sealed class GroupMemberRow
@@ -151,7 +161,10 @@ namespace AnmolDristi.ITSM.BLL
         Eligible = 0,
         NotActive = 1,
         OtherCompany = 2,
-        NotGroupMember = 3
+        NotGroupMember = 3,
+
+        /// <summary>Group-less / agent-path target lacks ITSM_Agent eligibility.</summary>
+        NotItsmAgent = 4
     }
 
     public static class SupportGroupRules
@@ -316,15 +329,29 @@ namespace AnmolDristi.ITSM.BLL
             return null;
         }
 
+        /// <summary>
+        /// L-1: mapping-row gates (active, mapping company) then the centralized
+        /// Active + same-company + ITSM_Agent predicate. Caller-supplied
+        /// AgentHoldsItsmAgentRole alone never wins.
+        /// </summary>
         private static bool IsEligibleAgentMapping(IndividualMappingRow m, int companyId)
         {
-            return m != null
-                && m.IsActive
-                && m.CompanyId == companyId
-                && m.AgentCompanyId.HasValue
-                && m.AgentCompanyId.Value == companyId
-                && string.Equals(m.AgentStatus, "Active", StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(m.SupportAgentCode);
+            if (m == null
+                || !m.IsActive
+                || m.CompanyId != companyId
+                || string.IsNullOrWhiteSpace(m.SupportAgentCode))
+            {
+                return false;
+            }
+
+            var employee = new EmployeeAuthRow
+            {
+                EmployeeCode = m.SupportAgentCode,
+                EmployeeStatus = m.AgentStatus,
+                CompanyId = m.AgentCompanyId
+            };
+            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                employee, m.SupportAgentCode, companyId, m.AgentHoldsItsmAgentRole);
         }
 
         public static bool IsActiveTeamLeader(
@@ -409,7 +436,8 @@ namespace AnmolDristi.ITSM.BLL
         /// Claim of an unassigned ticket. The claimant must be an active
         /// employee of the ticket company. Group-owned: active membership of
         /// that group is required (mapped agent alone is not enough).
-        /// Group-less: the mapped-agent path is unchanged.
+        /// Group-less (Decision A): mapped agent must also hold an established
+        /// ITSM Agent assignment role; Active status alone is not enough.
         /// </summary>
         public static bool CanTakeOwnership(
             IEnumerable<GroupMemberRow> members,
@@ -418,7 +446,8 @@ namespace AnmolDristi.ITSM.BLL
             string currentAssigneeCode,
             string actorCode,
             EmployeeAuthRow actor,
-            bool isMappedAgent)
+            bool isMappedAgent,
+            bool holdsItsmAgentAssignmentRole)
         {
             if (!string.IsNullOrWhiteSpace(currentAssigneeCode)
                 || !IsActiveEmployeeOfCompany(actor, actorCode, ticketCompanyId))
@@ -428,7 +457,16 @@ namespace AnmolDristi.ITSM.BLL
 
             var isMember = supportGroupId.HasValue
                 && IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
-            return AllowTakeOwnership(supportGroupId, isMappedAgent, isMember);
+            if (supportGroupId.HasValue)
+            {
+                return AllowTakeOwnership(supportGroupId, isMappedAgent, isMember);
+            }
+
+            // Gate 1 / L-2: role Boolean alone is never enough — Active +
+            // company are re-checked through the centralized predicate.
+            return isMappedAgent
+                && ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    actor, actorCode, ticketCompanyId, holdsItsmAgentAssignmentRole);
         }
 
         /// <summary>
@@ -471,13 +509,16 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>
         /// Reassignment target: active employee, same company as the ticket,
         /// and an active member of the ticket's group when it has one.
+        /// Group-less (Decision A): target must hold an established ITSM Agent
+        /// assignment role; Active same-company alone is not enough.
         /// </summary>
         public static ReassignTargetCheck CheckReassignTarget(
             IEnumerable<GroupMemberRow> members,
             int? supportGroupId,
             int ticketCompanyId,
             string targetCode,
-            EmployeeAuthRow target)
+            EmployeeAuthRow target,
+            bool targetHoldsItsmAgentAssignmentRole)
         {
             if (target == null
                 || !SameEmployeeCode(target.EmployeeCode, targetCode)
@@ -491,10 +532,21 @@ namespace AnmolDristi.ITSM.BLL
                 return ReassignTargetCheck.OtherCompany;
             }
 
-            if (supportGroupId.HasValue
-                && !IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId))
+            if (supportGroupId.HasValue)
             {
-                return ReassignTargetCheck.NotGroupMember;
+                if (!IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId))
+                {
+                    return ReassignTargetCheck.NotGroupMember;
+                }
+
+                return ReassignTargetCheck.Eligible;
+            }
+
+            // Gate 1 / L-2: centralized Active + company + ITSM_Agent.
+            if (!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    target, targetCode, ticketCompanyId, targetHoldsItsmAgentAssignmentRole))
+            {
+                return ReassignTargetCheck.NotItsmAgent;
             }
 
             return ReassignTargetCheck.Eligible;

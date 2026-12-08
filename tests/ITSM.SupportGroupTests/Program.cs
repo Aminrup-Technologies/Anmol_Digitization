@@ -83,6 +83,13 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             TakeOwnershipPredicate();
             ReassignPredicates();
 
+            // Decision A / Decision B (2026-12-08)
+            DecisionAAgentPathAssignmentEligibility();
+            DecisionAIneligibleAgentMappingFailsClosed();
+            DecisionAPhaseEPrecedenceUnchanged();
+            DecisionBAssignedDiscoveryWithoutQueueView();
+            DecisionBGroupLeadAuthorityUnchanged();
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
@@ -867,24 +874,28 @@ namespace AnmolDristi.ITSM.SupportGroupTests
         {
             Expect(
                 ReopenOwnershipRules.IsPreviousAssigneeEligible(
-                    "AGT1", "Active", 1, 1, 9, true),
+                    "AGT1", "Active", 1, 1, 9, true, false),
                 "P3 eligible previous assignee retained");
             Expect(
                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
-                    "AGT1", "Inactive", 1, 1, 9, true),
+                    "AGT1", "Inactive", 1, 1, 9, true, false),
                 "P3 inactive assignee ineligible");
             Expect(
                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
-                    "AGT1", "Active", 2, 1, 9, true),
+                    "AGT1", "Active", 2, 1, 9, true, false),
                 "P3 transferred-company assignee ineligible");
             Expect(
                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
-                    "AGT1", "Active", 1, 1, 9, false),
+                    "AGT1", "Active", 1, 1, 9, false, false),
                 "P3 removed group member ineligible on group-owned ticket");
             Expect(
                 ReopenOwnershipRules.IsPreviousAssigneeEligible(
-                    "AGT1", "Active", 1, 1, null, false),
-                "P3 group-less active same-company assignee eligible without membership");
+                    "AGT1", "Active", 1, 1, null, false, true),
+                "P3 group-less active same-company ITSM_Agent eligible without membership");
+            Expect(
+                !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    "AGT1", "Active", 1, 1, null, false, false),
+                "P3 group-less reopen does not retain assignee after ITSM_Agent revoked");
 
             Expect(
                 ReopenOwnershipRules.Resolve(true, 9, null)
@@ -1010,7 +1021,9 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 SupportAgentCode = agent,
                 AgentCompanyId = Co,
                 AgentStatus = "Active",
-                IsActive = true
+                IsActive = true,
+                // Decision A: eligible-by-default for existing Phase E tests.
+                AgentHoldsItsmAgentRole = true
             };
         }
 
@@ -1112,22 +1125,23 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             };
             var m1 = Employee("M1", "Active", Co);
 
-            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", m1, false),
+            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", m1, false, false),
                 "G-9 active member of the ticket's group may claim");
-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "MAP", Employee("MAP", "Active", Co), true),
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "MAP", Employee("MAP", "Active", Co), true, true),
                 "G-10 mapped agent who is not a member cannot claim a group-owned ticket");
-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "OFF", Employee("OFF", "Active", Co), false),
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "OFF", Employee("OFF", "Active", Co), false, false),
                 "G-11 inactive membership cannot claim");
-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", Employee("M1", "Inactive", Co), false),
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", Employee("M1", "Inactive", Co), false, false),
                 "G-12 inactive employee cannot claim even with an active membership row");
-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, "X1", "M1", m1, false),
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, "X1", "M1", m1, false, false),
                 "G-13 an assigned ticket cannot be claimed");
-            Expect(SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true)
-                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "N1", Employee("N1", "Active", Co), false),
-                "G-14 group-less: mapped agent may claim; an unmapped employee may not");
-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, 0, null, "M1", m1, false)
-                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", null, false)
-                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, null, m1, false),
+            Expect(SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true, true)
+                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true, false)
+                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "N1", Employee("N1", "Active", Co), false, true),
+                "G-14 group-less: mapped ITSM Agent may claim; mapped non-agent or unmapped employee may not");
+            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, 0, null, "M1", m1, false, false)
+                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", null, false, false)
+                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, null, m1, false, false),
                 "G-15 missing company, employee row or actor code fails closed");
         }
 
@@ -1156,19 +1170,132 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                     && SupportGroupRules.ResolveReassignActorPath(null, null, Co, null, "A1", Employee("A1", "Active", Co)) == ReassignActorPath.Denied,
                 "G-19 group-less: only the current assignee may reassign");
 
-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Active", Co)) == ReassignTargetCheck.Eligible
-                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.Eligible,
-                "G-20 eligible target: group member (group ticket) or active same-company employee (group-less)");
-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Inactive", Co)) == ReassignTargetCheck.NotActive
-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", null) == ReassignTargetCheck.NotActive
-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M3", "Active", Co)) == ReassignTargetCheck.NotActive,
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Active", Co), false) == ReassignTargetCheck.Eligible
+                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "AGT", Employee("AGT", "Active", Co), true) == ReassignTargetCheck.Eligible,
+                "G-20 eligible target: group member (group ticket) or ITSM Agent (group-less)");
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Inactive", Co), false) == ReassignTargetCheck.NotActive
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", null, false) == ReassignTargetCheck.NotActive
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M3", "Active", Co), false) == ReassignTargetCheck.NotActive,
                 "G-21 inactive, unknown or mismatched target row is NotActive");
-            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", 2)) == ReassignTargetCheck.OtherCompany
-                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", null)) == ReassignTargetCheck.OtherCompany,
+            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", 2), true) == ReassignTargetCheck.OtherCompany
+                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", null), true) == ReassignTargetCheck.OtherCompany,
                 "G-22 cross-company or unknown-company target is OtherCompany");
-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.NotGroupMember
-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "OFF", Employee("OFF", "Active", Co)) == ReassignTargetCheck.NotGroupMember,
+            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "N1", Employee("N1", "Active", Co), false) == ReassignTargetCheck.NotGroupMember
+                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "OFF", Employee("OFF", "Active", Co), false) == ReassignTargetCheck.NotGroupMember,
                 "G-23 target outside the ticket's group (or inactive membership) is NotGroupMember");
+            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "N1", Employee("N1", "Active", Co), false) == ReassignTargetCheck.NotItsmAgent,
+                "G-24 group-less Active non-agent target is NotItsmAgent");
+        }
+
+        private static void DecisionAAgentPathAssignmentEligibility()
+        {
+            Expect(ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment(ItsmAgentEligibilityRules.AgentRoleKey)
+                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment("ITSMAdmin")
+                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment("ITSM_Manager")
+                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment(null),
+                "DA-1 RoleKey ITSM_Agent grants assignment; ITSMAdmin alone and others fail closed");
+
+            var agent = Employee("AGT1", "Active", Co);
+            Expect(ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(agent, "AGT1", Co, true),
+                "DA-2 active same-company ITSM_Agent can claim and receive agent-path assignments");
+            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(agent, "AGT1", Co, false),
+                "DA-3 Active employee without ITSM_Agent cannot receive agent-path assignment");
+            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    Employee("ADM1", "Active", Co), "ADM1", Co, false),
+                "DA-3b ITSMAdmin alone cannot claim, receive, or be selected for agent-path assignment");
+            Expect(ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    Employee("BOTH", "Active", Co), "BOTH", Co, true),
+                "DA-3c employee holding both roles qualifies through ITSM_Agent");
+            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    Employee("X1", "Active", 2), "X1", Co, true),
+                "DA-4 cross-company employee cannot receive an assignment");
+            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
+                    Employee("INA", "Inactive", Co), "INA", Co, true),
+                "DA-5 inactive employee cannot receive an assignment");
+            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(null, "AGT1", Co, true),
+                "DA-5b role presence alone is insufficient without an Active same-company employee row");
+            Expect(SupportGroupRules.CheckReassignTarget(
+                        null, null, Co, "ADM1", Employee("ADM1", "Active", Co), false)
+                    == ReassignTargetCheck.NotItsmAgent
+                    && SupportGroupRules.CanTakeOwnership(
+                        null, null, Co, null, "ADM1", Employee("ADM1", "Active", Co), true, false) == false,
+                "DA-5c ITSMAdmin alone rejected by claim and reassignment agent-path gates");
+        }
+
+        private static void DecisionAIneligibleAgentMappingFailsClosed()
+        {
+            var ineligible = Ind(1, Cat, null, null, "NONAGENT");
+            ineligible.AgentHoldsItsmAgentRole = false;
+            var groups = new[] { Map(10, Co, Cat, null, null, 55) };
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, groups, new[] { ineligible }, null);
+            Expect(outcome.IsRoutable
+                    && outcome.SupportGroupId == 55
+                    && string.IsNullOrWhiteSpace(outcome.AssigneeCode),
+                "DA-6 ineligible item/parent agent falls through to eligible group (fail closed on agent win)");
+
+            var onlyBad = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, NoneGroups(), new[] { ineligible }, null);
+            Expect(!onlyBad.IsRoutable
+                    && onlyBad.ConfigurationError == SupportGroupRules.NoDestinationMessage,
+                "DA-7 automatic mapping to ineligible employee fails closed when no group fallback");
+        }
+
+        private static void DecisionAPhaseEPrecedenceUnchanged()
+        {
+            var itemAgent = Ind(1, Cat, Sub, Item, "ITEM");
+            var parentGroup = Map(20, Co, Cat, null, null, 77);
+            var outcome = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, Item, new[] { parentGroup }, new[] { itemAgent }, null);
+            Expect(outcome.IsRoutable
+                    && outcome.AssigneeCode == "ITEM"
+                    && !outcome.SupportGroupId.HasValue,
+                "DA-15 Phase E precedence: eligible Item agent still beats Parent group");
+        }
+
+        private static void DecisionBAssignedDiscoveryWithoutQueueView()
+        {
+            Expect(TicketListAccessRules.AllowMyAssignedQueueTab(),
+                "DB-6 My Queue allows the actor's own assigned tickets without Queue.View");
+            Expect(TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", null)
+                    && TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", "AGT1")
+                    && TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", " agt1 "),
+                "DB-6b My Queue accepts blank or self assignee for the authenticated actor");
+            Expect(!TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", "OTHER")
+                    && !TicketListAccessRules.AllowMyAssignedQueueForActor(null, "AGT1")
+                    && !TicketListAccessRules.AllowMyAssignedQueueForActor(" ", "AGT1"),
+                "DB-7 My Queue cannot be used to retrieve another employee's tickets");
+            Expect(!TicketListAccessRules.AllowAllOpenQueueTab(false),
+                "DB-8 All Open remains protected by ITSM.Queue.View");
+            Expect(TicketListAccessRules.AllowAllOpenQueueTab(true),
+                "DB-8b Queue.View still opens All Open");
+            // Detail authorization for assignee / requester / pending approver
+            // (AttachmentAccessRules mirrors the relationship gates; company
+            // isolation for detail is enforced in ItsmTicketAccess.CanViewTicket).
+            Expect(AttachmentAccessRules.IsRequesterOrAssignee("AGT1", "REQ1", "AGT1"),
+                "DB-9 assignee can open their own assigned ticket (relationship gate)");
+            Expect(!AttachmentAccessRules.IsRequesterOrAssignee("OTHER", "REQ1", "AGT1"),
+                "DB-7b other agent is not the assignee relationship");
+            Expect(AttachmentAccessRules.IsRequesterOrAssignee("REQ1", "REQ1", "AGT1"),
+                "DB-11 requester visibility relationship unchanged");
+            Expect(AttachmentAccessRules.AllowsTicketView("APR1", "REQ1", "AGT1", true, false, Co, Co),
+                "DB-11b pending approver visibility relationship unchanged");
+        }
+
+        private static void DecisionBGroupLeadAuthorityUnchanged()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", Co),
+                Member(9, "M2", false, true, "Active", Co)
+            };
+            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "TL1", Employee("TL1", "Active", Co), false, false),
+                "DB-12 Group Lead can still claim an eligible group-routed ticket");
+            Expect(!SupportGroupRules.CanTakeOwnership(null, null, Co, "AGT1", "TL1", Employee("TL1", "Active", Co), false, true),
+                "DB-13 Group Lead cannot claim an agent-routed assigned ticket");
+            Expect(SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "TL1", "M2", Co, null),
+                "DB-14 IR26120030-style group assignment to a member still works");
         }
 
         private static void Expect(bool condition, string name)
