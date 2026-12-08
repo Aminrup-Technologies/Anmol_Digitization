@@ -1,5 +1,6 @@
 using System;
 using System.Data.Entity;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -42,6 +43,11 @@ namespace AnmolDristi.ITSM.BLL
     ///      ticket-number generation and persistence.
     /// Why: A ticket must always have an eligible agent, group, or company
     ///      default group; no partial records on a routing configuration gap.
+    /// When: 2026-12-07
+    /// What: The ticket-created notice returns before building its body when
+    ///       ItsmNotification.TicketUrl is null (missing or invalid ITSM origin).
+    /// Why: An unusable origin must not produce an empty link; ticket creation
+    ///      itself still commits.
     /// </summary>
     public class TicketService
     {
@@ -588,6 +594,17 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             var ticketLink = ItsmNotification.TicketUrl(ticket.Id);
+            if (ticketLink == null)
+            {
+                // Fail closed: no usable ITSM origin means no notice and never an
+                // empty link. The ticket and its transaction are unaffected.
+                Trace.TraceWarning(
+                    "ITSM ticket-created notification skipped for ticket " + ticket.Id
+                    + ". " + ItsmNotification.OriginSettingName
+                    + " is missing or is not a valid absolute http or https origin.");
+                return;
+            }
+
             var body = new StringBuilder();
             body.Append("<p>A new ITSM ticket has been created.</p>");
             body.Append("<p><strong>Ticket:</strong> ").Append(ticket.TicketNumber).Append("<br/>");

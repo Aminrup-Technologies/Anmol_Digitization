@@ -114,6 +114,14 @@ Companion file: [`AGENTS.md`](../AGENTS.md) — how to work in this repository.
 are not indexed row-by-row here. `AnmolDristi/Resources/**/CONTRIBUTING.md` files
 are third-party vendor documents and are not project instructions.
 
+**Additive ITSM notification-origin note (2026-12-08, RC-scoped).** Evidence for
+the ITSM notification URL remediation (UAT + LIVE publish transforms only):
+`docs/06-implementation/itsm-notification-url-remediation-20261208/REMEDIATION-AND-INDEPENDENT-REVIEW-EVIDENCE.md`
+(developer note: `docs/06-implementation/technical-guidelines.md` §5.3). Status:
+`execution-record`. RC origins: UAT `https://appsuat.anmolindustries.com`, LIVE
+`https://apps.anmolindustries.com`. Development profile/transform is **out of
+this RC**. That evidence record **does not authorize deployment**.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is

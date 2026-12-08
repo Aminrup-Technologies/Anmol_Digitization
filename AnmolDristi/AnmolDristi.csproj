@@ -447,9 +447,13 @@
     </Content>
     <Content Include="PermDump.ashx" />
     <None Include="Properties\PublishProfiles\ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml" />
-    <None Include="Properties\PublishProfiles\LIVE_Deploy.pubxml" />
+    <None Include="Properties\PublishProfiles\LIVE.pubxml" />
     <None Include="Properties\PublishProfiles\LocalDeploy.pubxml" />
+    <None Include="Properties\PublishProfiles\UAT.pubxml" />
     <None Include="Web.Debug.config">
+      <DependentUpon>Web.config</DependentUpon>
+    </None>
+    <None Include="Web.LIVE.config">
       <DependentUpon>Web.config</DependentUpon>
     </None>
     <None Include="Web.UAT.config">
@@ -1623,6 +1627,7 @@
     <Compile Include="ITSM\BLL\TicketWorkflow.cs" />
     <Compile Include="ITSM\BLL\TicketActionPolicy.cs" />
     <Compile Include="ITSM\BLL\ItsmNotification.cs" />
+    <Compile Include="ITSM\BLL\ItsmNotificationUrlRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalConfigurationService.cs" />
     <Compile Include="ITSM\BLL\CategoryAdministrationService.cs" />
     <Compile Include="ITSM\BLL\SupportMappingAdminService.cs" />
