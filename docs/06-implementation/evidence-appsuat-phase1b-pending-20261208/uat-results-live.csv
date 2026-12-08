@@ -1,0 +1,3 @@
+Test ID,Requirement,Scenario,Ticket,User/Role,Expected,Actual,Status,Evidence,Remarks,Timestamp IST
+SMOKE-01,SMOKE,AHO445 session home,n/a,AHO445 operator,Home shows AHO445 with ITSM and Switch User,Confirmed Kaushik Kumar Majhi AHO445 Corporate East; ITSM visible,PASS,00-home (browser),Session established 2026-12-08,12:16
+SMOKE-02,SMOKE,Ticket List accessible,IR26120016/IR26120028 visible in My Queue; 105 in All Open,AHO445,Ticket Queue loads without ASP.NET error,Ticket Queue loaded; All Open shows 105 tickets; filters present,PASS,01-ticket-list-all-open.png,Post-deploy smoke reconfirm,12:17
