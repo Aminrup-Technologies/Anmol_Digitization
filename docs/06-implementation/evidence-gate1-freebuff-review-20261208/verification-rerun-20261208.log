@@ -1,0 +1,300 @@
+=== Gate 1 evidence verification re-run 2026-12-08T17:14:28.7367910+05:30 ===
+=== BUILD AnmolDristi Debug ===
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  AnmolDristi -> d:\PersonalRnD\AminrupWorks\Anmol_Digitization\AnmolDristi\bin\AnmolDristi.dll
+  Microsoft.ApplicationInsights.Web: Copying ApplicationInsights.config to bin\
+MSBUILD_EXIT=0
+
+=== BUILD+RUN SupportGroupTests ===
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  ItsmSupportGroupTests -> d:\PersonalRnD\AminrupWorks\Anmol_Digitization\tests\ITSM.SupportGroupTests\bin\Debug\ItsmSupportGroupTests.exe
+PASS  1 Item agent beats Category and Parent agents
+PASS  1 agent win is routable with no group and no error
+PASS  2 Category agent beats Parent agent
+PASS  3 Parent Category agent beats ALL group mappings (Item, Category, Parent, default)
+PASS  3 agent win leaves SupportGroupId null
+PASS  4 inactive mapping / inactive agent falls through to next eligible agent level
+PASS  4 all agents ineligible falls through to group routing
+PASS  4 blank agent code is not eligible
+PASS  5 agent whose employee company differs falls through to next level
+PASS  5 wrong mapping company / unknown agent company ignored; group routing used
+PASS  6 Item group beats Category and Parent group
+PASS  6 Category group beats Parent group
+PASS  6 Parent group wins when Item and Category have none
+PASS  6 Item group for a different Item does not match; Category group used
+PASS  7 inactive and wrong-company group rows are ignored
+PASS  7 only ineligible groups present fails closed
+PASS  7b Category mapping with mismatched CategoryId does not win
+PASS  7b falls through to matching Parent Category group
+PASS  7c Item-level group never matches a ticket without an Item
+PASS  7c Item-level agent never matches a ticket without an Item
+PASS  8 category group beats company default group
+PASS  8 company default group used when no category group matched
+PASS  8 default group id of 0 or null is not a default
+PASS  9 no destination is not routable
+PASS  9 no destination leaves assignee and group null
+PASS  9 no destination carries a clear ConfigurationError
+PASS  9 fail-closed is not a group queue
+PASS  9 null mapping collections fail closed
+PASS  9 non-positive company id fails closed
+PASS  9 FailCreate helper builds fail-closed outcome
+PASS  9 FailCreate supplies default message
+PASS  10 ResolveDispatch signature has no branch parameter
+PASS  10 ResolveDispatch parameter list matches Phase E contract
+PASS  10 mapping rows carry no BranchId / IsBranchDefault
+PASS  10 branch-scoped ResolveIndividual removed
+PASS  11a group win assignee is null (not TL)
+PASS  11a group win stores group id
+PASS  11a group win is group queue
+PASS  11a GroupWin sets IsRoutable and no error
+PASS  22 group win preserves SupportGroupId and leaves AssigneeCode empty
+PASS  22 claim/assign eligibility does not drop SupportGroupId
+PASS  12a conflicting individual at Category level rejected
+PASS  12a conflicting individual at Parent Category rejected
+PASS  12a Parent individual does not conflict with Category shape
+PASS  12a Item individual does not conflict with Category shape
+PASS  12a conflicting individual at Item level rejected
+PASS  12a Category individual does not conflict with Item shape
+PASS  12a inactive individual never conflicts
+PASS  12b conflicting group at Category level rejected
+PASS  12b conflicting group at Parent Category rejected
+PASS  12b conflicting group at Item level rejected
+PASS  12b Item group does not conflict with Category shape
+PASS  12b Category group does not conflict with Item shape
+PASS  12b Item group does not conflict with Parent shape
+PASS  12 Category-level validation requires SubCategoryId
+PASS  13a second active Team Leader rejected
+PASS  13b activate group without active TL rejected
+PASS  13c HR-inactive Team Leader cannot keep group active
+PASS  13d inactive member cannot be assignment target
+PASS  13e deactivate blocked while unresolved tickets reference group
+PASS  13e deactivate allowed when no unresolved tickets
+PASS  14a active ordinary group member can claim
+PASS  14a ordinary member is not Team Leader (TL-specific predicate)
+PASS  14b active TL can claim (TL and group-member predicates)
+PASS  14c active TL can assign active member
+PASS  14d ordinary Agent can assign to another active group member
+PASS  14d ordinary Agent can assign unassigned ticket to self
+PASS  14e group win does not auto-assign
+PASS  14e active TL may manually self-assign via claim
+PASS  14e ordinary active member may manually self-assign via claim
+PASS  14e TL and member may assign the unassigned ticket to self
+PASS  11 active member can reassign an already-assigned ticket to active member
+PASS  11 active TL (as group member) can reassign an already-assigned ticket
+PASS  11 active member can reassign an already-assigned ticket to self
+PASS  12 reassign helper false when ticket is unassigned
+PASS  12 unassigned path uses CanGroupMemberAssignMember instead
+PASS  12 assign helper false once the ticket is assigned
+PASS  12 reassign helper false without group id or target
+PASS  13 unauthorised employee cannot claim, assign or reassign
+PASS  13 already-assigned ticket blocks group claim/assign path
+PASS  13 cross-company membership cannot claim or be assignment target
+PASS  13 cross-group member cannot claim or be assignment target
+PASS  13 cross-company actor/target denied on reassign
+PASS  13 cross-group actor/target denied on reassign
+PASS  13 reassign denied when ticket company differs from membership company
+PASS  P1 assignee cannot assign group-owned ticket to non-member
+PASS  P1 assignee can assign group-owned ticket to active same-group member
+PASS  P1 peer group member reassign to member still allowed
+PASS  P1 peer group member cannot reassign to non-member
+PASS  P1 group-less mapped-agent claim still allowed
+PASS  P1 requester who is group member can reassign another agent's ticket
+PASS  P1 mapped non-member cannot claim group-owned ticket
+PASS  P1 mapped agent who is also group member can claim
+PASS  P1 group member can claim without being mapped agent
+PASS  PA TakeOwnership self-claim denied while Pending Approval
+PASS  PA TakeOwnership allowed after approvals complete (New)
+PASS  PA ReassignTicket self-assignment denied while Pending Approval
+PASS  PA peer assign while Pending Approval not blocked by self-assign rule
+PASS  PA self-assignment allowed after approvals complete
+PASS  audit first assignment Unassigned→assignee sets assignment-start TAT
+PASS  subsequent reassignment does not reset assignment-start TAT
+PASS  P3 eligible previous assignee retained
+PASS  P3 inactive assignee ineligible
+PASS  P3 transferred-company assignee ineligible
+PASS  P3 removed group member ineligible on group-owned ticket
+PASS  P3 group-less active same-company ITSM_Agent eligible without membership
+PASS  P3 group-less reopen does not retain assignee after ITSM_Agent revoked
+PASS  P3 retain when eligible
+PASS  P3 ineligible group-owned clears to existing support group
+PASS  P3 ineligible group-less moves to company default
+PASS  P3 unavailable company-default fails closed
+PASS  P3 non-positive company-default id fails closed
+PASS  P2 invalid tenant returns no agents
+PASS  P2 other-company employee excluded
+PASS  P2 null-company employee excluded
+PASS  P2 inactive employee excluded
+PASS  P2 same-company active employee included
+PASS  14 assignment alone does not invent In Progress; R6 final-approval status rules unchanged
+PASS  15 Admin/Manager role alone does not grant group claim (permission gap documented)
+PASS  G-1 member of an INACTIVE group is not an active group member
+PASS  G-2 member of a group owned by ANOTHER company is not an active group member
+PASS  G-3 group with unknown company fails closed
+PASS  G-4 team leader of an inactive group is not an active team leader
+PASS  G-5 claim/assign helpers inherit the group checks
+PASS  G-6 padded / different-case code matches the same member
+PASS  G-7 NormalizeEmployeeCode trims and maps blank to null
+PASS  G-8 IsActiveEmployeeOfCompany: same code, Active, same company; everything else fails closed
+PASS  G-9 active member of the ticket's group may claim
+PASS  G-10 mapped agent who is not a member cannot claim a group-owned ticket
+PASS  G-11 inactive membership cannot claim
+PASS  G-12 inactive employee cannot claim even with an active membership row
+PASS  G-13 an assigned ticket cannot be claimed
+PASS  G-14 group-less: mapped ITSM Agent may claim; mapped non-agent or unmapped employee may not
+PASS  G-15 missing company, employee row or actor code fails closed
+PASS  G-16 actor path: group assign, group hand-off, current assignee
+PASS  G-17 non-member and inactive-membership actors are denied
+PASS  G-18 inactive, cross-company or unknown actor is denied even as the current assignee
+PASS  G-19 group-less: only the current assignee may reassign
+PASS  G-20 eligible target: group member (group ticket) or ITSM Agent (group-less)
+PASS  G-21 inactive, unknown or mismatched target row is NotActive
+PASS  G-22 cross-company or unknown-company target is OtherCompany
+PASS  G-23 target outside the ticket's group (or inactive membership) is NotGroupMember
+PASS  G-24 group-less Active non-agent target is NotItsmAgent
+PASS  DA-1 RoleKey ITSM_Agent grants assignment; ITSMAdmin alone and others fail closed
+PASS  DA-2 active same-company ITSM_Agent can claim and receive agent-path assignments
+PASS  DA-3 Active employee without ITSM_Agent cannot receive agent-path assignment
+PASS  DA-3b ITSMAdmin alone cannot claim, receive, or be selected for agent-path assignment
+PASS  DA-3c employee holding both roles qualifies through ITSM_Agent
+PASS  DA-4 cross-company employee cannot receive an assignment
+PASS  DA-5 inactive employee cannot receive an assignment
+PASS  DA-5b role presence alone is insufficient without an Active same-company employee row
+PASS  DA-5c ITSMAdmin alone rejected by claim and reassignment agent-path gates
+PASS  DA-6 ineligible item/parent agent falls through to eligible group (fail closed on agent win)
+PASS  DA-7 automatic mapping to ineligible employee fails closed when no group fallback
+PASS  DA-15 Phase E precedence: eligible Item agent still beats Parent group
+PASS  DB-6 My Queue allows the actor's own assigned tickets without Queue.View
+PASS  DB-6b My Queue accepts blank or self assignee for the authenticated actor
+PASS  DB-7 My Queue cannot be used to retrieve another employee's tickets
+PASS  DB-8 All Open remains protected by ITSM.Queue.View
+PASS  DB-8b Queue.View still opens All Open
+PASS  DB-9 assignee can open their own assigned ticket (relationship gate)
+PASS  DB-7b other agent is not the assignee relationship
+PASS  DB-11 requester visibility relationship unchanged
+PASS  DB-11b pending approver visibility relationship unchanged
+PASS  DB-12 Group Lead can still claim an eligible group-routed ticket
+PASS  DB-13 Group Lead cannot claim an agent-routed assigned ticket
+PASS  DB-14 IR26120030-style group assignment to a member still works
+All ITSM Phase E support-group tests passed.
+SUITE_EXIT=0
+
+=== BUILD+RUN ReopenTests ===
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  ItsmReopenTests -> d:\PersonalRnD\AminrupWorks\Anmol_Digitization\tests\ITSM.ReopenTests\bin\Debug\ItsmReopenTests.exe
+PASS eligible requester can reopen
+PASS expired 72-hour window cannot reopen at the boundary
+PASS expired 72-hour window cannot reopen after the boundary
+PASS non-requester cannot reopen
+PASS wrong company cannot reopen
+PASS non-Resolved ticket cannot reopen
+PASS a closed ticket cannot be reopened
+PASS a missing resolution time cannot reopen
+PASS the deadline is the resolution time plus 72 hours
+PASS eligible requester is offered Close and Reopen targets
+PASS Resolved to In Progress is labeled Reopen
+PASS expired window offers Close but not Reopen
+PASS non-requester is not offered reopen or close
+PASS wrong company is not offered reopen
+PASS non-Resolved ticket is not offered reopen
+PASS invalid Resolved to Cancelled transition is not an allowed target
+PASS invalid expired reopen transition is refused without being offered
+PASS reopen retains eligible previous assignee
+PASS reopen clears ineligible assignee to existing support group
+PASS reopen moves ineligible group-less ticket to company default
+PASS reopen fails closed when company default is unavailable
+PASS P3-1 eligible ITSM_Agent retained on group-less ticket without an ownership audit
+PASS P3-1b group-less reopen does not restore assignee after ITSM_Agent revoked
+PASS P3-2 eligible active group member retained on group-owned ticket
+PASS P3-3 inactive assignee cleared and the existing support group kept
+PASS P3-4 cross-company assignee cleared
+PASS P3-5 assignee removed from the support group cleared
+PASS P3-6 group-less ticket routed to the company-default group
+PASS P3-7 missing company-default group fails closed with no ownership audit
+PASS P3-7 fail-closed decision does not describe a silent clear or group move
+PASS P3-8 clear audit records prior assignee to Unassigned with the ineligible reason
+PASS P3-8 company-default audit also records the support-group change
+PASS P3-8 ownership audit fits the TicketAuditLog column limits
+PASS P3-8 reopen clear and later claim do not move the first assignment start
+PASS P3-8 reopen clear audit alone is not counted as an assignment
+PASS P3-9 every clearing outcome leaves no assignee to notify
+PASS P3-9 a retained assignee remains the reopen notification recipient
+PASS P3-W reopen ownership runs before the StatusChange audit, notification, and Commit
+PASS P3-W ChangeStatus saves only through Commit inside its single transaction
+PASS P3-W nothing reassigns the ticket between ownership and notification
+PASS P3-W ApplyReopenOwnership writes the Decide result and does not save
+PASS P3-W ApplyReopenOwnership uses the shared company-default and membership lookups
+PASS P3-W reopen notification goes only to the post-ownership assignee and is skipped when cleared
+PASS a ticket at the deadline is eligible to auto-close
+PASS an eligible close carries one audit shape and the deadline as its close time
+PASS auto-close skips a reopened ticket and a newer resolution time
+PASS a second run does not close a ticket that is no longer Resolved
+PASS a poison row is recorded and does not stop the next row
+PASS auto-close does not invent an actor
+PASS a capped run records that rows remain
+All ITSM reopen tests passed.
+SUITE_EXIT=0
+
+=== BUILD+RUN AuthIT ===
+Microsoft (R) Build Engine version 14.0.25420.1
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+  AnmolDristi -> d:\PersonalRnD\AminrupWorks\Anmol_Digitization\AnmolDristi\bin\AnmolDristi.dll
+  Microsoft.ApplicationInsights.Web: Copying ApplicationInsights.config to bin\
+  ItsmAuthorizationIntegrationTests -> d:\PersonalRnD\AminrupWorks\Anmol_Digitization\tests\ITSM.AuthorizationIntegrationTests\bin\Debug\ItsmAuthorizationIntegrationTests.exe
+PASS A-1 active member of the ticket's active same-company group claims: assignee, one audit, one notification
+PASS A-2 padded lower-case actor code is normalized; assignee stored as the canonical employee code
+PASS A-3 same-company active NON-member claim is rejected
+PASS A-4 mapped agent who is not a member cannot claim a group-owned ticket
+PASS A-5 active member of an INACTIVE group cannot claim
+PASS A-6 company-A employee in a group owned by company B cannot claim a company-A ticket
+PASS A-7a inactive membership cannot claim
+PASS A-7b inactive employee with an active membership row cannot claim
+PASS A-8a company-B employee (listed in the company-A group) cannot claim a company-A ticket
+PASS A-8b blank actor code fails closed
+PASS A-8c unknown actor code fails closed
+PASS A-9a group-less ticket: an unmapped employee cannot claim
+PASS A-9b group-less ticket: the mapped agent still claims (behaviour preserved)
+PASS A-10 Pending Approval: an eligible member still cannot claim (self-assign)
+PASS B-1 active group member assigns an unassigned group ticket to an active member: one audit, one notification
+PASS B-2 non-assignee active member hands off an assigned group ticket with a reason
+PASS B-3 padded / lower-case actor and target codes are normalized; canonical target code stored
+PASS B-4a same-company NON-member cannot assign a group ticket
+PASS B-4b inactive membership cannot assign a group ticket
+PASS B-4c mapped agent (non-member) cannot assign a group ticket
+PASS B-4d NON-member cannot hand off an assigned group ticket
+PASS B-4e member of an INACTIVE group cannot assign its ticket
+PASS B-4f member of a group owned by ANOTHER company cannot assign the ticket
+PASS B-5a INACTIVE current assignee can no longer reassign (actor eligibility)
+PASS B-5b company-B actor (listed in the company-A group) cannot assign a company-A ticket
+PASS B-5c blank actor code fails closed
+PASS B-6a INACTIVE employee (with an active membership row) is rejected as target
+PASS B-6b unknown target code is rejected
+PASS B-7a company-B employee is rejected as target even with a company-A group membership row
+PASS B-7b group-less ticket: company-B target is rejected
+PASS B-8a same-company active NON-member target is rejected
+PASS B-8b target with an inactive membership is rejected
+PASS B-8c member of a different (inactive) group is rejected
+PASS B-8d ticket on a group owned by ANOTHER company: that group's member is not an eligible target
+PASS B-9a group-less ticket: the assignee still needs a reason
+PASS B-9b group-less ticket: a non-assignee cannot reassign
+PASS B-9c group-less ticket: Active non-agent target is rejected (Decision A)
+PASS B-9d group-less ticket: the assignee reassigns to an eligible ITSM Agent
+PASS B-10a Pending Approval: self-assignment through ReassignTicket is still rejected
+PASS B-10b Pending Approval: a padded / lower-case self code is still recognised as self
+PASS B-10c Pending Approval: an assigned ticket still cannot be reassigned
+PASS B-10d Pending Approval: peer assignment of an unassigned group ticket is still allowed
+PASS G1-1 ITSMAdmin alone cannot be selected for agent-path reassignment
+PASS G1-2 ITSMAdmin alone cannot claim a group-less ticket
+PASS G1-3 employee holding both roles qualifies through ITSM_Agent
+PASS G1-4 GetActiveAgents returns only eligible same-company ITSM Agents
+PASS G1-5 My Queue returns the actor's own assigned tickets without Queue.View
+PASS G1-6 My Queue cannot be used to retrieve another employee's tickets
+48 passed, 0 failed.
+All ITSM authorization integration tests passed.
+SUITE_EXIT=0

@@ -1,0 +1,2 @@
+SupportGroupId,SupportGroupName,GroupCompanyId,GroupIsActive,EmployeeCode,IsTeamLeader,MembershipIsActive,EmployeeStatus,EmployeeCompanyId,QualifiesAsGate1GroupLeadForTicketCompany
+1,Local UAT Gap R6 Group,1094,true,AHO523,true,true,Active,1094,Y

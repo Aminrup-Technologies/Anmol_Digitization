@@ -1,0 +1,9 @@
+ProposedRole,EmployeeCode,EmployeeName,EmployeeStatus,CompanyId,SameCompanyAsTicket,IsActiveExactLiteral,HoldsItsmAgent_OnThisUserRow,HoldsItsmAdmin_OnThisUserRow,Gate1DecisionAClass
+CurrentSrAssignee,AHO456,Nabarun Basu,Active,1094,Y,Y,Y,N,ELIGIBLE_AGENT_PATH
+EligibleAgentCandidate,AHO489,Anindita Dam,Active,1094,Y,Y,Y,N,ELIGIBLE_AGENT_PATH
+GroupLeadAndAgentCandidate,AHO523,Dinabandhu Adhikary,Active,1094,Y,Y,Y,N,ELIGIBLE_AGENT_PATH
+IneligibleCandidate,AHO450,Ram Kumar Sinha,Active,1094,Y,Y,Y,N,ELIGIBLE_AGENT_PATH
+IrMappedAgentCandidate,AHS1767,Ajay Kumar,Active,1094,Y,Y,N,N,ACTIVE_SAME_COMPANY_WITHOUT_ITSM_AGENT
+IrRequesterCandidate,AHO364,Ramesh Chandra Nayak,Active,1094,Y,Y,N,N,ACTIVE_SAME_COMPANY_WITHOUT_ITSM_AGENT
+OperatorHost,AHO445,Kaushik Kumar Majhi,Active,1094,Y,Y,N,Y,ACTIVE_SAME_COMPANY_WITHOUT_ITSM_AGENT
+SecondGroupLeadCandidate,AHO540,Subrat Kumar Patra,Active,1094,Y,Y,Y,Y,ELIGIBLE_AGENT_PATH
