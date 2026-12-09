@@ -11,7 +11,9 @@ namespace AnmolDristi.ITSM.NotificationTests
     /// Disposable LocalDB database for this test run only. Schema is the
     /// ItsmDbContext model DDL; every foreign key is NOCHECK so only the rows
     /// the notification paths read need to be seeded. dbo.NotificationQueue is
-    /// a stand-in with only the columns the ITSM insert writes.
+    /// a stand-in with only the columns the ITSM insert writes. Gate 1
+    /// eligibility also needs the non-EF RBAC surface (MST_UserMaster.Id,
+    /// dbo.Role, dbo.UserRole) — same LocalDB pattern as AuthDb.CreateSchema.
     /// </summary>
     internal static class NotificationDb
     {
@@ -126,6 +128,15 @@ namespace AnmolDristi.ITSM.NotificationTests
                 + "EscalationLevel int NOT NULL, RecipientEmail nvarchar(256) NOT NULL, RecipientName nvarchar(256) NULL, "
                 + "Subject nvarchar(500) NOT NULL, Body nvarchar(max) NOT NULL, NotificationType nvarchar(20) NOT NULL, "
                 + "Status nvarchar(20) NOT NULL, SourceModule nvarchar(20) NULL)");
+
+            // Mirror AuthDb.CreateSchema (Decision A / Gate 1): EF model does not
+            // map Role/UserRole or MST_UserMaster.Id. ItsmAgentRoleLookup joins
+            // those objects for ITSM_Agent eligibility on create/assign paths.
+            Exec(
+                "IF COL_LENGTH('dbo.MST_UserMaster', 'Id') IS NULL "
+                + "ALTER TABLE dbo.MST_UserMaster ADD Id int IDENTITY(1,1) NOT NULL; "
+                + "CREATE TABLE dbo.Role (RoleId int NOT NULL PRIMARY KEY, RoleKey nvarchar(100) NOT NULL); "
+                + "CREATE TABLE dbo.UserRole (UserId int NOT NULL, RoleId int NOT NULL);");
         }
 
         public static void Seed()
@@ -160,7 +171,14 @@ namespace AnmolDristi.ITSM.NotificationTests
                 + "SET IDENTITY_INSERT itsm.MST_Category OFF; "
                 + "INSERT itsm.MST_ApprovalConfiguration (ItHeadApproverCode, IsActive, CreatedOn) VALUES ('" + ItHead + "', 1, GETDATE()); "
                 + "INSERT itsm.MST_SupportMapping (CompanyId, BranchId, CategoryId, SubCategoryId, ItemId, SupportAgentCode, "
-                + "IsBranchDefault, IsActive, CreatedOn) VALUES (" + Company + ", NULL, 1, NULL, NULL, '" + MappedAgent + "', 0, 1, GETDATE());");
+                + "IsBranchDefault, IsActive, CreatedOn) VALUES (" + Company + ", NULL, 1, NULL, NULL, '" + MappedAgent + "', 0, 1, GETDATE()); "
+                // Gate 1: mapped/other agents must hold RoleKey ITSM_Agent so
+                // ItsmAgentRoleLookup / ProjectIndividuals remain fail-closed
+                // for non-agents without bypassing production eligibility.
+                + "INSERT dbo.Role (RoleId, RoleKey) VALUES (1, N'ITSM_Agent'), (2, N'ITSMAdmin'); "
+                + "INSERT dbo.UserRole (UserId, RoleId) "
+                + "SELECT u.Id, 1 FROM dbo.MST_UserMaster u WHERE u.EmployeeCode IN ('"
+                + MappedAgent + "', '" + OtherAgent + "');");
         }
 
         public static void ResetData()
