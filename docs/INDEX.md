@@ -122,6 +122,17 @@ the ITSM notification URL remediation (UAT + LIVE publish transforms only):
 `https://apps.anmolindustries.com`. Development profile/transform is **out of
 this RC**. That evidence record **does not authorize deployment**.
 
+**Additive ITSM R9 auto-close Batch 2 note (2026-12-10).** Design and hosting
+runbook (implementation workspace / integration branch; not a LIVE activation):
+`docs/06-implementation/ITSM_R9_AUTO_CLOSE_BATCH2_DESIGN_20261210.md`,
+`docs/06-implementation/ITSM_R9_AUTO_CLOSE_HOSTING_RUNBOOK_20261210.md`. Status:
+`unapproved-candidate` until owner review. Conflict notice inside the design:
+R9 plan proposes `AutoCloseDue`; shipped BLL uses `ResolvedOn + 72` with no
+migration in Batch 2. LIVE Express has **no SQL Server Agent**; production host
+documented as **Windows Task Scheduler**. ACTOR-1 / SCHED-1 / LATE-1 remain
+pending in `docs/itsm-r8-r10-owner-decision-register.md`. These files **do not
+authorize deployment or host activation**.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is
