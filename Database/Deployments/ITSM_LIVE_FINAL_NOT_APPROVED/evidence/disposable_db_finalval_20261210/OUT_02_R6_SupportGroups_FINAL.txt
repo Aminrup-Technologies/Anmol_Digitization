@@ -1,0 +1,4 @@
+Step                FailCount  
+------------------- -----------
+R6-FINAL post-check           0
+R6-FINAL post-check PASS
