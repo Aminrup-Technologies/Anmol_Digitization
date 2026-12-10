@@ -2,14 +2,47 @@
 // When: 2026-08-21
 // What: Process mutations use CanProcessTicket; Approve/Reject use
 //       CanApproveTicket; NULL CompanyId blocks mutation; audit copies
-//       ticket.CompanyId.Value; RowVersion on all six paths.
-// Why: Pending/historical approvers must not gain ChangeStatus/Reassign/
-//      OverridePriority/AddComment. Tenant 0 is not invented.
+//       ticket.CompanyId.Value; RowVersion on all mutation paths.
+//       2026-11-25: Assignee processes. Requester cancels early and confirms
+//       or returns a resolution. Hold class, reopen reason, reassignment
+//       reason, and the resolution summary are refused when they will not
+//       fit the audit row. State and audit commit together.
+//       2026-12-02: Final approval status via FinalApprovalStatusRules —
+//       populated AssigneeCode → In Progress; blank → New. No auto-assign.
+//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause
+//       then stop every still-running SLA clock in the same transaction.
+//       2026-12-03: Unassigned group claim/assign for active group members
+//       (not TL-only). AssigneeCode + audit only; status unchanged.
+//       2026-12-04 (Phase E): TakeOwnership mapped-agent check is company
+//       scoped (no branch). ReassignTicket lets an active group member
+//       reassign an ALREADY-assigned group ticket to another active member
+//       of the same group, with a mandatory reason; status unchanged.
+//       2026-12-05: Group-owned reassign/claim require target/claimant group
+//       membership on every path; GetActiveAgents company-scoped at caller;
+//       reopen eligibility + company-default fallback; Pending Approval
+//       blocks self-claim/self-assign only.
+//       2026-12-07 (N-1): RejectTicket / AddComment run their SLA hook via
+//       SlaClockHookGuard; an SLA InvalidOperationException rolls back and
+//       returns Fail, matching ChangeStatus / ApproveTicket.
+//       2026-12-07: Explicit rollbacks go through RollbackPreservingOriginal so a
+//       provider failure of Rollback (transaction already ended by SQL Server)
+//       cannot replace the exception being handled.
+//       2026-12-07 (G-01/G-02): TakeOwnership and ReassignTicket normalize the
+//       actor and target codes and decide with SupportGroupRules
+//       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) over
+//       EF-loaded rows. The actor must be an active employee of the ticket
+//       company on both paths; groups must be active and same-company.
+// Why: Pending/historical approvers must not gain processing rights.
+//      A state change without its audit row must not commit.
+//      R6 group queues must not land in In Progress with no assignee.
 // ========================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Data.Entity;
+using System.Data.Entity.Core;
 using System.Data.Entity.Infrastructure;
+using System.Diagnostics;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
 using AnmolDristi.ITSM.DAL.Entities;
@@ -38,7 +71,8 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public class TicketUpdateService
     {
-        private const string ConcurrencyMessage =
+        private const int ApprovalCommentMax = 500;
+        public const string ConcurrencyMessage =
             "This ticket was modified by another agent. Please refresh and re-apply your changes.";
 
         public TicketUpdateResult ChangeStatus(
@@ -46,7 +80,8 @@ namespace AnmolDristi.ITSM.BLL
             int targetStatusId,
             string actorCode,
             string resolutionText,
-            byte[] rowVersion)
+            byte[] rowVersion,
+            string holdClass)
         {
             using (var context = new ItsmDbContext())
             using (var transaction = context.Database.BeginTransaction())
@@ -54,7 +89,13 @@ namespace AnmolDristi.ITSM.BLL
                 try
                 {
                     string loadError;
-                    var ticket = LoadForProcess(context, ticketId, actorCode, rowVersion, out loadError);
+                    var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    ticket = RequireRecordedTenant(ticket, out loadError);
                     if (ticket == null)
                     {
                         return TicketUpdateResult.Fail(loadError);
@@ -64,7 +105,6 @@ namespace AnmolDristi.ITSM.BLL
                         .FirstOrDefault(s => s.Id == targetStatusId && s.IsActive);
                     var currentStatus = context.TicketStatuses
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
-
                     if (targetStatus == null || currentStatus == null)
                     {
                         return TicketUpdateResult.Fail("Invalid ticket status.");
@@ -76,49 +116,304 @@ namespace AnmolDristi.ITSM.BLL
                             "Cannot modify a ticket in terminal status: " + currentStatus.Name);
                     }
 
-                    if (!TicketWorkflow.IsValidTransition(currentStatus.Name, targetStatus.Name))
+                    var now = DateTime.Now;
+                    var allowed = TicketActionPolicy.AllowedTargetNames(
+                        currentStatus.Name,
+                        currentStatus.IsTerminal,
+                        actorCode,
+                        ticket.RequesterCode,
+                        ticket.AssigneeCode,
+                        ticket.CompanyId,
+                        ticket.CompanyId,
+                        ticket.ResolvedOn,
+                        now);
+                    if (!allowed.Contains(targetStatus.Name))
                     {
                         return TicketUpdateResult.Fail(
                             "Invalid transition from '" + currentStatus.Name
                             + "' to '" + targetStatus.Name + "'.");
                     }
 
-                    if (targetStatus.Name == "Resolved"
-                        && string.IsNullOrWhiteSpace(resolutionText))
-                    {
-                        return TicketUpdateResult.Fail(
-                            "Resolution text is required when marking a ticket as Resolved.");
-                    }
-
-                    var oldStatusName = currentStatus.Name;
-                    ticket.StatusId = targetStatusId;
-                    ticket.ModifiedOn = DateTime.Now;
-                    ticket.ModifiedByCode = actorCode;
+                    string detail = null;
+                    var text = resolutionText == null ? string.Empty : resolutionText.Trim();
 
                     if (targetStatus.Name == "Resolved")
                     {
-                        ticket.ResolutionText = resolutionText.Trim();
-                        ticket.ResolvedOn = DateTime.Now;
-                    }
+                        var summaryError = ResolutionSummaryRules.Validate(text);
+                        if (summaryError != null)
+                        {
+                            return TicketUpdateResult.Fail(summaryError);
+                        }
 
-                    if (targetStatus.Name == "Closed")
+                        var previous = ticket.ResolutionText == null
+                            ? string.Empty
+                            : ticket.ResolutionText.Trim();
+                        if (previous.Length > ResolutionAttachmentRules.AuditDetailMax)
+                        {
+                            return TicketUpdateResult.Fail(
+                                "The previous resolution is longer than the audit detail can store. It was not replaced.");
+                        }
+
+                        if (previous.Length > 0)
+                        {
+                            var previousError = AddAudit(
+                                context, ticket, "Resolution", null, "Superseded", previous, actorCode, now);
+                            if (previousError != null)
+                            {
+                                return TicketUpdateResult.Fail(previousError);
+                            }
+                        }
+
+                        ticket.ResolutionText = text;
+                        ticket.ResolvedOn = now;
+                        detail = text;
+                    }
+                    else if (targetStatus.Name == "On Hold")
                     {
-                        ticket.ClosedOn = DateTime.Now;
+                        if (!TicketActionPolicy.IsHoldClass(holdClass))
+                        {
+                            return TicketUpdateResult.Fail(
+                                "On Hold requires a reason class of Requester, Vendor, or Internal.");
+                        }
+
+                        detail = TicketActionPolicy.HoldDetail(holdClass);
+                    }
+                    else if (targetStatus.Name == "Cancelled")
+                    {
+                        if (text.Length == 0)
+                        {
+                            return TicketUpdateResult.Fail("A reason is required to cancel a ticket.");
+                        }
+
+                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
+                        {
+                            return TicketUpdateResult.Fail(
+                                "Cancellation reason must be 1000 characters or fewer.");
+                        }
+
+                        if (currentStatus.Name == "Pending Approval")
+                        {
+                            var granted = context.TicketApprovals.Any(a =>
+                                a.TicketId == ticket.Id && a.ApprovalStatus == "Approved");
+                            if (granted)
+                            {
+                                return TicketUpdateResult.Fail(
+                                    "The ticket cannot be cancelled after an approval has been granted.");
+                            }
+
+                            var pendingRows = context.TicketApprovals
+                                .Where(a => a.TicketId == ticket.Id && a.ApprovalStatus == "Pending")
+                                .ToList();
+                            for (var i = 0; i < pendingRows.Count; i++)
+                            {
+                                pendingRows[i].ApprovalStatus = "Rejected";
+                                pendingRows[i].ActionedOn = now;
+                                pendingRows[i].Comments = "Closed because the requester cancelled the ticket.";
+                            }
+                        }
+
+                        detail = text;
+                    }
+                    else if (targetStatus.Name == "In Progress" && currentStatus.Name == "Resolved")
+                    {
+                        if (text.Length == 0)
+                        {
+                            return TicketUpdateResult.Fail(
+                                "A reason is required to return a resolved ticket to processing.");
+                        }
+
+                        if (text.Length > ResolutionAttachmentRules.AuditDetailMax)
+                        {
+                            return TicketUpdateResult.Fail(
+                                "Reopen reason must be 1000 characters or fewer.");
+                        }
+
+                        var windowError = ReopenWindowRules.ReopenRefusal(
+                            actorCode,
+                            ticket.RequesterCode,
+                            ticket.CompanyId,
+                            ticket.CompanyId,
+                            currentStatus.Name,
+                            ticket.ResolvedOn,
+                            now);
+                        if (windowError != null)
+                        {
+                            return TicketUpdateResult.Fail(windowError);
+                        }
+
+                        // ResolutionText, ResolvedOn, and any resolution file stay.
+                        detail = text;
+
+                        var ownershipError = ApplyReopenOwnership(
+                            context, ticket, actorCode, now);
+                        if (ownershipError != null)
+                        {
+                            return TicketUpdateResult.Fail(ownershipError);
+                        }
+                    }
+                    else if (targetStatus.Name == "Closed")
+                    {
+                        ticket.ClosedOn = now;
                     }
 
-                    AddAudit(context, ticket, "StatusChange",
-                        oldStatusName, targetStatus.Name, null, actorCode);
+                    var oldStatusName = currentStatus.Name;
+                    ticket.StatusId = targetStatus.Id;
+                    ticket.ModifiedOn = now;
+                    ticket.ModifiedByCode = actorCode;
 
+                    var auditError = AddAudit(
+                        context, ticket, "StatusChange", oldStatusName, targetStatus.Name, detail, actorCode, now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    // Non-terminal pause→active resume uses RequireResumeClock.
+                    // Missing / cross-company calendar must fail this transaction
+                    // rather than leave stale TargetDue/WarningDue.
+                    try
+                    {
+                        new SlaClockService().OnStatusChanged(
+                            context,
+                            ticket,
+                            currentStatus.Name,
+                            targetStatus.Name,
+                            actorCode,
+                            now);
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(ex.Message);
+                    }
+
+                    NotifyStatus(context, ticket, currentStatus.Name, targetStatus.Name, holdClass);
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
+                    throw;
+                }
+            }
+        }
+
+        public TicketUpdateResult TakeOwnership(int ticketId, string actorCode, byte[] rowVersion)
+        {
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return TicketUpdateResult.Fail("Ticket not found or access denied.");
+            }
+
+            using (var context = new ItsmDbContext())
+            using (var transaction = context.Database.BeginTransaction())
+            {
+                try
+                {
+                    string loadError;
+                    var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    ticket = RequireRecordedTenant(ticket, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    var currentStatus = context.TicketStatuses
+                        .FirstOrDefault(s => s.Id == ticket.StatusId);
+                    if (currentStatus == null || currentStatus.IsTerminal)
+                    {
+                        return TicketUpdateResult.Fail("Cannot take a ticket in terminal status.");
+                    }
+
+                    if (PendingApprovalAssignmentRules.DenyTakeOwnership(currentStatus.Name))
+                    {
+                        return TicketUpdateResult.Fail(
+                            PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+                    {
+                        return TicketUpdateResult.Fail("This ticket already has an assignee.");
+                    }
+
+                    var actor = ItsmTicketAccess.LoadEmployee(context, actorCode);
+                    if (!SupportGroupRules.IsActiveEmployeeOfCompany(actor, actorCode, ticket.CompanyId.Value))
+                    {
+                        return TicketUpdateResult.Fail("Only an active employee can take a ticket.");
+                    }
+
+                    // Phase E (2026-12-04): company-scoped mapped-agent check;
+                    // ticket.CompanyId is recorded (RequireRecordedTenant above).
+                    var mappedAgent = DispatchService.IsMappedAgent(
+                        context,
+                        ticket.CompanyId.Value,
+                        ticket.CategoryId,
+                        ticket.SubCategoryId,
+                        ticket.ItemId,
+                        actorCode);
+                    // Group-owned: claimant must be an active member of an active
+                    // group of the ticket company; mapped agent alone is not enough.
+                    // Group-less: mapped-agent claim path unchanged.
+                    var members = ticket.SupportGroupId.HasValue
+                        ? ItsmTicketAccess.LoadGroupMemberRows(context, ticket.SupportGroupId.Value, actorCode)
+                        : new List<GroupMemberRow>();
+                    // Gate 1 (2026-12-08): group-less claim requires ITSM_Agent
+                    // via centralized eligibility; group-owned claim is membership-only.
+                    var actorHoldsAgentRole = !ticket.SupportGroupId.HasValue
+                        && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                            context, actorCode, ticket.CompanyId.Value);
+                    if (!SupportGroupRules.CanTakeOwnership(
+                            members,
+                            ticket.SupportGroupId,
+                            ticket.CompanyId.Value,
+                            ticket.AssigneeCode,
+                            actorCode,
+                            actor,
+                            mappedAgent,
+                            actorHoldsAgentRole))
+                    {
+                        return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                    }
+
+                    var now = DateTime.Now;
+                    ticket.AssigneeCode = actor.EmployeeCode.Trim();
+                    ticket.ModifiedOn = now;
+                    ticket.ModifiedByCode = actorCode;
+
+                    var auditError = AddAudit(
+                        context, ticket, "Reassignment", "Unassigned", ticket.AssigneeCode, "Accepted", actorCode, now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.AssigneeCode,
+                        "ITSM Ticket Assigned: " + ticket.TicketNumber,
+                        "You took ticket " + ticket.TicketNumber + ".");
+                    return Commit(context, transaction);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    return ConcurrencyFail();
+                }
+                catch (Exception)
+                {
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -128,63 +423,189 @@ namespace AnmolDristi.ITSM.BLL
             int ticketId,
             string newAssigneeCode,
             string actorCode,
-            byte[] rowVersion)
+            byte[] rowVersion,
+            string reason)
         {
+            newAssigneeCode = SupportGroupRules.NormalizeEmployeeCode(newAssigneeCode);
+            if (newAssigneeCode == null)
+            {
+                return TicketUpdateResult.Fail("Select an active employee to reassign to.");
+            }
+
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return TicketUpdateResult.Fail("Ticket not found or access denied.");
+            }
+
             using (var context = new ItsmDbContext())
             using (var transaction = context.Database.BeginTransaction())
             {
                 try
                 {
                     string loadError;
-                    var ticket = LoadForProcess(context, ticketId, actorCode, rowVersion, out loadError);
+                    var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out loadError);
                     if (ticket == null)
                     {
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    if (!string.IsNullOrWhiteSpace(newAssigneeCode))
+                    ticket = RequireRecordedTenant(ticket, out loadError);
+                    if (ticket == null)
                     {
-                        var assigneeOk = context.UserMasters
-                            .AsNoTracking()
-                            .Any(u => u.EmployeeCode == newAssigneeCode
-                                      && u.EmployeeStatus == "Active");
+                        return TicketUpdateResult.Fail(loadError);
+                    }
 
-                        if (!assigneeOk)
+                    // What: The actor must be an active employee of the ticket
+                    //       company. Then: an active member of the ticket's active,
+                    //       same-company group may assign an unassigned group ticket
+                    //       (R6) or hand off an assigned one (Phase E, mandatory
+                    //       reason); the current assignee keeps the individual path.
+                    //       No Admin/Manager role grant.
+                    // Why:  G-02 — the decision is SupportGroupRules over EF-loaded
+                    //       rows, the same predicates the tests exercise.
+                    var members = ticket.SupportGroupId.HasValue
+                        ? ItsmTicketAccess.LoadGroupMemberRows(
+                            context, ticket.SupportGroupId.Value, actorCode, newAssigneeCode)
+                        : new List<GroupMemberRow>();
+                    var actorPath = SupportGroupRules.ResolveReassignActorPath(
+                        members,
+                        ticket.SupportGroupId,
+                        ticket.CompanyId.Value,
+                        ticket.AssigneeCode,
+                        actorCode,
+                        ItsmTicketAccess.LoadEmployee(context, actorCode));
+                    if (actorPath == ReassignActorPath.Denied)
+                    {
+                        return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                    }
+
+                    var isGroupMemberAssign = actorPath == ReassignActorPath.GroupAssign;
+
+                    var reassignReason = reason == null ? string.Empty : reason.Trim();
+                    if (isGroupMemberAssign)
+                    {
+                        // Unassigned group assign keeps the default reason.
+                        if (reassignReason.Length == 0)
                         {
-                            return TicketUpdateResult.Fail(
-                                "Target assignee is not an active user.");
+                            reassignReason = "GroupAssign";
                         }
+                    }
+                    else if (reassignReason.Length == 0)
+                    {
+                        // Individual reassign and already-assigned group reassign
+                        // both require an explicit reason.
+                        return TicketUpdateResult.Fail("Reassignment requires a reason.");
+                    }
+
+                    if (reassignReason.Length > ResolutionAttachmentRules.AuditDetailMax)
+                    {
+                        return TicketUpdateResult.Fail("Reassignment reason must be 1000 characters or fewer.");
                     }
 
                     var currentStatus = context.TicketStatuses
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
-                    if (currentStatus != null && currentStatus.IsTerminal)
+                    // Assignee reassign remains blocked on Pending Approval.
+                    // Unassigned group-member assign to another member keeps the
+                    // prior exception; self-assignment while Pending Approval is denied.
+                    if (currentStatus == null || currentStatus.IsTerminal
+                        || (!isGroupMemberAssign && currentStatus.Name == "Pending Approval"))
                     {
-                        return TicketUpdateResult.Fail("Cannot reassign a ticket in terminal status.");
+                        return TicketUpdateResult.Fail("Cannot reassign this ticket.");
                     }
 
+                    if (PendingApprovalAssignmentRules.DenySelfAssign(
+                            currentStatus.Name, actorCode, newAssigneeCode))
+                    {
+                        return TicketUpdateResult.Fail(
+                            PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
+                    }
+
+                    // P-1 / Gate 1 (2026-12-08): active target of the ticket
+                    // company; when SupportGroupId is set, an active member of
+                    // that group; when group-less, centralized ITSM_Agent
+                    // eligibility (not ITSMAdmin alone).
+                    var target = ItsmTicketAccess.LoadEmployee(context, newAssigneeCode);
+                    var targetHoldsAgentRole = false;
+                    if (!ticket.SupportGroupId.HasValue)
+                    {
+                        // L-2: do not invent true — role lookup only; Active +
+                        // company are enforced inside CheckReassignTarget via
+                        // ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee.
+                        targetHoldsAgentRole = ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                            context, newAssigneeCode, ticket.CompanyId.Value);
+                    }
+
+                    var targetCheck = SupportGroupRules.CheckReassignTarget(
+                        members,
+                        ticket.SupportGroupId,
+                        ticket.CompanyId.Value,
+                        newAssigneeCode,
+                        target,
+                        targetHoldsAgentRole);
+                    if (targetCheck == ReassignTargetCheck.NotActive)
+                    {
+                        return TicketUpdateResult.Fail("Target assignee is not an active user.");
+                    }
+
+                    if (targetCheck == ReassignTargetCheck.OtherCompany)
+                    {
+                        return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                    }
+
+                    if (targetCheck == ReassignTargetCheck.NotItsmAgent)
+                    {
+                        return TicketUpdateResult.Fail(
+                            ItsmAgentEligibilityRules.TargetMustBeItsmAgentMessage);
+                    }
+
+                    if (targetCheck != ReassignTargetCheck.Eligible)
+                    {
+                        return TicketUpdateResult.Fail(
+                            "Target must be an active member of the support group.");
+                    }
+
+                    if (TicketActionPolicy.SameCode(ticket.AssigneeCode, newAssigneeCode))
+                    {
+                        return TicketUpdateResult.Fail("The ticket is already assigned to that employee.");
+                    }
+
+                    var now = DateTime.Now;
                     var oldAssigneeCode = ticket.AssigneeCode;
-                    ticket.AssigneeCode = string.IsNullOrWhiteSpace(newAssigneeCode)
-                        ? null
-                        : newAssigneeCode.Trim();
-                    ticket.ModifiedOn = DateTime.Now;
+                    ticket.AssigneeCode = target.EmployeeCode.Trim();
+                    ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
-                    AddAudit(context, ticket, "Reassignment",
-                        oldAssigneeCode ?? "Unassigned",
-                        ticket.AssigneeCode ?? "Unassigned",
-                        null, actorCode);
+                    var auditError = AddAudit(
+                        context,
+                        ticket,
+                        "Reassignment",
+                        string.IsNullOrWhiteSpace(oldAssigneeCode) ? "Unassigned" : oldAssigneeCode,
+                        ticket.AssigneeCode,
+                        reassignReason,
+                        actorCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
 
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.AssigneeCode,
+                        "ITSM Ticket Reassigned: " + ticket.TicketNumber,
+                        "Ticket " + ticket.TicketNumber + " has been assigned to you.");
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -197,10 +618,17 @@ namespace AnmolDristi.ITSM.BLL
             string reason,
             byte[] rowVersion)
         {
-            if (string.IsNullOrWhiteSpace(reason))
+            var overrideReason = reason == null ? string.Empty : reason.Trim();
+            if (overrideReason.Length == 0)
             {
                 return TicketUpdateResult.Fail(
                     "Priority override requires a documented ITGC justification.");
+            }
+
+            if (overrideReason.Length > ResolutionAttachmentRules.AuditDetailMax)
+            {
+                return TicketUpdateResult.Fail(
+                    "Priority override reason must be 1000 characters or fewer.");
             }
 
             using (var context = new ItsmDbContext())
@@ -215,10 +643,8 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    var newPriority = context.Priorities
-                        .AsNoTracking()
+                    var newPriority = context.Priorities.AsNoTracking()
                         .FirstOrDefault(p => p.Id == newPriorityId && p.IsActive);
-
                     if (newPriority == null)
                     {
                         return TicketUpdateResult.Fail("Invalid priority ID.");
@@ -226,34 +652,38 @@ namespace AnmolDristi.ITSM.BLL
 
                     var currentStatus = context.TicketStatuses
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
-                    if (currentStatus != null && currentStatus.IsTerminal)
+                    if (currentStatus == null || currentStatus.IsTerminal || currentStatus.Name == "Pending Approval")
                     {
-                        return TicketUpdateResult.Fail("Cannot override priority on a closed ticket.");
+                        return TicketUpdateResult.Fail("Cannot override priority on this ticket.");
                     }
 
-                    var oldPriorityName = context.Priorities
-                        .AsNoTracking()
+                    var oldPriorityName = context.Priorities.AsNoTracking()
                         .Where(p => p.Id == ticket.PriorityId)
                         .Select(p => p.Name)
                         .FirstOrDefault() ?? ticket.PriorityId.ToString();
 
+                    var now = DateTime.Now;
                     ticket.PriorityId = newPriorityId;
-                    ticket.ModifiedOn = DateTime.Now;
+                    ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
-                    AddAudit(context, ticket, "PriorityOverride",
-                        oldPriorityName, newPriority.Name, reason.Trim(), actorCode);
+                    var auditError = AddAudit(
+                        context, ticket, "PriorityOverride", oldPriorityName, newPriority.Name, overrideReason, actorCode, now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
 
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -265,6 +695,11 @@ namespace AnmolDristi.ITSM.BLL
             string comments,
             byte[] rowVersion)
         {
+            if (comments != null && comments.Length > ApprovalCommentMax)
+            {
+                return TicketUpdateResult.Fail("Approval comments must be 500 characters or fewer.");
+            }
+
             using (var context = new ItsmDbContext())
             using (var transaction = context.Database.BeginTransaction())
             {
@@ -277,7 +712,7 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    if (string.Equals(ticket.RequesterCode, approverCode, StringComparison.OrdinalIgnoreCase))
+                    if (TicketActionPolicy.SameCode(ticket.RequesterCode, approverCode))
                     {
                         return TicketUpdateResult.Fail(
                             "Separation of Duties violation: requester cannot approve their own ticket.");
@@ -287,16 +722,13 @@ namespace AnmolDristi.ITSM.BLL
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
                     if (currentStatus == null || currentStatus.Name != "Pending Approval")
                     {
-                        return TicketUpdateResult.Fail(
-                            "Ticket is not awaiting approval.");
+                        return TicketUpdateResult.Fail("Ticket is not awaiting approval.");
                     }
 
-                    var approval = context.TicketApprovals
-                        .FirstOrDefault(a =>
-                            a.TicketId == ticketId
-                            && a.ApproverCode == approverCode
-                            && a.ApprovalStatus == "Pending");
-
+                    var approval = context.TicketApprovals.FirstOrDefault(a =>
+                        a.TicketId == ticketId
+                        && a.ApproverCode == approverCode
+                        && a.ApprovalStatus == "Pending");
                     if (approval == null)
                     {
                         return TicketUpdateResult.Fail(
@@ -313,42 +745,121 @@ namespace AnmolDristi.ITSM.BLL
                             "Manager approval must be completed before IT Head can approve.");
                     }
 
+                    var now = DateTime.Now;
                     approval.ApprovalStatus = "Approved";
-                    approval.ActionedOn = DateTime.Now;
+                    approval.ActionedOn = now;
                     approval.Comments = comments;
 
-                    var stillPending = context.TicketApprovals
-                        .Any(a => a.TicketId == ticketId
-                                  && a.Id != approval.Id
-                                  && a.ApprovalStatus == "Pending");
+                    var stillPending = context.TicketApprovals.Any(a =>
+                        a.TicketId == ticketId
+                        && a.Id != approval.Id
+                        && a.ApprovalStatus == "Pending");
 
-                    if (!stillPending)
+                    string appliedStatusName = null;
+                    var previousStatusName = currentStatus.Name;
+
+                    // Final approval only: assigned → In Progress; unassigned → New.
+                    // Do not auto-assign. Leave SupportGroupId and AssigneeCode as-is.
+                    // Partial approval leaves status at Pending Approval (no StatusChange).
+                    if (FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(stillPending))
                     {
-                        var inProgressStatus = context.TicketStatuses
-                            .FirstOrDefault(s => s.Name == "In Progress" && s.IsActive);
-                        if (inProgressStatus != null)
+                        var targetStatusName = FinalApprovalStatusRules
+                            .ResolvePostApprovalStatusName(ticket.AssigneeCode);
+                        var targetStatus = context.TicketStatuses
+                            .FirstOrDefault(s => s.Name == targetStatusName && s.IsActive);
+                        if (targetStatus == null)
                         {
-                            ticket.StatusId = inProgressStatus.Id;
+                            return TicketUpdateResult.Fail(
+                                targetStatusName
+                                + " is not an active status. The approval was not saved.");
                         }
+
+                        ticket.StatusId = targetStatus.Id;
+                        appliedStatusName = targetStatus.Name;
                     }
 
-                    ticket.ModifiedOn = DateTime.Now;
+                    ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = approverCode;
 
-                    AddAudit(context, ticket, "Approval",
-                        "Pending", stillPending ? "Approved (partial)" : "Approved",
-                        comments, approverCode);
+                    var auditError = AddAudit(
+                        context,
+                        ticket,
+                        "Approval",
+                        "Pending",
+                        stillPending ? "Approved (partial)" : "Approved",
+                        comments,
+                        approverCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    if (appliedStatusName != null)
+                    {
+                        // Separate StatusChange so TAT pause reconstruction sees
+                        // Pending Approval → New/In Progress. Same transaction.
+                        var statusAuditError = AddAudit(
+                            context,
+                            ticket,
+                            "StatusChange",
+                            previousStatusName,
+                            appliedStatusName,
+                            comments,
+                            approverCode,
+                            now);
+                        if (statusAuditError != null)
+                        {
+                            return TicketUpdateResult.Fail(statusAuditError);
+                        }
+
+                        // Dedicated resume path — not OnStatusChanged (would stop
+                        // Response on In Progress for a qualifying approver).
+                        // Missing / cross-company calendar → roll back the
+                        // approval/status/audit writes rather than leave a
+                        // paused clock with stale dues.
+                        try
+                        {
+                            new SlaClockService().OnApprovalCompleted(
+                                context,
+                                ticket,
+                                previousStatusName,
+                                appliedStatusName,
+                                now);
+                        }
+                        catch (InvalidOperationException ex)
+                        {
+                            RollbackPreservingOriginal(transaction);
+                            return TicketUpdateResult.Fail(ex.Message);
+                        }
+
+                        ItsmNotification.EnqueueForEmployee(
+                            context,
+                            ticket.Id,
+                            ticket.RequesterCode,
+                            "ITSM Ticket Approved: " + ticket.TicketNumber,
+                            "Ticket " + ticket.TicketNumber + " was approved.");
+                        if (!TicketActionPolicy.SameCode(ticket.RequesterCode, ticket.AssigneeCode))
+                        {
+                            ItsmNotification.EnqueueForEmployee(
+                                context,
+                                ticket.Id,
+                                ticket.AssigneeCode,
+                                "ITSM Ticket Approved: " + ticket.TicketNumber,
+                                "Ticket " + ticket.TicketNumber + " was approved and is ready for work.");
+                        }
+                    }
 
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -360,10 +871,16 @@ namespace AnmolDristi.ITSM.BLL
             string reason,
             byte[] rowVersion)
         {
-            if (string.IsNullOrWhiteSpace(reason))
+            var rejectionReason = reason == null ? string.Empty : reason.Trim();
+            if (rejectionReason.Length == 0)
             {
                 return TicketUpdateResult.Fail(
                     "Rejection reason is mandatory and cannot be empty or whitespace.");
+            }
+
+            if (rejectionReason.Length > ApprovalCommentMax)
+            {
+                return TicketUpdateResult.Fail("Rejection reason must be 500 characters or fewer.");
             }
 
             using (var context = new ItsmDbContext())
@@ -378,7 +895,7 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    if (string.Equals(ticket.RequesterCode, approverCode, StringComparison.OrdinalIgnoreCase))
+                    if (TicketActionPolicy.SameCode(ticket.RequesterCode, approverCode))
                     {
                         return TicketUpdateResult.Fail(
                             "Separation of Duties violation: requester cannot reject their own ticket.");
@@ -388,25 +905,47 @@ namespace AnmolDristi.ITSM.BLL
                         .FirstOrDefault(s => s.Id == ticket.StatusId);
                     if (currentStatus == null || currentStatus.Name != "Pending Approval")
                     {
-                        return TicketUpdateResult.Fail(
-                            "Ticket is not awaiting approval.");
+                        return TicketUpdateResult.Fail("Ticket is not awaiting approval.");
                     }
 
-                    var approval = context.TicketApprovals
-                        .FirstOrDefault(a =>
-                            a.TicketId == ticketId
-                            && a.ApproverCode == approverCode
-                            && a.ApprovalStatus == "Pending");
-
+                    var approval = context.TicketApprovals.FirstOrDefault(a =>
+                        a.TicketId == ticketId
+                        && a.ApproverCode == approverCode
+                        && a.ApprovalStatus == "Pending");
                     if (approval == null)
                     {
                         return TicketUpdateResult.Fail(
                             "No pending approval found for this approver on this ticket.");
                     }
 
+                    // Resolve the terminal lifecycle status before mutating
+                    // approval rows so a missing Rejected/Cancelled catalog
+                    // entry cannot leave a partial in-memory change set.
+                    var activeStatusNames = context.TicketStatuses
+                        .AsNoTracking()
+                        .Where(s => s.IsActive)
+                        .Select(s => s.Name)
+                        .ToList();
+                    var terminalStatusName = RejectionStatusRules.ResolveTerminalStatusName(
+                        activeStatusNames);
+                    if (terminalStatusName == null)
+                    {
+                        return TicketUpdateResult.Fail(
+                            RejectionStatusRules.MissingStatusesMessage);
+                    }
+
+                    var rejectedStatus = context.TicketStatuses
+                        .FirstOrDefault(s => s.Name == terminalStatusName && s.IsActive);
+                    if (rejectedStatus == null)
+                    {
+                        return TicketUpdateResult.Fail(
+                            RejectionStatusRules.MissingStatusesMessage);
+                    }
+
+                    var now = DateTime.Now;
                     approval.ApprovalStatus = "Rejected";
-                    approval.ActionedOn = DateTime.Now;
-                    approval.Comments = reason.Trim();
+                    approval.ActionedOn = now;
+                    approval.Comments = rejectionReason;
 
                     var remainingPending = context.TicketApprovals
                         .Where(a => a.TicketId == ticketId
@@ -416,39 +955,63 @@ namespace AnmolDristi.ITSM.BLL
                     for (var i = 0; i < remainingPending.Count; i++)
                     {
                         remainingPending[i].ApprovalStatus = "Rejected";
-                        remainingPending[i].ActionedOn = DateTime.Now;
+                        remainingPending[i].ActionedOn = now;
                         remainingPending[i].Comments =
                             "Closed because the ticket was rejected at another approval level.";
                     }
 
-                    var rejectedStatus = context.TicketStatuses
-                        .FirstOrDefault(s => s.Name == "Rejected" && s.IsActive)
-                        ?? context.TicketStatuses
-                            .FirstOrDefault(s => s.Name == "Cancelled" && s.IsActive);
-
-                    if (rejectedStatus != null)
-                    {
-                        ticket.StatusId = rejectedStatus.Id;
-                    }
-
-                    ticket.ModifiedOn = DateTime.Now;
+                    ticket.StatusId = rejectedStatus.Id;
+                    ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = approverCode;
 
-                    AddAudit(context, ticket, "Rejection",
+                    var auditError = AddAudit(
+                        context,
+                        ticket,
+                        "Rejection",
                         "Pending Approval",
-                        rejectedStatus != null ? rejectedStatus.Name : "Rejected",
-                        reason.Trim(), approverCode);
+                        rejectedStatus.Name,
+                        rejectionReason,
+                        approverCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(auditError);
+                    }
 
+                    // R7: stop every still-running SLA clock at rejection time
+                    // (finalise pause first). Same transaction as approval rows,
+                    // status, and audit. StopReason = terminal status name.
+                    // EvaluateTicketClocks may already have flushed those rows
+                    // inside this transaction, so an SLA failure must roll back.
+                    var slaError = SlaClockHookGuard.Run(() =>
+                        new SlaClockService().OnTicketRejected(
+                            context,
+                            ticket,
+                            rejectedStatus.Name,
+                            now));
+                    if (slaError != null)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(slaError);
+                    }
+
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.RequesterCode,
+                        "ITSM Ticket Rejected: " + ticket.TicketNumber,
+                        "Ticket " + ticket.TicketNumber + " was rejected. Reason: " + rejectionReason);
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
@@ -461,9 +1024,19 @@ namespace AnmolDristi.ITSM.BLL
             bool isInternal,
             byte[] rowVersion)
         {
-            if (string.IsNullOrWhiteSpace(commentText))
+            var text = commentText == null ? string.Empty : commentText.Trim();
+            if (text.Length == 0)
             {
                 return TicketUpdateResult.Fail("Comment text is required.");
+            }
+
+            var detail = (isInternal ? "[Internal] " : string.Empty) + text;
+            if (detail.Length > ResolutionAttachmentRules.AuditDetailMax)
+            {
+                return TicketUpdateResult.Fail(
+                    isInternal
+                        ? "An internal note must be 989 characters or fewer so the audit copy is complete."
+                        : "A comment must be 1000 characters or fewer so the audit copy is complete.");
             }
 
             using (var context = new ItsmDbContext())
@@ -472,50 +1045,206 @@ namespace AnmolDristi.ITSM.BLL
                 try
                 {
                     string loadError;
-                    var ticket = LoadForProcess(context, ticketId, actorCode, rowVersion, out loadError);
+                    var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out loadError);
                     if (ticket == null)
                     {
                         return TicketUpdateResult.Fail(loadError);
                     }
 
-                    if (isInternal
-                        && string.Equals(ticket.RequesterCode, actorCode, StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(ticket.AssigneeCode, actorCode, StringComparison.OrdinalIgnoreCase))
+                    ticket = RequireRecordedTenant(ticket, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    if (!ItsmTicketAccess.CanComment(actorCode, ticket.RequesterCode, ticket.AssigneeCode))
+                    {
+                        loadError = "Ticket not found or access denied.";
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    if (isInternal && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
                     {
                         return TicketUpdateResult.Fail(
                             "Requesters cannot add internal notes on their own tickets.");
                     }
 
+                    var now = DateTime.Now;
                     context.TicketComments.Add(new TicketComment
                     {
                         TicketId = ticketId,
-                        CommentText = commentText.Trim(),
+                        CommentText = text,
                         CreatedByCode = actorCode,
-                        CreatedOn = DateTime.Now,
+                        CreatedOn = now,
                         IsInternal = isInternal
                     });
-
-                    ticket.ModifiedOn = DateTime.Now;
+                    ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
-                    AddAudit(context, ticket, "Comment",
-                        null, null,
-                        (isInternal ? "[Internal] " : "") + commentText.Trim(),
-                        actorCode);
+                    var auditError = AddAudit(context, ticket, "Comment", null, null, detail, actorCode, now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    // EvaluateTicketClocks may already have flushed the comment,
+                    // ticket, and audit rows inside this transaction, so an SLA
+                    // failure must roll back.
+                    var slaError = SlaClockHookGuard.Run(() =>
+                        new SlaClockService().OnCommentAdded(
+                            context, ticket, actorCode, isInternal, now));
+                    if (slaError != null)
+                    {
+                        RollbackPreservingOriginal(transaction);
+                        return TicketUpdateResult.Fail(slaError);
+                    }
 
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     return ConcurrencyFail();
                 }
                 catch (Exception)
                 {
-                    transaction.Rollback();
+                    RollbackPreservingOriginal(transaction);
                     throw;
                 }
             }
+        }
+
+        private static void NotifyStatus(
+            ItsmDbContext context,
+            Ticket ticket,
+            string fromStatus,
+            string toStatus,
+            string holdClass)
+        {
+            if (toStatus == "On Hold" && TicketActionPolicy.IsHoldClass(holdClass)
+                && holdClass.Trim() == TicketActionPolicy.HoldRequester)
+            {
+                ItsmNotification.EnqueueForEmployee(
+                    context,
+                    ticket.Id,
+                    ticket.RequesterCode,
+                    "ITSM Ticket On Hold: " + ticket.TicketNumber,
+                    "Ticket " + ticket.TicketNumber + " is waiting on you.");
+            }
+            else if (toStatus == "Resolved")
+            {
+                ItsmNotification.EnqueueForEmployee(
+                    context,
+                    ticket.Id,
+                    ticket.RequesterCode,
+                    "ITSM Ticket Resolved: " + ticket.TicketNumber,
+                    "Ticket " + ticket.TicketNumber + " was resolved.");
+            }
+            else if (toStatus == "Closed")
+            {
+                ItsmNotification.EnqueueForEmployee(
+                    context,
+                    ticket.Id,
+                    ticket.AssigneeCode,
+                    "ITSM Ticket Closed: " + ticket.TicketNumber,
+                    "Ticket " + ticket.TicketNumber + " was closed.");
+            }
+            else if (toStatus == "In Progress" && fromStatus == "Resolved")
+            {
+                if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+                {
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.AssigneeCode,
+                        "ITSM Ticket Reopened: " + ticket.TicketNumber,
+                        "Ticket " + ticket.TicketNumber + " was returned to processing.");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reopen ownership: retain eligible assignee, clear to existing group
+        /// queue, or move group-less tickets to the company-default group.
+        /// Adds Reassignment audit when assignee is cleared. Returns error to
+        /// fail closed (no status commit) when default group is unavailable.
+        /// </summary>
+        private static string ApplyReopenOwnership(
+            ItsmDbContext context,
+            Ticket ticket,
+            string actorCode,
+            DateTime now)
+        {
+            if (string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+            {
+                return null;
+            }
+
+            var priorAssignee = ticket.AssigneeCode.Trim();
+            var employee = context.UserMasters.AsNoTracking()
+                .Where(u => u.EmployeeCode == priorAssignee)
+                .Select(u => new { u.EmployeeStatus, u.CompanyId })
+                .FirstOrDefault();
+
+            var isGroupMember = false;
+            if (ticket.SupportGroupId.HasValue)
+            {
+                isGroupMember = ItsmTicketAccess.IsActiveGroupMember(
+                    context,
+                    ticket.SupportGroupId.Value,
+                    priorAssignee,
+                    ticket.CompanyId.Value);
+            }
+
+            // Gate 1 / M-1: group-less retain requires ITSM_Agent; group-owned
+            // retain stays membership-based (holdsItsmAgentRole ignored).
+            var holdsItsmAgentRole = !ticket.SupportGroupId.HasValue
+                && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
+                    context, priorAssignee, ticket.CompanyId.Value);
+            var eligible = employee != null
+                && ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                    priorAssignee,
+                    employee.EmployeeStatus,
+                    employee.CompanyId,
+                    ticket.CompanyId.Value,
+                    ticket.SupportGroupId,
+                    isGroupMember,
+                    holdsItsmAgentRole);
+
+            int? companyDefaultGroupId = null;
+            if (!eligible && !ticket.SupportGroupId.HasValue)
+            {
+                companyDefaultGroupId = DispatchService.LoadCompanyDefaultGroupId(
+                    context, ticket.CompanyId.Value);
+            }
+
+            var decision = ReopenOwnershipRules.Decide(
+                priorAssignee,
+                eligible,
+                ticket.SupportGroupId,
+                companyDefaultGroupId);
+
+            if (decision.Error != null)
+            {
+                return decision.Error;
+            }
+
+            if (!decision.WritesReassignmentAudit)
+            {
+                return null;
+            }
+
+            ticket.SupportGroupId = decision.SupportGroupId;
+            ticket.AssigneeCode = decision.AssigneeCode;
+            return AddAudit(
+                context,
+                ticket,
+                decision.AuditActionType,
+                decision.AuditOldValue,
+                decision.AuditNewValue,
+                decision.AuditDetail,
+                actorCode,
+                now);
         }
 
         private static Ticket LoadForProcess(
@@ -525,13 +1254,13 @@ namespace AnmolDristi.ITSM.BLL
             byte[] rowVersion,
             out string error)
         {
-            var ticket = LoadMutableTicket(context, ticketId, rowVersion, out error);
+            var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out error);
             if (ticket == null)
             {
                 return null;
             }
 
-            if (!ItsmTicketAccess.CanProcessTicket(actorCode, ticket.RequesterCode, ticket.AssigneeCode))
+            if (!ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
             {
                 error = "Ticket not found or access denied.";
                 return null;
@@ -547,7 +1276,7 @@ namespace AnmolDristi.ITSM.BLL
             byte[] rowVersion,
             out string error)
         {
-            var ticket = LoadMutableTicket(context, ticketId, rowVersion, out error);
+            var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out error);
             if (ticket == null)
             {
                 return null;
@@ -565,6 +1294,7 @@ namespace AnmolDristi.ITSM.BLL
         private static Ticket LoadMutableTicket(
             ItsmDbContext context,
             int ticketId,
+            string actorCode,
             byte[] rowVersion,
             out string error)
         {
@@ -574,7 +1304,18 @@ namespace AnmolDristi.ITSM.BLL
                 return null;
             }
 
-            var ticket = context.Tickets.FirstOrDefault(t => t.Id == ticketId);
+            var actorCompanyId = context.UserMasters.AsNoTracking()
+                .Where(u => u.EmployeeCode == actorCode)
+                .Select(u => u.CompanyId)
+                .FirstOrDefault();
+            if (!actorCompanyId.HasValue || actorCompanyId.Value <= 0)
+            {
+                error = "Ticket not found or access denied.";
+                return null;
+            }
+
+            var ticket = context.Tickets.FirstOrDefault(t =>
+                t.Id == ticketId && t.CompanyId == actorCompanyId.Value);
             if (ticket == null)
             {
                 error = "Ticket not found or access denied.";
@@ -599,36 +1340,29 @@ namespace AnmolDristi.ITSM.BLL
             return ticket;
         }
 
-        private static void AddAudit(
+        /// <summary>
+        /// Returns an error instead of cutting the row. A null return means the
+        /// audit entity was added to the same context as the ticket change.
+        /// </summary>
+        private static string AddAudit(
             ItsmDbContext context,
             Ticket ticket,
             string actionType,
             string oldValue,
             string newValue,
             string detail,
-            string actorCode)
+            string actorCode,
+            DateTime actionedOn)
         {
-            context.TicketAuditLogs.Add(new TicketAuditLog
-            {
-                TicketId = ticket.Id,
-                CompanyId = ticket.CompanyId.Value,
-                ActionType = Truncate(actionType, 50),
-                OldValue = Truncate(oldValue, 200),
-                NewValue = Truncate(newValue, 200),
-                Detail = Truncate(detail, 1000),
-                ActorCode = actorCode,
-                ActionedOn = DateTime.Now
-            });
-        }
-
-        private static string Truncate(string value, int maxLength)
-        {
-            if (string.IsNullOrEmpty(value) || value.Length <= maxLength)
-            {
-                return value;
-            }
-
-            return value.Substring(0, maxLength);
+            return TicketAuditWriter.Add(
+                context,
+                ticket,
+                actionType,
+                oldValue,
+                newValue,
+                detail,
+                actorCode,
+                actionedOn);
         }
 
         private static TicketUpdateResult Commit(
@@ -638,6 +1372,30 @@ namespace AnmolDristi.ITSM.BLL
             context.SaveChanges();
             transaction.Commit();
             return TicketUpdateResult.Ok();
+        }
+
+        /// <summary>
+        /// Explicit rollback inside a catch block. SQL Server may already have
+        /// ended the transaction (for example XACT_ABORT after a constraint
+        /// error), and EF6 then reports the failed Rollback as an
+        /// EntityException that would replace the exception being handled.
+        /// Only that provider failure is absorbed: nothing has committed and the
+        /// enclosing using block still disposes the transaction. Only the
+        /// exception type is logged, never its message.
+        /// </summary>
+        private static void RollbackPreservingOriginal(DbContextTransaction transaction)
+        {
+            try
+            {
+                transaction.Rollback();
+            }
+            catch (EntityException ex)
+            {
+                Trace.TraceWarning(
+                    "ITSM ticket transaction rollback failed ("
+                    + (ex.InnerException == null ? ex.GetType().Name : ex.InnerException.GetType().Name)
+                    + "); the transaction is disposed without commit.");
+            }
         }
 
         private static TicketUpdateResult ConcurrencyFail()

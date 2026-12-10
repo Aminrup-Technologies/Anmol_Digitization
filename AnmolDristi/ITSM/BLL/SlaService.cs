@@ -19,8 +19,9 @@ namespace AnmolDristi.ITSM.BLL
     }
 
     /// <summary>
-    /// SLA date math using plant working hours (<c>dbo.VMS_PlantTimings</c>)
-    /// and business calendar weekends (<c>dbo.MST_Calendar</c>).
+    /// LEGACY SLA date math using VMS plant timings + MST_Calendar weekends.
+    /// R7 ticket create no longer calls this — due dates come from TicketSlaClock
+    /// only. Kept for any non-R7 callers; do not use for ITSM ticket dues.
     /// </summary>
     public class SlaService
     {

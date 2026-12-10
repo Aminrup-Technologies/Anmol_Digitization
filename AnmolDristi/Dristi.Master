@@ -94,6 +94,35 @@
                 display: block !important;
             }
         }
+
+        #loader {
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            transform: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.92);
+            z-index: 20000;
+        }
+
+        #loader .page-wait {
+            width: 100%;
+            max-width: 280px;
+            margin: 16px;
+            padding: 18px 22px;
+            text-align: center;
+            color: #2A3F54;
+            background: #fff;
+            border: 1px solid #E6E9ED;
+            border-radius: 4px;
+            font-size: 16px;
+            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+        }
+
+        #loader .page-wait i { margin-right: 8px; }
     </style>
 
     <asp:ContentPlaceHolder ID="head" runat="server">
@@ -120,6 +149,7 @@
 
         function startIdleTimer() {
             idleTimeout = setTimeout(function () {
+                if (typeof showSigningOut === 'function') showSigningOut();
                 location.href = window.__loginUrl;
             }, 10 * 60 * 1000); // 10 minutes in milliseconds
 
@@ -157,6 +187,7 @@
 
             // If we've reached 0 minutes and 0 seconds, initiate logout
             if (timeLeft <= 0) {
+                if (typeof showSigningOut === 'function') showSigningOut();
                 location.href = window.__loginUrl;
                 return;
             }
@@ -243,10 +274,12 @@
                     // If close didn't work within short time, redirect to login as a fallback
                     setTimeout(function () {
                         if (!document.hidden) {
+                            if (typeof showSigningOut === 'function') showSigningOut();
                             window.location.href = window.__loginUrl;
                         }
                     }, 300);
                 } catch (e) {
+                    if (typeof showSigningOut === 'function') showSigningOut();
                     window.location.href = window.__loginUrl;
                 }
             }
@@ -302,6 +335,7 @@
             }
 
             function doLogout(reason) {
+                if (typeof showSigningOut === 'function') showSigningOut();
                 var token = null;
                 try {
                     token = sessionStorage.getItem('ActiveLoginToken');
@@ -490,8 +524,11 @@
 
 </head>
 <body class="nav-sm footer_fixed">
-    <div id="loader">
-        <img src="<%= ResolveUrl("~/WebData/Internal/Hourglass.gif") %>" alt="loadergif" />
+    <div id="loader" role="status" aria-live="polite" aria-busy="true">
+        <div class="page-wait">
+            <i class="fa fa-spinner fa-spin" aria-hidden="true"></i>
+            <span>Loading...</span>
+        </div>
     </div>
     <div style="display: none;" id="content">
         <form id="form1" runat="server">
@@ -616,6 +653,9 @@
                                                 <li id="ITSM_TicketList" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/TicketList.aspx") %>">Ticket Queue</a></li>
                                                 <li id="ITSM_CreateTicket" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CreateTicket.aspx") %>">Create Ticket</a></li>
                                                 <li id="ITSM_ApprovalConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/ApprovalConfig.aspx") %>">Approval Config</a></li>
+                                                <li id="ITSM_CategoryConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CategoryConfig.aspx") %>">Category Config</a></li>
+                                                <li id="ITSM_SlaConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SlaConfig.aspx") %>">SLA Config</a></li>
+                                                <li id="ITSM_SupportGroupConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SupportGroupConfig.aspx") %>">Support Group Config</a></li>
                                             </ul>
                                         </li>
 
@@ -710,7 +750,7 @@
                                             <label><span class="text text-danger">Click to Close the Session</span></label>
                                         </div>
                                         <div class="col-md-6 col-sm-12 form-group">
-                                            <asp:Button ID="btn_lgout" runat="server" CausesValidation="false" Text="Yes" CssClass="btn btn-danger btn-sm" OnClick="btn_Logout_Click" />
+                                            <asp:Button ID="btn_lgout" runat="server" CausesValidation="false" Text="Yes" CssClass="btn btn-danger btn-sm" OnClick="btn_Logout_Click" OnClientClick="showSigningOut();" />
                                             <button type="button" class="btn btn-sm btn-success" data-dismiss="modal">No</button>
                                         </div>
                                     </div>
@@ -745,7 +785,24 @@
                 </div>
             </div>
             <script type="text/javascript">
+                function showSigningOut() {
+                    window.__signingOut = true;
+                    var loader = document.getElementById('loader');
+                    if (loader) {
+                        var label = loader.querySelector('.page-wait span');
+                        if (label) label.textContent = 'Signing out...';
+                        loader.style.display = 'flex';
+                        loader.setAttribute('aria-busy', 'true');
+                    }
+                    var content = document.getElementById('content');
+                    if (content) content.style.display = 'none';
+                }
+
                 document.addEventListener("DOMContentLoaded", function () {
+                    if (window.__signingOut) {
+                        showSigningOut();
+                        return;
+                    }
                     document.getElementById('content').style.display = 'block';
                     document.getElementById('loader').style.display = 'none';
                 });

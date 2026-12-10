@@ -1,0 +1,7 @@
+Step                       AttachmentRows
+-------------------------- --------------
+R8 before attachment count              0
+Step                FailCount   AttachmentRowsBefore AttachmentRowsAfter
+------------------- ----------- -------------------- -------------------
+R8-FINAL post-check           0                    0                   0
+R8-FINAL post-check PASS — attachment rows/IDs preserved

@@ -28,3 +28,16 @@ AnmolDristi/Web.config
 .cloud-attachments/
 AnmolDristi/TempUploads/
 AnmolDristi/UploadedFiles/ClaimsAttachment/
+AnmolDristi/UploadedFiles/ITSM/
+
+# Agent / local build and merge scratch (never ship)
+_agent_build_obj/
+_agent_build_out/
+_agent_build_out_*/
+_merge_tmp/
+
+# Test and tool build outputs
+tests/**/bin/
+tests/**/obj/
+tools/**/bin/
+tools/**/obj/

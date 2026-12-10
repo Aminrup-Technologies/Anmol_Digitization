@@ -66,8 +66,9 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>
         /// Updates request-type approval flags.
         /// The actor is required so the UI cannot perform an anonymous BLL mutation.
+        /// Returns true when WHO-1 normalized a CR Manager flag to IT Head/HOD.
         /// </summary>
-        public void UpdateRequestTypeApproval(
+        public bool UpdateRequestTypeApproval(
             int requestTypeId,
             bool requiresManager,
             bool requiresItHead,
@@ -94,10 +95,17 @@ namespace AnmolDristi.ITSM.BLL
                             "Request type not found: " + requestTypeId);
                     }
 
+                    // WHO-1: CR Manager Approval is coerced to IT Head/HOD only.
+                    var who1Normalized = ApprovalAuthorityRules.NormalizeConfigFlags(
+                        requestType.Code,
+                        ref requiresManager,
+                        ref requiresItHead);
+
                     requestType.RequiresManagerApproval = requiresManager;
                     requestType.RequiresItHeadApproval = requiresItHead;
                     context.SaveChanges();
                     transaction.Commit();
+                    return who1Normalized;
                 }
                 catch
                 {

@@ -442,5 +442,21 @@ namespace AnmolDristi
             }
             catch { /* ignore */ }
         }
+
+        /// <summary>
+        /// True when the current session user holds <paramref name="permissionKey"/>.
+        /// Used by MasterPages that do not inherit BasePage (e.g. Manage-gated menus).
+        /// </summary>
+        public static bool CurrentUserHasPermission(string permissionKey)
+        {
+            if (string.IsNullOrWhiteSpace(permissionKey))
+            {
+                return false;
+            }
+
+            var userId = GetCurrentUserIdFromSession();
+            var set = GetUserPermissionSetFromSessionOrDb(userId);
+            return set != null && set.Contains(permissionKey);
+        }
     }
 }

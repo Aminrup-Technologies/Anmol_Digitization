@@ -211,6 +211,38 @@ The following are **out of scope for MVP**:
 
 Document any inbound-email requirements in a future ADR before implementation.
 
+### 5.3 Public origin for ticket links (`ItsmPublicBaseUrl`)
+
+ITSM notification links are built only from the application setting
+`ItsmPublicBaseUrl`. There is **no fallback** to `VmsPublicBaseUrl` or any other
+module's origin. A missing, blank, `auto`, or otherwise invalid value causes the
+notice to be skipped (fail closed); the ticket action still commits.
+
+| Environment | How the key is set | Expected origin |
+| :--- | :--- | :--- |
+| UAT (Appsuat) | `UAT.pubxml` applies `Web.Release.config` then `Web.UAT.config` | `https://appsuat.anmolindustries.com` |
+| LIVE | `LIVE.pubxml` applies `Web.Release.config` then `Web.LIVE.config` | `https://apps.anmolindustries.com` |
+| Generic Release / `LocalDeploy` | `Web.Release.config` **removes** the key | absent → ITSM notices fail closed |
+| Local Debug (F5 / IIS Express) | Transforms do **not** run on F5. `Web.Debug.config` does **not** insert `ItsmPublicBaseUrl`. | Developer must set `ItsmPublicBaseUrl` in the protected local `AnmolDristi/Web.config` to their own absolute http/https origin (for example a localhost URL). Without that key, local ITSM actions succeed but **no notification row is queued**. |
+
+**Release-candidate scope.** The production RC ships `UAT.pubxml`, `LIVE.pubxml`,
+`Web.UAT.config`, and `Web.LIVE.config` only. A Development host profile/transform
+is **out of this RC** (kept local if present) and is not required for UAT/LIVE
+publish.
+
+**Developer / UAT note.** Before local or Debug verification of ITSM e-mail links,
+confirm `ItsmPublicBaseUrl` is present and points at the environment under test.
+Do not copy a UAT or LIVE origin into a personal Debug `Web.config` unless that
+is the environment under test.
+
+Publish package directories for UAT and LIVE are
+`D:\DeployPackages-UAT` and `D:\DeployPackages-LIVE`. Both sit **outside** the
+`LocalDeploy` deletion root (`D:\DeployPackages`) so a LocalDeploy publish with
+`DeleteExistingFiles=True` cannot remove them.
+
+Evidence record:
+`docs/06-implementation/itsm-notification-url-remediation-20261208/REMEDIATION-AND-INDEPENDENT-REVIEW-EVIDENCE.md`.
+
 ---
 
 ## Related Documents
@@ -218,3 +250,4 @@ Document any inbound-email requirements in a future ADR before implementation.
 - [Phase 1: Data Architecture & Schema Design](../05-data-architecture/phase-1-schema.md)
 - [ITSM Compliance & Security Controls](../05-data-architecture/compliance-and-security.md)
 - [ADR 0001 — ITSM Application Architecture Strategy](../04-adrs/0001-itsm-architecture-strategy.md)
+- [ITSM notification URL remediation — evidence](itsm-notification-url-remediation-20261208/REMEDIATION-AND-INDEPENDENT-REVIEW-EVIDENCE.md)

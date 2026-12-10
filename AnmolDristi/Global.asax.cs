@@ -4,6 +4,7 @@ using System.Linq;
 using System.Web;
 using System.Web.Security;
 using System.Web.SessionState;
+using AnmolDristi.ITSM.DAL;
 
 namespace AnmolDristi
 {
@@ -12,6 +13,11 @@ namespace AnmolDristi
 
         protected void Application_Start(object sender, EventArgs e)
         {
+            // When: 2026-12-04 (DEF-001)
+            // What: Clear EF6 CreateDatabaseIfNotExists before any request constructs ItsmDbContext.
+            // Why:  DBA-owned Phase E T-SQL schema; model vs __MigrationHistory must not gate ITSM pages.
+            ItsmDbContext.DisableDatabaseInitializer();
+
             // Create a timer that calls CleanupStaleSessions every 5 minutes
             var timer = new System.Threading.Timer(_ =>
             {

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="12.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="..\packages\EntityFramework.6.4.4\build\EntityFramework.props" Condition="Exists('..\packages\EntityFramework.6.4.4\build\EntityFramework.props')" />
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\TypeScript\Microsoft.TypeScript.Default.props" Condition="Exists('$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\TypeScript\Microsoft.TypeScript.Default.props')" />
@@ -253,7 +253,12 @@
     <Content Include="ITSM\UI\CreateTicket.aspx" />
     <Content Include="ITSM\UI\TicketList.aspx" />
     <Content Include="ITSM\UI\TicketDetail.aspx" />
+    <Content Include="ITSM\UI\DownloadAttachment.ashx" />
+    <Content Include="UploadedFiles\ITSM\web.config" />
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />
+    <Content Include="ITSM\UI\CategoryConfig.aspx" />
+    <Content Include="ITSM\UI\SupportGroupConfig.aspx" />
+    <Content Include="ITSM\UI\SlaConfig.aspx" />
     <Content Include="ITSM\MENU_INTEGRATION.md" />
     <Content Include="datamastering_home.aspx" />
     <Content Include="DebugPermissions.aspx" />
@@ -442,9 +447,17 @@
     </Content>
     <Content Include="PermDump.ashx" />
     <None Include="Properties\PublishProfiles\ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml" />
-    <None Include="Properties\PublishProfiles\LIVE_Deploy.pubxml" />
+    <None Include="Properties\PublishProfiles\Development.pubxml" />
+    <None Include="Properties\PublishProfiles\LIVE.pubxml" />
     <None Include="Properties\PublishProfiles\LocalDeploy.pubxml" />
+    <None Include="Properties\PublishProfiles\UAT.pubxml" />
     <None Include="Web.Debug.config">
+      <DependentUpon>Web.config</DependentUpon>
+    </None>
+    <None Include="Web.Development.config">
+      <DependentUpon>Web.config</DependentUpon>
+    </None>
+    <None Include="Web.LIVE.config">
       <DependentUpon>Web.config</DependentUpon>
     </None>
     <None Include="Web.UAT.config">
@@ -878,6 +891,22 @@
       <DependentUpon>202608220132564_AddBranchLegacyId.cs</DependentUpon>
     </Compile>
     <Compile Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.Designer.cs">
+      <DependentUpon>202611261430000_AddSupportGroups.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.Designer.cs">
+      <DependentUpon>202611262145000_AddSlaTatMonitoring.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.Designer.cs">
+      <DependentUpon>202611271610000_AddResolutionAttachmentPurpose.cs</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202612041200000_CompanyWideCategoryRouting.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202612041200000_CompanyWideCategoryRouting.Designer.cs">
+      <DependentUpon>202612041200000_CompanyWideCategoryRouting.cs</DependentUpon>
+    </Compile>
     <Compile Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.Designer.cs">
       <DependentUpon>202608240451107_AddApprovalConfiguration.cs</DependentUpon>
     </Compile>
@@ -1556,6 +1585,21 @@
     <Compile Include="ITSM\DAL\Entities\PriorityMatrix.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketStatus.cs" />
     <Compile Include="ITSM\DAL\Entities\SupportMapping.cs" />
+    <Compile Include="ITSM\DAL\Entities\SupportGroup.cs" />
+    <Compile Include="ITSM\DAL\Entities\SupportGroupMember.cs" />
+    <Compile Include="ITSM\DAL\Entities\SupportGroupMapping.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendar.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendarVersion.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaBusinessHours.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaCalendarHoliday.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaMetricDefinition.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicy.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicyTarget.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicyPauseStatus.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaApplicability.cs" />
+    <Compile Include="ITSM\DAL\Entities\SlaPolicySnapshot.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketSlaClock.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketSlaMonitorEvent.cs" />
     <Compile Include="ITSM\DAL\Entities\Ticket.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketComment.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketAttachment.cs" />
@@ -1572,17 +1616,60 @@
     <Compile Include="ITSM\DAL\ItsmDbContext.cs" />
     <Compile Include="ITSM\BLL\PriorityCalculationService.cs" />
     <Compile Include="ITSM\BLL\DispatchService.cs" />
+    <Compile Include="ITSM\BLL\SupportGroupRules.cs" />
+    <Compile Include="ITSM\BLL\SupportGroupAdminService.cs" />
+    <Compile Include="ITSM\BLL\SlaPolicyRules.cs" />
+    <Compile Include="ITSM\BLL\SlaBusinessTimeCalculator.cs" />
+    <Compile Include="ITSM\BLL\SlaClockService.cs" />
+    <Compile Include="ITSM\BLL\SlaCalendarConcurrency.cs" />
+    <Compile Include="ITSM\BLL\SlaMonitorService.cs" />
+    <Compile Include="ITSM\BLL\SlaPolicyAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaService.cs" />
     <Compile Include="ITSM\BLL\TicketService.cs" />
     <Compile Include="ITSM\BLL\ItsmTenantContext.cs" />
     <Compile Include="ITSM\BLL\ItsmTicketAccess.cs" />
     <Compile Include="ITSM\BLL\TicketWorkflow.cs" />
+    <Compile Include="ITSM\BLL\TicketActionPolicy.cs" />
+    <Compile Include="ITSM\BLL\ItsmNotification.cs" />
+    <Compile Include="ITSM\BLL\ItsmNotificationUrlRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalConfigurationService.cs" />
+    <Compile Include="ITSM\BLL\CategoryAdministrationService.cs" />
+    <Compile Include="ITSM\BLL\SupportMappingAdminService.cs" />
     <Compile Include="ITSM\BLL\TicketListService.cs" />
     <Compile Include="ITSM\BLL\TicketDetailService.cs" />
     <Compile Include="ITSM\BLL\TicketUpdateService.cs" />
     <Compile Include="ITSM\BLL\TicketMasterDataService.cs" />
     <Compile Include="ITSM\BLL\CreateTicketDiagnostics.cs" />
+    <Compile Include="ITSM\BLL\AttachmentModels.cs" />
+    <Compile Include="ITSM\BLL\AttachmentValidationService.cs" />
+    <Compile Include="ITSM\BLL\AttachmentAccessRules.cs" />
+    <Compile Include="ITSM\BLL\AttachmentUploadService.cs" />
+    <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
+    <Compile Include="ITSM\BLL\ResolutionSummaryRules.cs" />
+    <Compile Include="ITSM\BLL\RejectionStatusRules.cs" />
+    <Compile Include="ITSM\BLL\FinalApprovalStatusRules.cs" />
+    <Compile Include="ITSM\BLL\ReopenOwnershipRules.cs" />
+    <Compile Include="ITSM\BLL\PendingApprovalAssignmentRules.cs" />
+    <Compile Include="ITSM\BLL\ActiveAgentLookupRules.cs" />
+    <Compile Include="ITSM\BLL\ItsmAgentEligibilityRules.cs" />
+    <Compile Include="ITSM\BLL\TicketListAccessRules.cs" />
+    <Compile Include="ITSM\DAL\ItsmAgentRoleLookup.cs" />
+    <Compile Include="ITSM\BLL\SlaApprovalCompletionRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockResumeRules.cs" />
+    <Compile Include="ITSM\BLL\SlaRejectionClockRules.cs" />
+    <Compile Include="ITSM\BLL\SlaClockHookGuard.cs" />
+    <Compile Include="ITSM\BLL\SlaMonitorEventRules.cs" />
+    <Compile Include="ITSM\BLL\TicketTatRules.cs" />
+    <Compile Include="ITSM\BLL\TicketTatService.cs" />
+    <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
+    <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
+    <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
+    <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
+    <Compile Include="ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
+    <Compile Include="ITSM\BLL\TicketAttachmentService.cs" />
+    <Compile Include="ITSM\UI\ItsmAttachmentFeedback.cs" />
+    <Compile Include="ITSM\UI\ItsmInvalidRequest.cs" />
     <Compile Include="ITSM\UI\CreateTicket.aspx.cs">
       <DependentUpon>CreateTicket.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -1604,12 +1691,36 @@
     <Compile Include="ITSM\UI\TicketDetail.aspx.designer.cs">
       <DependentUpon>TicketDetail.aspx</DependentUpon>
     </Compile>
+    <Compile Include="ITSM\UI\DownloadAttachment.ashx.cs">
+      <DependentUpon>DownloadAttachment.ashx</DependentUpon>
+    </Compile>
     <Compile Include="ITSM\UI\ApprovalConfig.aspx.cs">
       <DependentUpon>ApprovalConfig.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
     <Compile Include="ITSM\UI\ApprovalConfig.aspx.designer.cs">
       <DependentUpon>ApprovalConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\CategoryConfig.aspx.cs">
+      <DependentUpon>CategoryConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\CategoryConfig.aspx.designer.cs">
+      <DependentUpon>CategoryConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\SupportGroupConfig.aspx.cs">
+      <DependentUpon>SupportGroupConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\SupportGroupConfig.aspx.designer.cs">
+      <DependentUpon>SupportGroupConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\SlaConfig.aspx.cs">
+      <DependentUpon>SlaConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\SlaConfig.aspx.designer.cs">
+      <DependentUpon>SlaConfig.aspx</DependentUpon>
     </Compile>
     <Compile Include="ClaimStatuses.cs" />
     <Compile Include="ClaimAuditorRouting.cs" />
@@ -1817,6 +1928,18 @@
     </EmbeddedResource>
     <EmbeddedResource Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.resx">
       <DependentUpon>202608240451107_AddApprovalConfiguration.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611261430000_AddSupportGroups.resx">
+      <DependentUpon>202611261430000_AddSupportGroups.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611262145000_AddSlaTatMonitoring.resx">
+      <DependentUpon>202611262145000_AddSlaTatMonitoring.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611271610000_AddResolutionAttachmentPurpose.resx">
+      <DependentUpon>202611271610000_AddResolutionAttachmentPurpose.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202612041200000_CompanyWideCategoryRouting.resx">
+      <DependentUpon>202612041200000_CompanyWideCategoryRouting.cs</DependentUpon>
     </EmbeddedResource>
   </ItemGroup>
   <PropertyGroup>

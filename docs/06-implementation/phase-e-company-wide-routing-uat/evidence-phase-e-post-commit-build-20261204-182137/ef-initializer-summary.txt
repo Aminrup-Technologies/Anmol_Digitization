@@ -1,0 +1,6 @@
+Command: "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "C:\Users\ANMOL\AppData\Local\Temp\phase-e-release-build-20261204-182137\tests\ITSM.EfInitializerTests\ItsmEfInitializerTests.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:m /nologo
+Build exit: 0
+Run: "C:\Users\ANMOL\AppData\Local\Temp\phase-e-release-build-20261204-182137\tests\ITSM.EfInitializerTests\bin\Release\ItsmEfInitializerTests.exe"
+Run exit: 0
+Result: PASS
+DB: No database connection required or used (in-process EF initializer reflection + source text checks only).

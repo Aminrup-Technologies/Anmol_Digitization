@@ -1,0 +1,25 @@
+CaseId,Area,Description,Expected,Result,Tester,Date,EvidencePath,Notes
+IR-01,IR,Create Storage/NAS/New Shared Storage,Assignee AHS1767 SupportGroup null,NOT_EXECUTED,,,,"Operator after cutover"
+IR-02,IR,Cross-branch same-company assignment,CompanyId 1094 accepted,NOT_EXECUTED,,,,
+IR-03,IR,Agent list/detail processing,Visible and processable by AHS1767,NOT_EXECUTED,,,,
+IR-04,IR,Resolve reopen resolve close,Existing workflow,NOT_EXECUTED,,,,
+IR-05,IR,Requester BranchId retained,BranchId unchanged,NOT_EXECUTED,,,,
+SR-01,SR,Create under Server parent,SupportGroupId 1 Assignee null,NOT_EXECUTED,,,,
+SR-02,SR,Approval seeding,Manager and IT Head unchanged,NOT_EXECUTED,,,,
+SR-03,SR,After approvals still group-available,SupportGroupId 1 retained,NOT_EXECUTED,,,,
+SR-04,SR,AHO523 claim,Assignee AHO523 status not auto In Progress,NOT_EXECUTED,,,,
+SR-05,SR,Complete SR workflow,Completes,NOT_EXECUTED,,,,
+SR-06,SR,BranchId and historical Group1 tickets,No rewrite of IR26110018/009/010,NOT_EXECUTED,,,,
+ROUTE-01,Routing,Unmapped create fail-closed,Config error zero inserts,NOT_EXECUTED,,,,"Use Non-SAP Apps/Printer while no company default"
+PEER-REASSIGN-LIVE,Assignment,Peer reassign already-assigned group ticket,N/A,BLOCKED,,,,"Only AHO523 in Group 1; automated tests cover rule"
+HOD-DEFAULT,Routing,Company IT HOD default fallback,N/A,BLOCKED,,,,"HOD identity/roster outstanding"
+PAN-INDIA,Config,Activate Group 2 / Infra mappings,N/A,OUT_OF_SCOPE,,,,"Separate approval required"
+CR-FUNC,CR,Change Request functional UAT,N/A,OUT_OF_SCOPE,,,,"Shared resolver covered by unit tests"
+UNIT-SG,Automated,SupportGroupRules Phase E suite,All checks pass,PASS,agent,2026-12-04,tests/ITSM.SupportGroupTests,"Executed locally; not UAT evidence"
+UNIT-SLA,Automated,ITSM.SlaTests Release,All pass,PASS,agent,2026-12-04,tests/ITSM.SlaTests,
+UNIT-APR,Automated,ITSM.ApprovalRulesTests Release,All pass,PASS,agent,2026-12-04,tests/ITSM.ApprovalRulesTests,
+UNIT-ATT,Automated,ITSM.AttachmentTests Debug,All pass,PASS,agent,2026-12-04,tests/ITSM.AttachmentTests,
+UNIT-REO,Automated,ITSM.ReopenTests Debug,All pass,PASS,agent,2026-12-04,tests/ITSM.ReopenTests,
+BUILD-REL,Build,AnmolDristi Release web app,DLL produced,PASS,agent,2026-12-04,docs/06-implementation/phase-e-company-wide-routing-build.log,"SHA256 14BF69C3C1A72D4765904C084E2ABEE1A793BE030F98366ACEFC9E611D987D5D"
+DB-APPLY,Migration,Apply SQL/EF on UAT,N/A,NOT_EXECUTED,,,,"Explicitly not authorised for agent"
+DEPLOY-UAT,Deploy,IIS publish appsuat,N/A,NOT_EXECUTED,,,,"Explicitly not authorised for agent"

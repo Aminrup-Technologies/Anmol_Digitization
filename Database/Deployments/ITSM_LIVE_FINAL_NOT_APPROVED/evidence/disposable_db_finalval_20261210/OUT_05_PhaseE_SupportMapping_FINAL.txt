@@ -1,0 +1,7 @@
+Step                          MappingRows ApprovedCompanyId
+----------------------------- ----------- -----------------
+PhaseE-SM mapping rows before           0              1094
+Step                       FailCount   MappingRows
+-------------------------- ----------- -----------
+PhaseE-SM-FINAL post-check           0           0
+PhaseE-SM-FINAL post-check PASS — no mappings deactivated or deleted

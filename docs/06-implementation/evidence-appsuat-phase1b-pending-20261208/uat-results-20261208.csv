@@ -1,0 +1,35 @@
+Test ID,Requirement,Scenario,Ticket,Effective user,Expected,Actual,Status,Evidence,Remarks,Timestamp IST
+SMOKE-01,SMOKE,AHO445 session,n/a,AHO445,Home ITSM Switch User,Confirmed AHO445 Kaushik Corporate East,PASS,browser,Session start,2026-12-08 12:16
+SMOKE-02,SMOKE,TicketList load,n/a,AHO445,Queue loads,105 All Open; filters OK,PASS,01-ticket-list-all-open.png,Post-deploy smoke,2026-12-08 12:17
+R4-02,R4,Pagination/sorting,n/a,AHO445,Pagination works,Pages 1-5; page2 distinct tickets,PASS,03-r4-02-pagination-page2.png,,2026-12-08 12:18
+R5-03,R5,On Hold mandatory reason,SR26120018,AHO523,Hold reason required,Empty rejected with alert; Internal succeeded,PASS,06-r5-03-r7-05-onhold-SR26120018.png,id=116,2026-12-08 12:21
+R7-05,R7,On Hold pause/resume clocks,SR26120018,AHO523,Pause then resume,Hold+resume OK; numeric pause hours not fully evidenced,PARTIAL,06-r5-03-r7-05-onhold-SR26120018.png,Then resolved for R8-02,2026-12-08 12:21
+R8-02,R8,Resolution without attachment,SR26120018,AHO523,Resolve optional attach,Resolved without attachment,PASS,07-r8-02-resolved-no-attach-SR26120018.png,End state Resolved,2026-12-08 12:22
+R8-03,R8,Closed action restrictions,IR26120008,AHO445,No mutate actions,Closed; no On Hold/Resolve/Approve,PASS,04-r8-03-closed-IR26120008.png,id=89,2026-12-08 12:19
+R10-05,R10,Unmapped approver deny,SR26120002,AHO523,No Approve,Pending Approval; no Approve/Reject,PASS,08-r10-05-AHO523-no-approve-SR26120002.png,id=77,2026-12-08 12:22
+R10-04,R10,Requester cannot approve own SR,SR26120006,AHS1312,No Approve,Cancelled only; no Approve,PASS,09-r10-04-requester-no-approve-SR26120006.png,id=85,2026-12-08 12:23
+R2-05,R2,Invalid/empty create submit,n/a,AHS1312,Client validation,Please select a request type.,PASS,10-r2-05-create-validation.png,,2026-12-08 12:23
+R7-04,R7,Rejection stops clocks,SR26120006,AHO450,SLA stop on reject,Rejected; SLA Stopped 08-Dec-2026 12:23,PASS,11-r7-04-reject-stops-clocks-SR26120006.png,End state Rejected,2026-12-08 12:23
+MOBILE-02,MOBILE,375/390/768 matrix,n/a,AHO450,Viewport matrix,375 list 390 create 768 detail captured,PASS,12-mobile-375-ticketlist.png;13-mobile-390-createticket.png;14-mobile-768-ticketdetail.png,,2026-12-08 12:24
+MOBILE-03,MOBILE,Create/Detail mobile,n/a,AHO450,Mobile Create/Detail,Create+Detail usable at 390/768,PASS,13-mobile-390-createticket.png;14-mobile-768-ticketdetail.png,,2026-12-08 12:24
+AUTH-05,AUTH,Idle expiry,n/a,various,Full idle logout,Timer only observed,NOT TESTED,footer timers,Long wait not run,2026-12-08 12:24
+AUTH-04,AUTH,Invalid login,n/a,none,Reject without lockout abuse,Not executed,NOT TESTED,n/a,Lockout risk,2026-12-08 12:24
+AUTH-06,AUTH,Back after logout,n/a,none,No auth content,Not executed,NOT TESTED,n/a,Would end operator session,2026-12-08 12:24
+R1-06,R1,Category catalog mutate,n/a,AHO445,Persist synthetic catalog,Not executed,NOT TESTED,n/a,Avoid shared catalog mutate,2026-12-08 12:24
+R3-04,R3,Invalid attachment matrix,n/a,various,Reject bad uploads,Not executed,NOT TESTED,n/a,Avoid malicious uploads,2026-12-08 12:24
+R4-04,R4,Sales East claim AHO085,CR26120005,AHO085,Sales East visibility,Still blocked,BLOCKED,n/a,Sales East fixture gap,2026-12-08 12:24
+R6-03,R6,Create Network Manage Sales East,n/a,AHO445,Create group fixture,Deferred,NOT TESTED,n/a,Config mutate deferred,2026-12-08 12:24
+R6-04,R6,Eligible claim matrix,n/a,various,Claim/TL/outsider,Still blocked,BLOCKED,n/a,Sales East fixtures,2026-12-08 12:24
+R6-05,R6,Decision A assign authority,n/a,AHO445,Decision A,Still blocked,BLOCKED,n/a,Decision A pending,2026-12-08 12:24
+R6-09,R6,Same-group reassign peer,IR26120010,AHO523,Peer reassign,Still blocked,BLOCKED,n/a,One-member group fixture,2026-12-08 12:24
+R6-CFG-01,R6,Pan India Infra Team create,n/a,AHO445,Create Pan India group,Still blocked,BLOCKED,n/a,UI branch-scoped,2026-12-08 12:24
+R6-CFG-02,R6,B0704 TL Pan India,n/a,B0704,Cross-branch TL,Still blocked,BLOCKED,n/a,Membership rejected by rules,2026-12-08 12:24
+R6-CFG-04,R6,B0718/S522 members,n/a,B0718/S522,Membership,Still blocked,BLOCKED,n/a,No master-data change,2026-12-08 12:24
+R6-CFG-05,R6,Activate Pan India map Infra,n/a,AHO445,Activate+map,Still blocked,BLOCKED,n/a,Not ready for R6 ticket UAT,2026-12-08 12:24
+R9-02,R9,Reopen after 72h denial,n/a,various,Deny reopen >72h,Not executed,NOT TESTED,n/a,Need wait >72h,2026-12-08 12:24
+SEC-01,SECURITY,Cross-branch deny matrix,n/a,various,Deny cross scope,Not fully run,NOT TESTED,n/a,Deferred this session,2026-12-08 12:24
+SEC-02,SECURITY,Concurrency two sessions,n/a,AHO445,Stale update handling,Not executed,NOT TESTED,n/a,Needs dual session,2026-12-08 12:24
+R7-02,R7,Response clock first progress,IR26120008,AHO523,Clock stop math,Prior PARTIAL unchanged,PARTIAL,prior register,Numeric reconciliation incomplete,2026-12-08 12:24
+R7-03,R7,Approval pause/resume math,SR26120007,AHO450/AHO540,Pause math,Prior PARTIAL unchanged,PARTIAL,prior register,Lifecycle only,2026-12-08 12:24
+R4-03,R4,Cross-branch visibility,n/a,various,Restrictions,Prior PARTIAL/BLOCKED,PARTIAL,prior register,Sales East fixture gap,2026-12-08 12:24
+AUTH1-03,AUTH-1,Pure non-agent approver,n/a,n/a,Persona inventory,Prior PARTIAL unchanged,PARTIAL,prior register,,2026-12-08 12:24

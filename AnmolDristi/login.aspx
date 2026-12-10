@@ -12,6 +12,34 @@
     <link href="Resources/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="Resources/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
     <link href="Resources/custom/custom.min.css" rel="stylesheet" />
+    <style type="text/css">
+        .login-wait {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 20000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: rgba(255, 255, 255, 0.72);
+        }
+        .login-wait[hidden] { display: none !important; }
+        .login-wait__panel {
+            width: 100%;
+            max-width: 280px;
+            padding: 18px 22px;
+            text-align: center;
+            color: #2A3F54;
+            background: #fff;
+            border: 1px solid #E6E9ED;
+            border-radius: 4px;
+            font-size: 16px;
+        }
+        .login-wait__panel i { margin-right: 8px; }
+    </style>
     <script type="text/javascript">
         try {
             sessionStorage.removeItem('ActiveLoginToken');
@@ -22,6 +50,12 @@
 <body class="login">
     <form id="form1" runat="server">
         <asp:ScriptManager ID="ScriptManager1" runat="server"></asp:ScriptManager>
+        <div id="loginSpinner" class="login-wait" hidden="hidden" role="status" aria-live="polite" aria-busy="false">
+            <div class="login-wait__panel">
+                <i class="fa fa-spinner fa-spin" aria-hidden="true"></i>
+                <span>Signing in...</span>
+            </div>
+        </div>
 
         <asp:UpdatePanel ID="upLogin" runat="server">
             <ContentTemplate>
@@ -53,7 +87,7 @@
                                         </div>
                                     </div>
                                     <div>
-                                        <asp:Button ID="btn_signin" runat="server" Text="Login" class="btn btn-success submit" ValidationGroup="vgLogin" OnClick="btn_signin_Click" />
+                                        <asp:Button ID="btn_signin" runat="server" Text="Login" class="btn btn-success submit" ValidationGroup="vgLogin" OnClick="btn_signin_Click" OnClientClick="if (!loginWait()) return false;" />
                                     </div>
                                     <div class="clearfix"></div>
                                     <div class="separator mt-3">
@@ -185,6 +219,36 @@
                 </div>
             </ContentTemplate>
         </asp:UpdatePanel>
+        <script type="text/javascript">
+            function loginWait() {
+                if (typeof Page_ClientValidate === 'function' && !Page_ClientValidate('vgLogin')) return false;
+                var el = document.getElementById('loginSpinner');
+                if (el) {
+                    el.hidden = false;
+                    el.setAttribute('aria-busy', 'true');
+                }
+                return true;
+            }
+
+            window.pageLoad = function () {
+                if (!window.Sys || !Sys.WebForms || !Sys.WebForms.PageRequestManager) return;
+                var prm = Sys.WebForms.PageRequestManager.getInstance();
+                if (prm.__loginSpinner) return;
+                prm.__loginSpinner = true;
+                prm.add_endRequest(function (sender, args) {
+                    var data = '';
+                    try {
+                        var response = args.get_response();
+                        data = response && response.get_responseData ? response.get_responseData() : '';
+                    } catch (ex) { }
+                    if (data.indexOf('pageRedirect') !== -1) return;
+                    var el = document.getElementById('loginSpinner');
+                    if (!el) return;
+                    el.hidden = true;
+                    el.setAttribute('aria-busy', 'false');
+                });
+            };
+        </script>
 
     </form>
 </body>

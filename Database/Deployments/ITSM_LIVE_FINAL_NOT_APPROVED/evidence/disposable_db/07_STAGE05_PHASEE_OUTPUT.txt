@@ -1,0 +1,13 @@
+Step MappingRows ApprovedCompanyId
+---- ----------- -----------------
+PhaseE-SM mapping rows before 0 1094
+Msg 5074, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 12
+The index 'IX_MST_SupportMapping_Company' is dependent on column 'CompanyId'.
+Msg 5074, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 12
+The index 'UIX_MST_SupportMapping_ActiveParent' is dependent on column 'CompanyId'.
+Msg 5074, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 12
+The index 'UIX_MST_SupportMapping_ActiveCategory' is dependent on column 'CompanyId'.
+Msg 5074, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 12
+The index 'UIX_MST_SupportMapping_ActiveItem' is dependent on column 'CompanyId'.
+Msg 4922, Level 16, State 9, Server MUMANMOAPP01\SQLEXPRESS, Line 12
+ALTER TABLE ALTER COLUMN CompanyId failed because one or more objects access this column.

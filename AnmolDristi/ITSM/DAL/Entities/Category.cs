@@ -5,7 +5,8 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace AnmolDristi.ITSM.DAL.Entities
 {
     /// <summary>
-    /// Maps to itsm.MST_Category — top-level taxonomy (Hardware, Software, Network, etc.).
+    /// Maps to itsm.MST_Category — Parent Category in the global ITSM catalog.
+    /// Deactivate with IsActive. There is no CompanyId on this table.
     /// </summary>
     [Table("MST_Category", Schema = "itsm")]
     public class Category
@@ -17,6 +18,16 @@ namespace AnmolDristi.ITSM.DAL.Entities
         [Required]
         [StringLength(100)]
         public string Name { get; set; }
+
+        /// <summary>
+        /// When: 2026-11-26
+        /// What: Maps to itsm.MST_Category.SortOrder (INT NOT NULL).
+        /// Why:  Display order for this global parent category. Lower numbers
+        ///       appear first. Equal numbers tie-break by Id. There is no
+        ///       CompanyId on this table. The column is added by
+        ///       AnmolDristi/Database/itsm_catalog_display_order.sql.
+        /// </summary>
+        public int SortOrder { get; set; }
 
         public bool IsActive { get; set; }
 

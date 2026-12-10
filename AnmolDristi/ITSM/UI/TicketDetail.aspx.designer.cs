@@ -42,6 +42,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblImpactUrgency;
 
         protected global::System.Web.UI.WebControls.Label lblCreatedOn;
+        protected global::System.Web.UI.WebControls.Label lblSlaResponse;
+        protected global::System.Web.UI.WebControls.Label lblSlaResolution;
 
         protected global::System.Web.UI.WebControls.Label lblDescription;
 
@@ -49,19 +51,41 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblResolution;
 
+        protected global::System.Web.UI.WebControls.Panel pnlResolutionUpload;
+
+        protected global::System.Web.UI.WebControls.FileUpload fuResolutionAttachment;
+
+        protected global::System.Web.UI.WebControls.Button btnUploadResolution;
+
         protected global::System.Web.UI.WebControls.Panel pnlActions;
 
         protected global::System.Web.UI.WebControls.Panel pnlWorkActions;
 
+        protected global::System.Web.UI.WebControls.Panel pnlStatusAction;
+
         protected global::System.Web.UI.WebControls.DropDownList ddlTargetStatus;
 
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl divHoldClass;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlHoldClass;
+
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl divResolution;
+
+        protected global::System.Web.UI.WebControls.Label lblActionReason;
 
         protected global::System.Web.UI.WebControls.TextBox txtResolution;
 
         protected global::System.Web.UI.WebControls.Button btnChangeStatus;
 
+        protected global::System.Web.UI.WebControls.Panel pnlTakeOwnership;
+
+        protected global::System.Web.UI.WebControls.Button btnTakeOwnership;
+
+        protected global::System.Web.UI.WebControls.Panel pnlAssigneeTools;
+
         protected global::System.Web.UI.WebControls.DropDownList ddlReassignTo;
+
+        protected global::System.Web.UI.WebControls.TextBox txtReassignReason;
 
         protected global::System.Web.UI.WebControls.Button btnReassign;
 
@@ -85,7 +109,17 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnAddComment;
 
+        protected global::System.Web.UI.WebControls.Label lblChatCount;
+
+        protected global::System.Web.UI.WebControls.Panel pnlChatEmpty;
+
+        protected global::System.Web.UI.WebControls.Panel pnlChatCompose;
+
         protected global::System.Web.UI.WebControls.Repeater rptComments;
+
+        protected global::System.Web.UI.WebControls.Label lblNoAttachments;
+
+        protected global::System.Web.UI.WebControls.Repeater rptAttachments;
 
         protected global::System.Web.UI.WebControls.Repeater rptApprovals;
 
@@ -98,6 +132,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblCsatFeedback;
 
         protected global::System.Web.UI.WebControls.HiddenField hfTicketId;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfStatusName;
 
         protected global::System.Web.UI.WebControls.HiddenField hfRowVersion;
     }

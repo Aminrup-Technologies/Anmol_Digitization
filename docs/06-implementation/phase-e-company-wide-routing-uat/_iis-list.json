@@ -1,0 +1,43 @@
+﻿{
+    "Time":  "2026-12-04T13:32:22.1007053+05:30",
+    "Sites":  [
+                  {
+                      "name":  "Default Web Site",
+                      "state":  "Started",
+                      "physicalPath":  "%SystemDrive%\\inetpub\\wwwroot",
+                      "id":  1
+                  },
+                  {
+                      "name":  "webdc",
+                      "state":  "Started",
+                      "physicalPath":  "D:\\OfficeWorks\\Canteen\\WEBDC",
+                      "id":  2
+                  }
+              ],
+    "Pools":  [
+                  {
+                      "name":  ".NET v4.5",
+                      "state":  "Started"
+                  },
+                  {
+                      "name":  ".NET v4.5 Classic",
+                      "state":  "Started"
+                  },
+                  {
+                      "name":  "ConfBook",
+                      "state":  "Started"
+                  },
+                  {
+                      "name":  "DefaultAppPool",
+                      "state":  "Started"
+                  },
+                  {
+                      "name":  "UAT",
+                      "state":  "Started"
+                  },
+                  {
+                      "name":  "webdc",
+                      "state":  "Started"
+                  }
+              ]
+}

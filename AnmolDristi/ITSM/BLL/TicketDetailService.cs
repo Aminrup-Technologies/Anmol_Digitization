@@ -48,18 +48,41 @@ namespace AnmolDristi.ITSM.BLL
         public int? CompanyId { get; set; }
         public string CompanyName { get; set; }
         public bool CanApprove { get; set; }
+        public bool CanReject { get; set; }
+        public bool CanProcess { get; set; }
+        public bool CanTakeOwnership { get; set; }
+        public bool CanGroupAssign { get; set; }
+        public bool CanComment { get; set; }
         public bool CanAddInternalNote { get; set; }
+        public int BranchId { get; set; }
+        public int CategoryId { get; set; }
+        public int SubCategoryId { get; set; }
+        public int? ItemId { get; set; }
+        public int? SupportGroupId { get; set; }
         public byte[] RowVersion { get; set; }
         public List<TicketCommentDto> Comments { get; set; }
         public List<TicketApprovalDto> Approvals { get; set; }
         public List<TicketAuditLogDto> AuditHistory { get; set; }
         public List<TicketStatusDto> AvailableStatuses { get; set; }
+        public List<TicketAttachmentDto> Attachments { get; set; }
+        public bool HasResolutionAttachment { get; set; }
+        public bool HasCurrentResolutionAttachment { get; set; }
+    }
+
+    public class TicketAttachmentDto
+    {
+        public int Id { get; set; }
+        public string FileName { get; set; }
+        public DateTime UploadedOn { get; set; }
+        public string AttachmentPurpose { get; set; }
+        public string UploadedByName { get; set; }
     }
 
     public class TicketCommentDto
     {
         public int Id { get; set; }
         public string CommentText { get; set; }
+        public string CreatedByCode { get; set; }
         public string CreatedByName { get; set; }
         public DateTime CreatedOn { get; set; }
         public bool IsInternal { get; set; }
@@ -114,10 +137,16 @@ namespace AnmolDristi.ITSM.BLL
                 throw new ArgumentException("Actor is required.", "actorCode");
             }
 
+            var actorCompanyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (actorCompanyId <= 0 || actorCompanyId != authorizedCompanyId)
+            {
+                return null;
+            }
+
             using (var context = new ItsmDbContext())
             {
                 var dto = (from t in context.Tickets.AsNoTracking()
-                           where t.Id == ticketId
+                           where t.Id == ticketId && t.CompanyId == actorCompanyId
                            join c in context.Companies.AsNoTracking()
                                on t.CompanyId equals (int?)c.Company_ID into companyJoin
                            from c in companyJoin.DefaultIfEmpty()
@@ -152,6 +181,11 @@ namespace AnmolDristi.ITSM.BLL
                                CreatedByCode = t.CreatedByCode,
                                CompanyId = t.CompanyId,
                                CompanyName = c != null ? c.Company_Description : null,
+                               BranchId = t.BranchId,
+                               CategoryId = t.CategoryId,
+                               SubCategoryId = t.SubCategoryId,
+                               ItemId = t.ItemId,
+                               SupportGroupId = t.SupportGroupId,
                                RowVersion = t.RowVersion
                            }).FirstOrDefault();
 
@@ -168,20 +202,76 @@ namespace AnmolDristi.ITSM.BLL
                     dto.AssigneeCode,
                     hasTicketViewPermission,
                     authorizedCompanyId,
-                    dto.CompanyId))
+                    dto.CompanyId,
+                    dto.BranchId,
+                    dto.CategoryId,
+                    dto.SubCategoryId,
+                    dto.ItemId,
+                    dto.SupportGroupId))
                 {
                     return null;
                 }
 
-                dto.CanApprove = context.TicketApprovals
+                var pendingLevel = context.TicketApprovals
+                    .AsNoTracking()
+                    .Where(a => a.TicketId == ticketId
+                                && a.ApproverCode == actorCode
+                                && a.ApprovalStatus == "Pending")
+                    .Select(a => a.ApprovalLevel)
+                    .FirstOrDefault();
+                var managerStillPending = context.TicketApprovals
                     .AsNoTracking()
                     .Any(a => a.TicketId == ticketId
-                              && a.ApproverCode == actorCode
+                              && a.ApprovalLevel == "Manager"
                               && a.ApprovalStatus == "Pending");
-                dto.CanAddInternalNote =
-                    ItsmTicketAccess.CanProcessTicket(actorCode, dto.RequesterCode, dto.AssigneeCode)
-                    && (!string.Equals(dto.RequesterCode, actorCode, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(dto.AssigneeCode, actorCode, StringComparison.OrdinalIgnoreCase));
+                var actorIsRequester = TicketActionPolicy.SameCode(actorCode, dto.RequesterCode);
+                dto.CanReject = pendingLevel != null
+                    && !actorIsRequester
+                    && dto.StatusName == "Pending Approval";
+                dto.CanApprove = dto.CanReject
+                    && !(string.Equals(pendingLevel, "ITHead", StringComparison.OrdinalIgnoreCase)
+                         && managerStillPending);
+                dto.CanProcess = ItsmTicketAccess.CanProcessTicket(actorCode, dto.AssigneeCode)
+                    && !dto.IsTerminal
+                    && dto.StatusName != "Pending Approval";
+                dto.CanComment = ItsmTicketAccess.CanComment(actorCode, dto.RequesterCode, dto.AssigneeCode);
+                dto.CanAddInternalNote = dto.CanProcess;
+
+                var isUnassigned = string.IsNullOrWhiteSpace(dto.AssigneeCode) && !dto.IsTerminal;
+                // Phase E (2026-12-04): mapped-agent check is company-scoped
+                // (Ticket.CompanyId), not branch. A missing company is never a mapped agent.
+                var isMappedAgent = isUnassigned
+                    && dto.CompanyId.HasValue
+                    && DispatchService.IsMappedAgent(
+                        context,
+                        dto.CompanyId.Value,
+                        dto.CategoryId,
+                        dto.SubCategoryId,
+                        dto.ItemId,
+                        actorCode);
+                // What: Group membership for claim (unassigned) and peer reassign
+                //       (already assigned). Admin/Manager roles alone do not grant.
+                // Why:  Phase E allows any active same-group member to reassign an
+                //       already-assigned group ticket with a mandatory reason.
+                // When: 2026-12-04
+                var isActiveGroupMember = !dto.IsTerminal
+                    && dto.CompanyId.HasValue
+                    && dto.SupportGroupId.HasValue
+                    && ItsmTicketAccess.IsActiveGroupMember(
+                        context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
+                var isGroupMemberUnassigned = isUnassigned && isActiveGroupMember;
+
+                // Group-owned: membership required (mapped-only insufficient).
+                // Pending Approval: hide Take ownership (BLL still enforces).
+                dto.CanTakeOwnership = !string.Equals(
+                        dto.StatusName,
+                        PendingApprovalAssignmentRules.PendingApprovalStatus,
+                        StringComparison.Ordinal)
+                    && SupportGroupRules.AllowTakeOwnership(
+                        dto.SupportGroupId,
+                        isMappedAgent,
+                        isGroupMemberUnassigned);
+                dto.CanGroupAssign = isActiveGroupMember;
 
                 var commentsQuery = context.TicketComments
                     .AsNoTracking()
@@ -198,6 +288,7 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         Id = c.Id,
                         CommentText = c.CommentText,
+                        CreatedByCode = c.CreatedByCode,
                         CreatedByName = c.CreatedBy != null
                             ? c.CreatedBy.EmployeeName
                             : c.CreatedByCode,
@@ -239,11 +330,71 @@ namespace AnmolDristi.ITSM.BLL
                                         ActionedOn = a.ActionedOn
                                     }).ToList();
 
-                dto.AvailableStatuses = TicketWorkflow.GetAvailableStatuses(
-                    context,
+                dto.Attachments = (from a in context.TicketAttachments.AsNoTracking()
+                                   where a.TicketId == ticketId
+                                   join u in context.UserMasters.AsNoTracking()
+                                       on a.UploadedByCode equals u.EmployeeCode into uploaderJoin
+                                   from u in uploaderJoin.DefaultIfEmpty()
+                                   orderby a.UploadedOn, a.Id
+                                   select new TicketAttachmentDto
+                                   {
+                                       Id = a.Id,
+                                       FileName = a.FileName,
+                                       UploadedOn = a.UploadedOn,
+                                       AttachmentPurpose = a.AttachmentPurpose,
+                                       UploadedByName = u != null ? u.EmployeeName : a.UploadedByCode
+                                   }).ToList();
+                ApplyResolutionFlags(dto);
+
+                var allowedNames = TicketActionPolicy.AllowedTargetNames(
                     dto.StatusName,
-                    dto.IsTerminal);
+                    dto.IsTerminal,
+                    actorCode,
+                    dto.RequesterCode,
+                    dto.AssigneeCode,
+                    authorizedCompanyId,
+                    dto.CompanyId,
+                    dto.ResolvedOn,
+                    DateTime.Now);
+                dto.AvailableStatuses = context.TicketStatuses
+                    .AsNoTracking()
+                    .Where(s => s.IsActive && allowedNames.Contains(s.Name))
+                    .OrderBy(s => s.Name)
+                    .Select(s => new TicketStatusDto
+                    {
+                        Id = s.Id,
+                        Name = s.Name
+                    })
+                    .ToList();
                 return dto;
+            }
+        }
+
+        private static void ApplyResolutionFlags(TicketDetailDto dto)
+        {
+            dto.HasResolutionAttachment = false;
+            dto.HasCurrentResolutionAttachment = false;
+            if (dto.Attachments == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < dto.Attachments.Count; i++)
+            {
+                var attachment = dto.Attachments[i];
+                if (!string.Equals(
+                    attachment.AttachmentPurpose,
+                    ResolutionAttachmentRules.PurposeResolution,
+                    StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                dto.HasResolutionAttachment = true;
+                if (ResolutionAttachmentRules.IsCurrent(attachment.UploadedOn, dto.ResolvedOn))
+                {
+                    dto.HasCurrentResolutionAttachment = true;
+                }
             }
         }
     }

@@ -18,6 +18,29 @@ namespace AnmolDristi.ITSM.DAL
     /// </summary>
     public class ItsmDbContext : DbContext
     {
+        // When: 2026-12-04 (DEF-001)
+        // What: Disable EF6's default CreateDatabaseIfNotExists for this context
+        //       before any instance can run InitializeDatabase.
+        // Why:  Phase E UAT schema is DBA-owned (T-SQL). The default initializer
+        //       compares the CLR model to itsm.__MigrationHistory and throws
+        //       "model has changed" even when the physical schema is correct.
+        //       AutomaticMigrationsEnabled remains false; no MigrateDatabaseToLatestVersion.
+        static ItsmDbContext()
+        {
+            DisableDatabaseInitializer();
+        }
+
+        /// <summary>
+        /// When: 2026-12-04 (DEF-001)
+        /// What: Registers a null EF6 database initializer for <see cref="ItsmDbContext"/>.
+        /// Why:  Application_Start and the type initializer must clear the default
+        ///       CreateDatabaseIfNotExists compatibility gate for the DBA-owned schema path.
+        /// </summary>
+        public static void DisableDatabaseInitializer()
+        {
+            Database.SetInitializer<ItsmDbContext>(null);
+        }
+
         public ItsmDbContext()
             : base("name=DbConn")
         {
@@ -66,9 +89,44 @@ namespace AnmolDristi.ITSM.DAL
         public DbSet<SupportMapping> SupportMappings { get; set; }
 
         /// <summary>
+        /// R6 support groups (company + branch scoped).
+        /// </summary>
+        public DbSet<SupportGroup> SupportGroups { get; set; }
+
+        public DbSet<SupportGroupMember> SupportGroupMembers { get; set; }
+
+        public DbSet<SupportGroupMapping> SupportGroupMappings { get; set; }
+
+        /// <summary>
         /// Global IT Head approver configuration. Only one active row permitted.
         /// </summary>
         public DbSet<ApprovalConfiguration> ApprovalConfigurations { get; set; }
+
+        // --- R7 SLA / TAT (itsm schema) ---
+
+        public DbSet<SlaCalendar> SlaCalendars { get; set; }
+
+        public DbSet<SlaCalendarVersion> SlaCalendarVersions { get; set; }
+
+        public DbSet<SlaBusinessHours> SlaBusinessHours { get; set; }
+
+        public DbSet<SlaCalendarHoliday> SlaCalendarHolidays { get; set; }
+
+        public DbSet<SlaMetricDefinition> SlaMetricDefinitions { get; set; }
+
+        public DbSet<SlaPolicy> SlaPolicies { get; set; }
+
+        public DbSet<SlaPolicyTarget> SlaPolicyTargets { get; set; }
+
+        public DbSet<SlaPolicyPauseStatus> SlaPolicyPauseStatuses { get; set; }
+
+        public DbSet<SlaApplicability> SlaApplicabilities { get; set; }
+
+        public DbSet<SlaPolicySnapshot> SlaPolicySnapshots { get; set; }
+
+        public DbSet<TicketSlaClock> TicketSlaClocks { get; set; }
+
+        public DbSet<TicketSlaMonitorEvent> TicketSlaMonitorEvents { get; set; }
 
         // --- ITSM transactional ---
 

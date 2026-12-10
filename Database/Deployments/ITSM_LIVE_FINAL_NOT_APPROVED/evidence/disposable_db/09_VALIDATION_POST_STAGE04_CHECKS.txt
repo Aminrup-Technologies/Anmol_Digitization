@@ -1,0 +1,10 @@
+DatabaseName
+------------
+AnmolDristi_ITSM_Validation
+CheckName St
+--------- --
+Tickets.SupportGroupId_FK OK
+IX_SupportGroupId OK
+AttachmentPurpose OK
+MetricDefs 2
+PhaseE_CompanyId_NULLABLE YES_PARTIAL

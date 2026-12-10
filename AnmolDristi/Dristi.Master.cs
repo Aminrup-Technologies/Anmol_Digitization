@@ -257,13 +257,35 @@ namespace AnmolDristi
             SetupSwitchUserBannerAndMenu();
 
             // ITSM module is visible to every authenticated employee.
-            // Individual ITSM capabilities remain gated by their own UI.*.View keys.
+            // Ticket Queue and Create Ticket are shown in the ITSM menu.
+            // Category Config and Approval Config stay hidden until their
+            // UI.*.View keys are granted (ApplyUiPermissions above).
             if (ITSM_Module != null)
                 ITSM_Module.Visible = true;
             if (ITSM_TicketList != null)
                 ITSM_TicketList.Visible = true;
             if (ITSM_CreateTicket != null)
                 ITSM_CreateTicket.Visible = true;
+
+            // SLA Config has no read-only View mode: the page requires
+            // ITSM.SlaConfig.Manage on load. Gate the menu on Manage after
+            // ITSM_Module is forced visible — Control.Visible is false while
+            // any parent is hidden, so checking Visible before the force-show
+            // would skip the Manage gate for View-only users (always-403 link).
+            if (ITSM_SlaConfig != null)
+            {
+                ITSM_SlaConfig.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.SlaConfig.Manage");
+            }
+
+            // Support Group Config has no dedicated UI.*.View key. The page
+            // requires ITSM.ApprovalConfig.Manage (existing admin key). Gate
+            // the menu on that same Manage permission after the module force-show.
+            if (ITSM_SupportGroupConfig != null)
+            {
+                ITSM_SupportGroupConfig.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.ApprovalConfig.Manage");
+            }
         }
 
         /// <summary>
@@ -563,6 +585,8 @@ namespace AnmolDristi
 
                 // 4) Emit client-side script to notify other tabs and redirect
                 string clientScript = @"
+            window.__signingOut = true;
+            if (typeof showSigningOut === 'function') { showSigningOut(); }
             try { localStorage.setItem('app_logout', JSON.stringify({ ts: Date.now(), reason: 'user_logout' })); } catch(e) {}
             try { sessionStorage.removeItem('ActiveLoginToken'); sessionStorage.removeItem('ActiveSessionId'); } catch(e) {}
             setTimeout(function(){ window.location.href = window.__loginUrl; }, 150);";

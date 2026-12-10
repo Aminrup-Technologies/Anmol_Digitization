@@ -1,0 +1,1763 @@
+diff --git a/AnmolDristi/AnmolDristi.csproj b/AnmolDristi/AnmolDristi.csproj
+index de14b6a..aab6e24 100644
+--- a/AnmolDristi/AnmolDristi.csproj
++++ b/AnmolDristi/AnmolDristi.csproj
+@@ -447,12 +447,16 @@
+     </Content>
+     <Content Include="PermDump.ashx" />
+     <None Include="Properties\PublishProfiles\ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml" />
++    <None Include="Properties\PublishProfiles\Development.pubxml" />
+     <None Include="Properties\PublishProfiles\LIVE.pubxml" />
+     <None Include="Properties\PublishProfiles\LocalDeploy.pubxml" />
+     <None Include="Properties\PublishProfiles\UAT.pubxml" />
+     <None Include="Web.Debug.config">
+       <DependentUpon>Web.config</DependentUpon>
+     </None>
++    <None Include="Web.Development.config">
++      <DependentUpon>Web.config</DependentUpon>
++    </None>
+     <None Include="Web.LIVE.config">
+       <DependentUpon>Web.config</DependentUpon>
+     </None>
+@@ -1647,6 +1651,9 @@
+     <Compile Include="ITSM\BLL\ReopenOwnershipRules.cs" />
+     <Compile Include="ITSM\BLL\PendingApprovalAssignmentRules.cs" />
+     <Compile Include="ITSM\BLL\ActiveAgentLookupRules.cs" />
++    <Compile Include="ITSM\BLL\ItsmAgentEligibilityRules.cs" />
++    <Compile Include="ITSM\BLL\TicketListAccessRules.cs" />
++    <Compile Include="ITSM\DAL\ItsmAgentRoleLookup.cs" />
+     <Compile Include="ITSM\BLL\SlaApprovalCompletionRules.cs" />
+     <Compile Include="ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />
+     <Compile Include="ITSM\BLL\SlaClockResumeRules.cs" />
+@@ -1716,6 +1723,7 @@
+       <DependentUpon>SlaConfig.aspx</DependentUpon>
+     </Compile>
+     <Compile Include="ClaimStatuses.cs" />
++    <Compile Include="ClaimAuditorRouting.cs" />
+     <Compile Include="ClaimEditabilityHelper.cs" />
+     <Compile Include="SalesApprovalDetailVersionHelper.cs" />
+     <Compile Include="SessionHelper.cs" />
+diff --git a/AnmolDristi/ITSM/BLL/DispatchService.cs b/AnmolDristi/ITSM/BLL/DispatchService.cs
+index 896780c..60dcaa8 100644
+--- a/AnmolDristi/ITSM/BLL/DispatchService.cs
++++ b/AnmolDristi/ITSM/BLL/DispatchService.cs
+@@ -9,6 +9,13 @@
+ // Why:  Owner-confirmed company-wide category routing. A ticket must never be
+ //       created without a destination, and an inactive or cross-company
+ //       agent must never win a ticket.
++// When: 2026-12-08 (Decision A / Gate 1)
++// What: ProjectIndividuals stamps AgentHoldsItsmAgentRole from RoleKey
++//       ITSM_Agent only so ResolveEligibleAgent fails closed for mapped
++//       employees who are Active but not ITSM Agents (ITSMAdmin alone
++//       does not qualify).
++// Why:  Automatic agent routing must use the same eligibility as manual
++//       agent-path assignment.
+ // ========================================================================
+ 
+ using System;
+@@ -208,7 +215,8 @@ namespace AnmolDristi.ITSM.BLL
+                     .Where(m => m.IsActive
+                         && m.CompanyId == companyId
+                         && m.CategoryId != null),
+-                context);
++                context,
++                companyId);
+         }
+ 
+         private static List<IndividualMappingRow> LoadIndividuals(
+@@ -234,17 +242,24 @@ namespace AnmolDristi.ITSM.BLL
+                         && m.CategoryId == categoryId
+                         && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
+                         && (m.ItemId == null || (hasItem && m.ItemId == itemKey))),
+-                context);
++                context,
++                companyId);
+         }
+ 
+         // What: Join to MST_UserMaster so eligibility fields come from the
+-        //       agent's current employee row, not the mapping.
+-        // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus.
++        //       agent's current employee row, not the mapping. Gate 1 then
++        //       stamps AgentHoldsItsmAgentRole from ITSM_Agent RoleKey only
++        //       using the caller-supplied companyId (L-1: never infer company
++        //       from the first mapping row alone).
++        // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus +
++        //       ITSM_Agent role capability. Early empty mapping exit leaves
++        //       AgentHoldsItsmAgentRole false (fail closed).
+         private static List<IndividualMappingRow> ProjectIndividuals(
+             IQueryable<SupportMapping> mappings,
+-            ItsmDbContext context)
++            ItsmDbContext context,
++            int companyId)
+         {
+-            return mappings
++            var rows = mappings
+                 .Join(
+                     context.UserMasters.AsNoTracking(),
+                     m => m.SupportAgentCode,
+@@ -259,9 +274,25 @@ namespace AnmolDristi.ITSM.BLL
+                         SupportAgentCode = m.SupportAgentCode,
+                         AgentCompanyId = u.CompanyId,
+                         AgentStatus = u.EmployeeStatus,
+-                        IsActive = m.IsActive
++                        IsActive = m.IsActive,
++                        AgentHoldsItsmAgentRole = false
+                     })
+                 .ToList();
++
++            // L-1: empty mapping set — nothing to stamp; all remain false.
++            if (rows.Count == 0 || companyId <= 0)
++            {
++                return rows;
++            }
++
++            var agentCodes = ItsmTicketAccess.LoadItsmAgentEmployeeCodes(context, companyId);
++            for (var i = 0; i < rows.Count; i++)
++            {
++                var code = SupportGroupRules.NormalizeEmployeeCode(rows[i].SupportAgentCode);
++                rows[i].AgentHoldsItsmAgentRole = code != null && agentCodes.Contains(code);
++            }
++
++            return rows;
+         }
+ 
+         // What: Active company default group Id, or null when none.
+diff --git a/AnmolDristi/ITSM/BLL/ItsmTicketAccess.cs b/AnmolDristi/ITSM/BLL/ItsmTicketAccess.cs
+index 0ea4b7e..0dfd270 100644
+--- a/AnmolDristi/ITSM/BLL/ItsmTicketAccess.cs
++++ b/AnmolDristi/ITSM/BLL/ItsmTicketAccess.cs
+@@ -15,6 +15,10 @@
+ //       2026-12-07 (G-01/G-02): group membership is decided by
+ //       SupportGroupRules over EF-loaded rows (LoadGroupMemberRows,
+ //       LoadEmployee), the same predicates claim and reassignment use.
++//       2026-12-08 (Decision A / Gate 1): HoldsItsmAgentAssignmentRole and
++//       IsEligibleAgentPathAssignee resolve RoleKey ITSM_Agent only via
++//       ItsmAgentRoleLookup (DAL). ITSMAdmin alone fails closed. Missing
++//       role rows fail closed (false).
+ // Why: A TicketApprovals row must not make an approver a general processor.
+ //       Non-terminal status is not authorization. The permission gate
+ //       must be tenant-scoped to prevent cross-company access via ?id=.
+@@ -207,6 +211,81 @@ namespace AnmolDristi.ITSM.BLL
+             return rows.Count == 1 ? rows[0] : null;
+         }
+ 
++        /// <summary>
++        /// Gate 1: true when the employee holds RoleKey ITSM_Agent on a
++        /// UserMaster row for <paramref name="companyId"/>. Role presence
++        /// alone is not assignment eligibility — use
++        /// <see cref="IsEligibleAgentPathAssignee"/> for Active + company +
++        /// role. Blank code, non-positive company, or no matching row
++        /// returns false (fail closed).
++        /// </summary>
++        public static bool HoldsItsmAgentAssignmentRole(
++            ItsmDbContext context,
++            string employeeCode,
++            int companyId)
++        {
++            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
++            if (context == null || code == null || companyId <= 0)
++            {
++                return false;
++            }
++
++            return ItsmAgentRoleLookup.EmployeeHoldsItsmAgentRole(
++                context, code, companyId);
++        }
++
++        /// <summary>
++        /// Centralized Decision A / Gate 1 check: Active employee of the
++        /// ticket company who holds ITSM_Agent on that same company row.
++        /// Prefer this over combining HoldsItsmAgentAssignmentRole with a
++        /// separate Active check.
++        /// </summary>
++        public static bool IsEligibleAgentPathAssignee(
++            ItsmDbContext context,
++            string employeeCode,
++            int ticketCompanyId)
++        {
++            var code = SupportGroupRules.NormalizeEmployeeCode(employeeCode);
++            if (context == null || code == null || ticketCompanyId <= 0)
++            {
++                return false;
++            }
++
++            var employee = LoadEmployee(context, code);
++            var holdsRole = HoldsItsmAgentAssignmentRole(
++                context, code, ticketCompanyId);
++            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                employee, code, ticketCompanyId, holdsRole);
++        }
++
++        /// <summary>
++        /// Gate 1: Active employees in the company who hold ITSM_Agent.
++        /// Used to filter agent-path reassignment pickers.
++        /// </summary>
++        public static HashSet<string> LoadItsmAgentEmployeeCodes(
++            ItsmDbContext context,
++            int companyId)
++        {
++            var codes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
++            if (context == null || companyId <= 0)
++            {
++                return codes;
++            }
++
++            var rows = ItsmAgentRoleLookup.LoadActiveItsmAgentEmployeeCodes(
++                context, companyId);
++            for (var i = 0; i < rows.Count; i++)
++            {
++                var code = SupportGroupRules.NormalizeEmployeeCode(rows[i]);
++                if (code != null)
++                {
++                    codes.Add(code);
++                }
++            }
++
++            return codes;
++        }
++
+         /// <summary>
+         /// Work actions belong to the current assignee. The requester is not
+         /// a processor. Taking an unassigned ticket is a separate check.
+diff --git a/AnmolDristi/ITSM/BLL/ReopenOwnershipRules.cs b/AnmolDristi/ITSM/BLL/ReopenOwnershipRules.cs
+index 399ae44..18a2b5b 100644
+--- a/AnmolDristi/ITSM/BLL/ReopenOwnershipRules.cs
++++ b/AnmolDristi/ITSM/BLL/ReopenOwnershipRules.cs
+@@ -7,6 +7,9 @@
+ //       tests exercise the same predicates as production.
+ //       2026-12-07: Decide returns the post-reopen assignee, support group,
+ //       and Reassignment audit tuple that ApplyReopenOwnership writes.
++//       2026-12-08 (Gate 1 / M-1): group-less reopen retain also requires
++//       ITSM_Agent eligibility; revoked agent role fails closed to the
++//       established clear / company-default path.
+ // ========================================================================
+ 
+ using System;
+@@ -32,7 +35,9 @@ namespace AnmolDristi.ITSM.BLL
+         /// <summary>
+         /// Eligible when Active, same company as the ticket, and — for
+         /// group-owned tickets — still an active member of that support group.
+-        /// Blank assignee is treated as nothing to retain (caller skips).
++        /// Group-less (Gate 1): also requires ITSM_Agent role capability
++        /// (<paramref name="holdsItsmAgentRole"/>). Blank assignee is treated
++        /// as nothing to retain (caller skips).
+         /// </summary>
+         public static bool IsPreviousAssigneeEligible(
+             string assigneeCode,
+@@ -40,7 +45,8 @@ namespace AnmolDristi.ITSM.BLL
+             int? employeeCompanyId,
+             int ticketCompanyId,
+             int? supportGroupId,
+-            bool isActiveGroupMember)
++            bool isActiveGroupMember,
++            bool holdsItsmAgentRole)
+         {
+             if (string.IsNullOrWhiteSpace(assigneeCode) || ticketCompanyId <= 0)
+             {
+@@ -57,12 +63,21 @@ namespace AnmolDristi.ITSM.BLL
+                 return false;
+             }
+ 
+-            if (supportGroupId.HasValue && !isActiveGroupMember)
++            if (supportGroupId.HasValue)
+             {
+-                return false;
++                return isActiveGroupMember;
+             }
+ 
+-            return true;
++            // Gate 1 / M-1: agent-path retain uses the same Active + company +
++            // ITSM_Agent predicate shape as assignment (role alone insufficient).
++            var employee = new EmployeeAuthRow
++            {
++                EmployeeCode = assigneeCode.Trim(),
++                EmployeeStatus = employeeStatus,
++                CompanyId = employeeCompanyId
++            };
++            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                employee, assigneeCode, ticketCompanyId, holdsItsmAgentRole);
+         }
+ 
+         /// <summary>
+diff --git a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs b/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
+index d633885..7dfe70a 100644
+--- a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
++++ b/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
+@@ -10,6 +10,10 @@
+ //       group owned by the ticket company; claim and reassignment decisions
+ //       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) are
+ //       the predicates TicketUpdateService calls with EF-loaded rows.
++//       2026-12-08 (Decision A): agent-path routing and group-less reassign /
++//       claim require an established ITSM Agent role capability in addition
++//       to Active same-company employee status. Group-routed membership
++//       paths are unchanged.
+ //
+ // Routing priority (no branchId anywhere):
+ //   1. Most-specific eligible AGENT:  Item -> Category (SubCategory) -> Parent Category
+@@ -101,6 +105,12 @@ namespace AnmolDristi.ITSM.BLL
+         public string AgentStatus { get; set; }
+ 
+         public bool IsActive { get; set; }
++
++        /// <summary>
++        /// Gate 1: true when the mapped agent holds RoleKey ITSM_Agent.
++        /// ITSMAdmin alone must remain false. Unknown / false fails closed.
++        /// </summary>
++        public bool AgentHoldsItsmAgentRole { get; set; }
+     }
+ 
+     public sealed class GroupMemberRow
+@@ -151,7 +161,10 @@ namespace AnmolDristi.ITSM.BLL
+         Eligible = 0,
+         NotActive = 1,
+         OtherCompany = 2,
+-        NotGroupMember = 3
++        NotGroupMember = 3,
++
++        /// <summary>Group-less / agent-path target lacks ITSM_Agent eligibility.</summary>
++        NotItsmAgent = 4
+     }
+ 
+     public static class SupportGroupRules
+@@ -316,15 +329,29 @@ namespace AnmolDristi.ITSM.BLL
+             return null;
+         }
+ 
++        /// <summary>
++        /// L-1: mapping-row gates (active, mapping company) then the centralized
++        /// Active + same-company + ITSM_Agent predicate. Caller-supplied
++        /// AgentHoldsItsmAgentRole alone never wins.
++        /// </summary>
+         private static bool IsEligibleAgentMapping(IndividualMappingRow m, int companyId)
+         {
+-            return m != null
+-                && m.IsActive
+-                && m.CompanyId == companyId
+-                && m.AgentCompanyId.HasValue
+-                && m.AgentCompanyId.Value == companyId
+-                && string.Equals(m.AgentStatus, "Active", StringComparison.OrdinalIgnoreCase)
+-                && !string.IsNullOrWhiteSpace(m.SupportAgentCode);
++            if (m == null
++                || !m.IsActive
++                || m.CompanyId != companyId
++                || string.IsNullOrWhiteSpace(m.SupportAgentCode))
++            {
++                return false;
++            }
++
++            var employee = new EmployeeAuthRow
++            {
++                EmployeeCode = m.SupportAgentCode,
++                EmployeeStatus = m.AgentStatus,
++                CompanyId = m.AgentCompanyId
++            };
++            return ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                employee, m.SupportAgentCode, companyId, m.AgentHoldsItsmAgentRole);
+         }
+ 
+         public static bool IsActiveTeamLeader(
+@@ -409,7 +436,8 @@ namespace AnmolDristi.ITSM.BLL
+         /// Claim of an unassigned ticket. The claimant must be an active
+         /// employee of the ticket company. Group-owned: active membership of
+         /// that group is required (mapped agent alone is not enough).
+-        /// Group-less: the mapped-agent path is unchanged.
++        /// Group-less (Decision A): mapped agent must also hold an established
++        /// ITSM Agent assignment role; Active status alone is not enough.
+         /// </summary>
+         public static bool CanTakeOwnership(
+             IEnumerable<GroupMemberRow> members,
+@@ -418,7 +446,8 @@ namespace AnmolDristi.ITSM.BLL
+             string currentAssigneeCode,
+             string actorCode,
+             EmployeeAuthRow actor,
+-            bool isMappedAgent)
++            bool isMappedAgent,
++            bool holdsItsmAgentAssignmentRole)
+         {
+             if (!string.IsNullOrWhiteSpace(currentAssigneeCode)
+                 || !IsActiveEmployeeOfCompany(actor, actorCode, ticketCompanyId))
+@@ -428,7 +457,16 @@ namespace AnmolDristi.ITSM.BLL
+ 
+             var isMember = supportGroupId.HasValue
+                 && IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
+-            return AllowTakeOwnership(supportGroupId, isMappedAgent, isMember);
++            if (supportGroupId.HasValue)
++            {
++                return AllowTakeOwnership(supportGroupId, isMappedAgent, isMember);
++            }
++
++            // Gate 1 / L-2: role Boolean alone is never enough — Active +
++            // company are re-checked through the centralized predicate.
++            return isMappedAgent
++                && ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    actor, actorCode, ticketCompanyId, holdsItsmAgentAssignmentRole);
+         }
+ 
+         /// <summary>
+@@ -471,13 +509,16 @@ namespace AnmolDristi.ITSM.BLL
+         /// <summary>
+         /// Reassignment target: active employee, same company as the ticket,
+         /// and an active member of the ticket's group when it has one.
++        /// Group-less (Decision A): target must hold an established ITSM Agent
++        /// assignment role; Active same-company alone is not enough.
+         /// </summary>
+         public static ReassignTargetCheck CheckReassignTarget(
+             IEnumerable<GroupMemberRow> members,
+             int? supportGroupId,
+             int ticketCompanyId,
+             string targetCode,
+-            EmployeeAuthRow target)
++            EmployeeAuthRow target,
++            bool targetHoldsItsmAgentAssignmentRole)
+         {
+             if (target == null
+                 || !SameEmployeeCode(target.EmployeeCode, targetCode)
+@@ -491,10 +532,21 @@ namespace AnmolDristi.ITSM.BLL
+                 return ReassignTargetCheck.OtherCompany;
+             }
+ 
+-            if (supportGroupId.HasValue
+-                && !IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId))
++            if (supportGroupId.HasValue)
++            {
++                if (!IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId))
++                {
++                    return ReassignTargetCheck.NotGroupMember;
++                }
++
++                return ReassignTargetCheck.Eligible;
++            }
++
++            // Gate 1 / L-2: centralized Active + company + ITSM_Agent.
++            if (!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    target, targetCode, ticketCompanyId, targetHoldsItsmAgentAssignmentRole))
+             {
+-                return ReassignTargetCheck.NotGroupMember;
++                return ReassignTargetCheck.NotItsmAgent;
+             }
+ 
+             return ReassignTargetCheck.Eligible;
+diff --git a/AnmolDristi/ITSM/BLL/TicketListService.cs b/AnmolDristi/ITSM/BLL/TicketListService.cs
+index 52a7c2d..00831fd 100644
+--- a/AnmolDristi/ITSM/BLL/TicketListService.cs
++++ b/AnmolDristi/ITSM/BLL/TicketListService.cs
+@@ -87,9 +87,31 @@ namespace AnmolDristi.ITSM.BLL
+     /// </summary>
+     public class TicketListService
+     {
+-        public List<TicketListItemDto> GetAgentQueue(string assigneeCode, TicketListFilter filter)
++        /// <summary>
++        /// Decision B / Gate 1 M-3: assigned-to-me queue for one actor.
++        /// <paramref name="actorCode"/> is the trust-root identity for this
++        /// System.Web-free BLL: production UI must pass Session["WORKMAN"]
++        /// (see TicketList.aspx.cs). A mismatched filter.AssigneeCode fails
++        /// closed to an empty list; a matching or blank filter is overwritten
++        /// to <paramref name="actorCode"/>. Does not require ITSM.Queue.View
++        /// and does not grant general queue access.
++        /// </summary>
++        /// <remarks>
++        /// Limitation: this method cannot independently authenticate
++        /// <paramref name="actorCode"/>. Any caller that supplies another
++        /// employee's code as actorCode receives that employee's assigned
++        /// open tickets (company-scoped). Independent BLL authentication is
++        /// not claimed.
++        /// </remarks>
++        public List<TicketListItemDto> GetAgentQueue(string actorCode, TicketListFilter filter)
+         {
+-            var companyId = ItsmTenantContext.ResolveCompanyId(assigneeCode);
++            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
++            if (actorCode == null)
++            {
++                return new List<TicketListItemDto>();
++            }
++
++            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+             if (companyId <= 0)
+             {
+                 return new List<TicketListItemDto>();
+@@ -100,7 +122,14 @@ namespace AnmolDristi.ITSM.BLL
+                 filter = new TicketListFilter();
+             }
+ 
+-            filter.AssigneeCode = assigneeCode;
++            // M-3: never trust a caller-supplied AssigneeCode override.
++            if (!TicketListAccessRules.AllowMyAssignedQueueForActor(
++                    actorCode, filter.AssigneeCode))
++            {
++                return new List<TicketListItemDto>();
++            }
++
++            filter.AssigneeCode = actorCode;
+             filter.OpenOnly = true;
+ 
+             using (var context = new ItsmDbContext())
+@@ -420,11 +449,12 @@ namespace AnmolDristi.ITSM.BLL
+         }
+ 
+         /// <summary>
+-        /// Active employees in the authenticated actor's company. Company is
+-        /// resolved from <paramref name="actorCode"/> via ItsmTenantContext —
+-        /// never from UI. Missing tenant returns an empty list. Inclusion uses
+-        /// <see cref="ActiveAgentLookupRules.IncludeEmployee"/> (same predicate
+-        /// covered by unit tests).
++        /// Gate 1 (2026-12-08): Active ITSM Agents (RoleKey ITSM_Agent only)
++        /// in the authenticated actor's company. Used by the agent-path
++        /// reassignment picker. Company is resolved from
++        /// <paramref name="actorCode"/> via ItsmTenantContext — never from UI.
++        /// Missing tenant or no agent-role holders returns an empty list.
++        /// Group-routed pickers use <see cref="GetGroupActiveMembers"/> instead.
+         /// </summary>
+         public List<AgentLookupDto> GetActiveAgents(string actorCode)
+         {
+@@ -436,14 +466,21 @@ namespace AnmolDristi.ITSM.BLL
+ 
+             using (var context = new ItsmDbContext())
+             {
+-                // Tenant-narrow in SQL; Active/company inclusion is the shared
+-                // production predicate (EF6 cannot translate the helper).
++                var agentCodes = ItsmTicketAccess.LoadItsmAgentEmployeeCodes(context, companyId);
++                if (agentCodes.Count == 0)
++                {
++                    return new List<AgentLookupDto>();
++                }
++
++                // Tenant-narrow in SQL; Active/company/agent-role inclusion is
++                // applied in memory (EF6 cannot translate the shared helpers).
+                 return context.UserMasters
+                     .AsNoTracking()
+                     .Where(u => u.CompanyId == companyId)
+                     .AsEnumerable()
+                     .Where(u => ActiveAgentLookupRules.IncludeEmployee(
+-                        companyId, u.CompanyId, u.EmployeeStatus))
++                        companyId, u.CompanyId, u.EmployeeStatus)
++                        && agentCodes.Contains(u.EmployeeCode))
+                     .OrderBy(u => u.EmployeeName)
+                     .Select(u => new AgentLookupDto
+                     {
+diff --git a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
+index aa44cf6..1c3d6a4 100644
+--- a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
++++ b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
+@@ -368,6 +368,11 @@ namespace AnmolDristi.ITSM.BLL
+                     var members = ticket.SupportGroupId.HasValue
+                         ? ItsmTicketAccess.LoadGroupMemberRows(context, ticket.SupportGroupId.Value, actorCode)
+                         : new List<GroupMemberRow>();
++                    // Gate 1 (2026-12-08): group-less claim requires ITSM_Agent
++                    // via centralized eligibility; group-owned claim is membership-only.
++                    var actorHoldsAgentRole = !ticket.SupportGroupId.HasValue
++                        && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                            context, actorCode, ticket.CompanyId.Value);
+                     if (!SupportGroupRules.CanTakeOwnership(
+                             members,
+                             ticket.SupportGroupId,
+@@ -375,7 +380,8 @@ namespace AnmolDristi.ITSM.BLL
+                             ticket.AssigneeCode,
+                             actorCode,
+                             actor,
+-                            mappedAgent))
++                            mappedAgent,
++                            actorHoldsAgentRole))
+                     {
+                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                     }
+@@ -515,15 +521,28 @@ namespace AnmolDristi.ITSM.BLL
+                             PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
+                     }
+ 
+-                    // P-1: every path — active target of the ticket company and,
+-                    // when SupportGroupId is set, an active member of that group.
++                    // P-1 / Gate 1 (2026-12-08): active target of the ticket
++                    // company; when SupportGroupId is set, an active member of
++                    // that group; when group-less, centralized ITSM_Agent
++                    // eligibility (not ITSMAdmin alone).
+                     var target = ItsmTicketAccess.LoadEmployee(context, newAssigneeCode);
++                    var targetHoldsAgentRole = false;
++                    if (!ticket.SupportGroupId.HasValue)
++                    {
++                        // L-2: do not invent true — role lookup only; Active +
++                        // company are enforced inside CheckReassignTarget via
++                        // ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee.
++                        targetHoldsAgentRole = ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                            context, newAssigneeCode, ticket.CompanyId.Value);
++                    }
++
+                     var targetCheck = SupportGroupRules.CheckReassignTarget(
+                         members,
+                         ticket.SupportGroupId,
+                         ticket.CompanyId.Value,
+                         newAssigneeCode,
+-                        target);
++                        target,
++                        targetHoldsAgentRole);
+                     if (targetCheck == ReassignTargetCheck.NotActive)
+                     {
+                         return TicketUpdateResult.Fail("Target assignee is not an active user.");
+@@ -534,6 +553,12 @@ namespace AnmolDristi.ITSM.BLL
+                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                     }
+ 
++                    if (targetCheck == ReassignTargetCheck.NotItsmAgent)
++                    {
++                        return TicketUpdateResult.Fail(
++                            ItsmAgentEligibilityRules.TargetMustBeItsmAgentMessage);
++                    }
++
+                     if (targetCheck != ReassignTargetCheck.Eligible)
+                     {
+                         return TicketUpdateResult.Fail(
+@@ -1171,6 +1196,11 @@ namespace AnmolDristi.ITSM.BLL
+                     ticket.CompanyId.Value);
+             }
+ 
++            // Gate 1 / M-1: group-less retain requires ITSM_Agent; group-owned
++            // retain stays membership-based (holdsItsmAgentRole ignored).
++            var holdsItsmAgentRole = !ticket.SupportGroupId.HasValue
++                && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                    context, priorAssignee, ticket.CompanyId.Value);
+             var eligible = employee != null
+                 && ReopenOwnershipRules.IsPreviousAssigneeEligible(
+                     priorAssignee,
+@@ -1178,7 +1208,8 @@ namespace AnmolDristi.ITSM.BLL
+                     employee.CompanyId,
+                     ticket.CompanyId.Value,
+                     ticket.SupportGroupId,
+-                    isGroupMember);
++                    isGroupMember,
++                    holdsItsmAgentRole);
+ 
+             int? companyDefaultGroupId = null;
+             if (!eligible && !ticket.SupportGroupId.HasValue)
+diff --git a/AnmolDristi/ITSM/UI/TicketList.aspx.cs b/AnmolDristi/ITSM/UI/TicketList.aspx.cs
+index cc7cd26..f3eab69 100644
+--- a/AnmolDristi/ITSM/UI/TicketList.aspx.cs
++++ b/AnmolDristi/ITSM/UI/TicketList.aspx.cs
+@@ -17,6 +17,17 @@
+ //       pending ApproverCode rows (ApprovalQueueVisibilityRules). Queue
+ //       contents stay GetApprovalQueue (own pending only).
+ // Why: Mapped L1 could approve by id but could not discover the tab.
++// When: 2026-12-08 (Decision B)
++// What: My Queue tab is always available; BindQueue still calls only
++//       GetAgentQueue (assigned-to-me). All Open still requires
++//       ITSM.Queue.View. Default tab stays MyTickets when the actor lacks
++//       Queue.View so requesters are not redirected into an empty agent view.
++// Why: Assignees must discover their own tickets without general queue access.
++// When: 2026-12-08 (Gate 1 review / M-3)
++// What: My Queue actor identity is Session["WORKMAN"] only. BindQueue never
++//       reads an actor code from query string, form fields, or filter
++//       AssigneeCode. The BLL trusts the Session-derived actorCode and cannot
++//       independently authenticate without System.Web.
+ // ========================================================================
+ 
+ using System;
+@@ -61,7 +72,8 @@ namespace AnmolDristi.ITSM.UI
+         /// Sets server-side visibility on agent/approval tabs based on
+         /// RBAC permissions. UI visibility is NOT the security boundary —
+         /// each service method enforces its own predicate independently.
+-        /// ITSM.Queue.View gates My Queue and All Open.
++        /// Decision B: My Queue is always visible (GetAgentQueue = own
++        /// assignments only). ITSM.Queue.View still gates All Open.
+         /// AUTH-1: Pending Approvals when ITSM.Approval.View OR the actor
+         /// has company-scoped pending ApproverCode rows. Role alone does not.
+         /// My Tickets is visible to all authenticated employees.
+@@ -71,7 +83,8 @@ namespace AnmolDristi.ITSM.UI
+             bool hasQueueView = HasPermission("ITSM.Queue.View");
+             bool canAccessApprovals = CanAccessApprovalsTab();
+ 
+-            tabMyQueue.Visible = hasQueueView;
++            // Decision B: assigned-to-me discovery without general Queue.View.
++            tabMyQueue.Visible = true;
+             tabAllOpen.Visible = hasQueueView;
+             // R6 group unclaimed queue — service filters by membership.
+             // Digitization mapped-agent unassigned queue is also shown here.
+@@ -82,12 +95,14 @@ namespace AnmolDristi.ITSM.UI
+ 
+         /// <summary>
+         /// Returns the default tab based on what is actually visible.
+-        /// Agents see My Queue; normal employees see My Tickets.
++        /// Agents with Queue.View land on My Queue; others keep My Tickets
++        /// (Decision B does not force requesters into the assignment tab).
+         /// </summary>
+         private string GetDefaultTab()
+         {
+-            if (tabMyQueue.Visible) return "MyQueue";
++            if (HasPermission("ITSM.Queue.View") && tabMyQueue.Visible) return "MyQueue";
+             if (tabMyTickets.Visible) return "MyTickets";
++            if (tabMyQueue.Visible) return "MyQueue";
+             if (tabAllOpen.Visible) return "AllOpen";
+             if (tabApprovals.Visible) return "Approvals";
+             return "MyTickets";
+@@ -257,6 +272,9 @@ namespace AnmolDristi.ITSM.UI
+             switch (tab)
+             {
+                 case "MyQueue":
++                    // Decision B: always authorized; GetAgentQueue scopes to
++                    // the actor's own AssigneeCode (no general queue widen).
++                    return true;
+                 case "AllOpen":
+                     return HasPermission("ITSM.Queue.View");
+                 case "Approvals":
+@@ -355,6 +373,8 @@ namespace AnmolDristi.ITSM.UI
+ 
+             try
+             {
++                // Established auth boundary for ITSM pages: Session WORKMAN.
++                // Do not substitute query-string / form employee codes here.
+                 var workman = Session["WORKMAN"].ToString();
+                 var filter = BuildFilter();
+                 var service = new TicketListService();
+@@ -362,6 +382,9 @@ namespace AnmolDristi.ITSM.UI
+                 switch (tab)
+                 {
+                     case "MyQueue":
++                        // M-3: actor = Session WORKMAN only; BuildFilter never
++                        // sets AssigneeCode. BLL still rejects a mismatched
++                        // AssigneeCode if a future caller invents one.
+                         gvTickets.DataSource = service.GetAgentQueue(workman, filter);
+                         break;
+                     case "Unassigned":
+diff --git a/AnmolDristi/Properties/AssemblyInfo.cs b/AnmolDristi/Properties/AssemblyInfo.cs
+index 9e653d7..2324d7b 100644
+--- a/AnmolDristi/Properties/AssemblyInfo.cs
++++ b/AnmolDristi/Properties/AssemblyInfo.cs
+@@ -21,6 +21,7 @@ using System.Runtime.InteropServices;
+ 
+ [assembly: InternalsVisibleTo("ItsmSlaMonitorIntegrationTests")]
+ [assembly: InternalsVisibleTo("ItsmNotificationTests")]
++[assembly: InternalsVisibleTo("ItsmAuthorizationIntegrationTests")]
+ 
+ // The following GUID is for the ID of the typelib if this project is exposed to COM
+ [assembly: Guid("0ef93370-9a88-455a-a095-0634916a07c3")]
+diff --git a/tests/ITSM.AuthorizationIntegrationTests/AuthDb.cs b/tests/ITSM.AuthorizationIntegrationTests/AuthDb.cs
+index e9a7336..a300e2e 100644
+--- a/tests/ITSM.AuthorizationIntegrationTests/AuthDb.cs
++++ b/tests/ITSM.AuthorizationIntegrationTests/AuthDb.cs
+@@ -22,6 +22,7 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+         public const int StatusNew = 1;
+         public const int StatusPendingApproval = 2;
+         public const int StatusInProgress = 3;
++        public const int StatusResolved = 4;
+ 
+         /// <summary>Active group of company A.</summary>
+         public const int GroupA = 1;
+@@ -32,6 +33,9 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+         /// <summary>Active group owned by company B.</summary>
+         public const int GroupOfB = 3;
+ 
++        /// <summary>Active company-default group of company A (reopen fallback).</summary>
++        public const int GroupDefaultA = 4;
++
+         public const string Member1 = "AG_M1";
+         public const string Member2 = "AG_M2";
+         public const string Member3 = "AG_M3";
+@@ -44,6 +48,12 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+         public const string OtherCompanyEmployee = "AG_X";
+         public const string Requester = "REQ1";
+ 
++        /// <summary>Active same-company employee with ITSMAdmin only (Gate 1).</summary>
++        public const string AdminOnly = "AG_ADM";
++
++        /// <summary>Active same-company employee with ITSM_Agent + ITSMAdmin.</summary>
++        public const string BothRoles = "AG_BOTH";
++
+         public static string ConnectionString
+         {
+             get { return ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString; }
+@@ -133,6 +143,15 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+                 + "EscalationLevel int NOT NULL, RecipientEmail nvarchar(256) NOT NULL, RecipientName nvarchar(256) NULL, "
+                 + "Subject nvarchar(500) NOT NULL, Body nvarchar(max) NOT NULL, NotificationType nvarchar(20) NOT NULL, "
+                 + "Status nvarchar(20) NOT NULL, SourceModule nvarchar(20) NULL)");
++
++            // Decision A (2026-12-08): EF model does not map Role/UserRole or
++            // MST_UserMaster.Id. Add the established RBAC join surface so
++            // HoldsItsmAgentAssignmentRole can run against LocalDB.
++            Exec(
++                "IF COL_LENGTH('dbo.MST_UserMaster', 'Id') IS NULL "
++                + "ALTER TABLE dbo.MST_UserMaster ADD Id int IDENTITY(1,1) NOT NULL; "
++                + "CREATE TABLE dbo.Role (RoleId int NOT NULL PRIMARY KEY, RoleKey nvarchar(100) NOT NULL); "
++                + "CREATE TABLE dbo.UserRole (UserId int NOT NULL, RoleId int NOT NULL);");
+         }
+ 
+         public static void Seed()
+@@ -152,17 +171,38 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+                 + User(InactiveGroupMember, CompanyA, "Active") + ", "
+                 + User(ForeignGroupMember, CompanyA, "Active") + ", "
+                 + User(OtherCompanyEmployee, CompanyB, "Active") + ", "
++                + User(AdminOnly, CompanyA, "Active") + ", "
++                + User(BothRoles, CompanyA, "Active") + ", "
+                 + User(Requester, CompanyA, "Active") + "; "
+                 + "SET IDENTITY_INSERT itsm.MST_TicketStatus ON; "
+                 + "INSERT itsm.MST_TicketStatus (Id, Name, IsTerminal, IsActive) VALUES "
+                 + "(" + StatusNew + ", 'New', 0, 1), (" + StatusPendingApproval + ", 'Pending Approval', 0, 1), "
+-                + "(" + StatusInProgress + ", 'In Progress', 0, 1); "
++                + "(" + StatusInProgress + ", 'In Progress', 0, 1), "
++                + "(" + StatusResolved + ", 'Resolved', 0, 1); "
+                 + "SET IDENTITY_INSERT itsm.MST_TicketStatus OFF; "
++                // Gate 1 My Queue IT: GetAgentQueue projects RequestType / Priority /
++                // Category / Branch / requester navigations; seed the FK targets
++                // SeedTicket already references (Ids = 1).
++                + "SET IDENTITY_INSERT itsm.MST_RequestType ON; "
++                + "INSERT itsm.MST_RequestType (Id, Code, Name, Prefix, RequiresManagerApproval, RequiresItHeadApproval, IsActive) "
++                + "VALUES (1, N'IR', N'Incident', N'IR', 0, 0, 1); "
++                + "SET IDENTITY_INSERT itsm.MST_RequestType OFF; "
++                + "SET IDENTITY_INSERT itsm.MST_Priority ON; "
++                + "INSERT itsm.MST_Priority (Id, Code, Name, SlaResolutionHours, IsActive) "
++                + "VALUES (1, N'P3', N'Medium', 24, 1); "
++                + "SET IDENTITY_INSERT itsm.MST_Priority OFF; "
++                + "SET IDENTITY_INSERT itsm.MST_Category ON; "
++                + "INSERT itsm.MST_Category (Id, Name, SortOrder, IsActive) VALUES (1, N'Hardware', 1, 1); "
++                + "SET IDENTITY_INSERT itsm.MST_Category OFF; "
++                + "SET IDENTITY_INSERT itsm.MST_SubCategory ON; "
++                + "INSERT itsm.MST_SubCategory (Id, CategoryId, Name, SortOrder, IsActive) VALUES (1, 1, N'Laptop', 1, 1); "
++                + "SET IDENTITY_INSERT itsm.MST_SubCategory OFF; "
+                 + "SET IDENTITY_INSERT itsm.MST_SupportGroup ON; "
+                 + "INSERT itsm.MST_SupportGroup (Id, CompanyId, BranchId, Name, IsActive, IsCompanyDefault, CreatedOn) VALUES "
+                 + "(" + GroupA + ", " + CompanyA + ", NULL, 'Service Desk A', 1, 0, GETDATE()), "
+                 + "(" + GroupInactive + ", " + CompanyA + ", NULL, 'Retired Desk A', 0, 0, GETDATE()), "
+-                + "(" + GroupOfB + ", " + CompanyB + ", NULL, 'Service Desk B', 1, 0, GETDATE()); "
++                + "(" + GroupOfB + ", " + CompanyB + ", NULL, 'Service Desk B', 1, 0, GETDATE()), "
++                + "(" + GroupDefaultA + ", " + CompanyA + ", NULL, 'Company Default A', 1, 1, GETDATE()); "
+                 + "SET IDENTITY_INSERT itsm.MST_SupportGroup OFF; "
+                 + "INSERT itsm.MST_SupportGroupMember (SupportGroupId, EmployeeCode, IsTeamLeader, IsActive, CreatedOn) VALUES "
+                 + Membership(GroupA, Member1, true, true) + ", "
+@@ -174,7 +214,65 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+                 + Membership(GroupInactive, InactiveGroupMember, true, true) + ", "
+                 + Membership(GroupOfB, ForeignGroupMember, true, true) + "; "
+                 + "INSERT itsm.MST_SupportMapping (CompanyId, BranchId, CategoryId, SubCategoryId, ItemId, SupportAgentCode, "
+-                + "IsBranchDefault, IsActive, CreatedOn) VALUES (" + CompanyA + ", NULL, 1, NULL, NULL, '" + MappedAgent + "', 0, 1, GETDATE());");
++                + "IsBranchDefault, IsActive, CreatedOn) VALUES (" + CompanyA + ", NULL, 1, NULL, NULL, '" + MappedAgent + "', 0, 1, GETDATE()); "
++                + "INSERT dbo.Role (RoleId, RoleKey) VALUES (1, N'ITSM_Agent'), (2, N'ITSMAdmin'); "
++                + "INSERT dbo.UserRole (UserId, RoleId) "
++                + "SELECT u.Id, 1 FROM dbo.MST_UserMaster u WHERE u.EmployeeCode IN ('"
++                + MappedAgent + "', '" + Member1 + "', '" + Member2 + "', '" + Member3 + "', '"
++                + BothRoles + "', '" + OtherCompanyEmployee + "'); "
++                + "INSERT dbo.UserRole (UserId, RoleId) "
++                + "SELECT u.Id, 2 FROM dbo.MST_UserMaster u WHERE u.EmployeeCode IN ('"
++                + AdminOnly + "', '" + BothRoles + "');");
++        }
++
++        /// <summary>
++        /// MST_UserMaster.EmployeeCode is the EF primary key, so the same
++        /// employee code cannot exist in two companies in this schema. Company
++        /// isolation for role lookup is therefore tested with distinct codes
++        /// (ticket company vs other-company agent) and wrong-companyId calls.
++        /// </summary>
++        public const string EmployeeCodeIsPrimaryKeyConstraint =
++            "dbo.MST_UserMaster.EmployeeCode is the entity primary key; duplicate "
++            + "same-code rows across companies are not representable in this model.";
++
++        public static void RevokeItsmAgentRole(string employeeCode)
++        {
++            Exec(
++                "DELETE ur FROM dbo.UserRole ur "
++                + "INNER JOIN dbo.MST_UserMaster u ON u.Id = ur.UserId "
++                + "INNER JOIN dbo.Role r ON r.RoleId = ur.RoleId "
++                + "WHERE u.EmployeeCode = @c AND r.RoleKey = N'ITSM_Agent';",
++                new SqlParameter("@c", employeeCode));
++        }
++
++        public static void EnsureItsmAgentRole(string employeeCode)
++        {
++            Exec(
++                "IF NOT EXISTS ("
++                + "SELECT 1 FROM dbo.UserRole ur "
++                + "INNER JOIN dbo.MST_UserMaster u ON u.Id = ur.UserId "
++                + "INNER JOIN dbo.Role r ON r.RoleId = ur.RoleId "
++                + "WHERE u.EmployeeCode = @c AND r.RoleKey = N'ITSM_Agent') "
++                + "INSERT dbo.UserRole (UserId, RoleId) "
++                + "SELECT u.Id, r.RoleId FROM dbo.MST_UserMaster u "
++                + "CROSS JOIN dbo.Role r "
++                + "WHERE u.EmployeeCode = @c AND r.RoleKey = N'ITSM_Agent';",
++                new SqlParameter("@c", employeeCode));
++        }
++
++        public static int SeedResolvedGroupLessTicket(string ticketNumber, string assigneeCode)
++        {
++            return Scalar(
++                "INSERT itsm.Tickets (TicketNumber, RequestTypeId, Title, RequesterCode, AssigneeCode, BranchId, CompanyId, "
++                + "CategoryId, SubCategoryId, ImpactId, UrgencyId, PriorityId, StatusId, SupportGroupId, "
++                + "CreatedOn, CreatedByCode, ResolvedOn, ResolutionText) "
++                + "VALUES (@n, 1, 'Laptop will not boot', '" + Requester + "', @a, 1, " + CompanyA + ", "
++                + "1, 1, 1, 1, 1, " + StatusResolved + ", NULL, "
++                + "DATEADD(hour, -2, GETDATE()), '" + Requester + "', "
++                + "DATEADD(hour, -1, GETDATE()), N'Resolved for reopen IT'); "
++                + "SELECT CAST(SCOPE_IDENTITY() AS int);",
++                new SqlParameter("@n", ticketNumber),
++                new SqlParameter("@a", assigneeCode));
+         }
+ 
+         public static void ResetData()
+diff --git a/tests/ITSM.AuthorizationIntegrationTests/Program.cs b/tests/ITSM.AuthorizationIntegrationTests/Program.cs
+index 5eb9d95..f4a9c35 100644
+--- a/tests/ITSM.AuthorizationIntegrationTests/Program.cs
++++ b/tests/ITSM.AuthorizationIntegrationTests/Program.cs
+@@ -21,6 +21,7 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+         private const string InactiveClaimant = "Only an active employee can take a ticket.";
+         private const string TargetNotActive = "Target assignee is not an active user.";
+         private const string TargetNotMember = "Target must be an active member of the support group.";
++        private const string TargetNotItsmAgent = "Target must be an eligible ITSM Agent.";
+ 
+         private static int _passes;
+         private static int _failures;
+@@ -64,6 +65,15 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+                 Run(ReassignToTargetOutsideGroupDenied);
+                 Run(ReassignGroupLessKeepsAssigneePath);
+                 Run(ReassignPendingApprovalRules);
++
++                // Gate 1 FreeBuff — ITSM_Agent-only agent path + My Queue / picker
++                Run(Gate1AdminAloneDeniedOnAgentPath);
++                Run(Gate1BothRolesQualifiesThroughAgent);
++                Run(Gate1GetActiveAgentsReturnsOnlyItsmAgents);
++                Run(Gate1GetAgentQueueActorScoped);
++                Run(Gate1CompanyScopedRoleLookup);
++                Run(Gate1GetAgentQueueActorCodeTrustBoundary);
++                Run(Gate1ReopenClearsRevokedItsmAgent);
+             }
+             catch (Exception ex)
+             {
+@@ -305,20 +315,27 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+ 
+         private static void ReassignGroupLessKeepsAssigneePath()
+         {
+-            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.NonMember);
+-            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.MappedAgent, AuthDb.NonMember, null),
++            // Decision A (2026-12-08): group-less assignee path keeps actor
++            // rules; target must be an established ITSM Agent (MappedAgent /
++            // Member* seeded with RoleKey ITSM_Agent).
++            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
++            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.Member1, AuthDb.MappedAgent, null),
+                 "Reassignment requires a reason.",
+                 "B-9a group-less ticket: the assignee still needs a reason");
+-            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.MappedAgent, AuthDb.Member1, "Not mine"), AccessDenied,
++            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.Member1, AuthDb.NonMember, "Not mine"), AccessDenied,
+                 "B-9b group-less ticket: a non-assignee cannot reassign");
+ 
+-            var result = Reassign(ticketId, AuthDb.MappedAgent, AuthDb.NonMember, "Wrong queue");
++            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.NonMember, AuthDb.MappedAgent, "Wrong queue"),
++                TargetNotItsmAgent,
++                "B-9c group-less ticket: Active non-agent target is rejected (Decision A)");
++
++            var result = Reassign(ticketId, AuthDb.Member1, AuthDb.MappedAgent, "Hand to peer agent");
+             Expect(
+                 result.Success
+-                && Assignee(ticketId) == AuthDb.MappedAgent
+-                && SingleAudit(ticketId, AuthDb.NonMember, AuthDb.MappedAgent, "Wrong queue", AuthDb.NonMember)
+-                && Notifications(ticketId, AuthDb.MappedAgent) == 1,
+-                "B-9c group-less ticket: the assignee reassigns to an active same-company employee (behaviour preserved)");
++                && Assignee(ticketId) == AuthDb.Member1
++                && SingleAudit(ticketId, AuthDb.MappedAgent, AuthDb.Member1, "Hand to peer agent", AuthDb.MappedAgent)
++                && Notifications(ticketId, AuthDb.Member1) == 1,
++                "B-9d group-less ticket: the assignee reassigns to an eligible ITSM Agent");
+         }
+ 
+         private static void ReassignPendingApprovalRules()
+@@ -345,6 +362,195 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
+                 "B-10d Pending Approval: peer assignment of an unassigned group ticket is still allowed");
+         }
+ 
++        // ------------------------------------------------------------------
++        // Gate 1 FreeBuff
++        // ------------------------------------------------------------------
++
++        private static void Gate1AdminAloneDeniedOnAgentPath()
++        {
++            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
++            ExpectDenied(ticketId, () => Reassign(ticketId, AuthDb.AdminOnly, AuthDb.MappedAgent, "Admin alone"),
++                TargetNotItsmAgent,
++                "G1-1 ITSMAdmin alone cannot be selected for agent-path reassignment");
++
++            var unassigned = Ticket(AuthDb.StatusNew, null, null);
++            ExpectDenied(unassigned, () => Claim(unassigned, AuthDb.AdminOnly), AccessDenied,
++                "G1-2 ITSMAdmin alone cannot claim a group-less ticket");
++        }
++
++        private static void Gate1BothRolesQualifiesThroughAgent()
++        {
++            var ticketId = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
++            var result = Reassign(ticketId, AuthDb.BothRoles, AuthDb.MappedAgent, "Both roles via Agent");
++            Expect(
++                result.Success && Assignee(ticketId) == AuthDb.BothRoles,
++                "G1-3 employee holding both roles qualifies through ITSM_Agent");
++        }
++
++        private static void Gate1GetActiveAgentsReturnsOnlyItsmAgents()
++        {
++            var agents = new TicketListService().GetActiveAgents(AuthDb.MappedAgent);
++            var codes = new System.Collections.Generic.HashSet<string>(
++                System.Linq.Enumerable.Select(agents, a => a.EmployeeCode),
++                System.StringComparer.OrdinalIgnoreCase);
++
++            Expect(
++                codes.Contains(AuthDb.MappedAgent)
++                && codes.Contains(AuthDb.BothRoles)
++                && codes.Contains(AuthDb.Member1)
++                && !codes.Contains(AuthDb.AdminOnly)
++                && !codes.Contains(AuthDb.NonMember)
++                && !codes.Contains(AuthDb.OtherCompanyEmployee)
++                && !codes.Contains(AuthDb.InactiveEmployee),
++                "G1-4 GetActiveAgents returns only eligible same-company ITSM Agents");
++        }
++
++        private static void Gate1GetAgentQueueActorScoped()
++        {
++            var ownTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
++            var otherTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.Member1);
++
++            var own = new TicketListService().GetAgentQueue(
++                AuthDb.MappedAgent,
++                new TicketListFilter());
++            var spoof = new TicketListService().GetAgentQueue(
++                AuthDb.MappedAgent,
++                new TicketListFilter { AssigneeCode = AuthDb.Member1 });
++
++            var ownIds = new System.Collections.Generic.HashSet<int>(
++                System.Linq.Enumerable.Select(own, t => t.Id));
++            var spoofIds = new System.Collections.Generic.HashSet<int>(
++                System.Linq.Enumerable.Select(spoof, t => t.Id));
++
++            Expect(
++                ownIds.Contains(ownTicket) && !ownIds.Contains(otherTicket),
++                "G1-5 My Queue returns the actor's own assigned tickets without Queue.View");
++            // Fail closed on a mismatched AssigneeCode — do not return the
++            // other employee's tickets and do not silently rewrite the filter.
++            Expect(
++                spoofIds.Count == 0,
++                "G1-6 My Queue cannot be used to retrieve another employee's tickets");
++        }
++
++        private static void Gate1CompanyScopedRoleLookup()
++        {
++            // Constraint: EmployeeCode is the MST_UserMaster PK — duplicate
++            // same-code rows across companies are not representable. Test the
++            // company predicate with distinct records instead.
++            Expect(
++                !string.IsNullOrWhiteSpace(AuthDb.EmployeeCodeIsPrimaryKeyConstraint),
++                "G1-7a documented: " + AuthDb.EmployeeCodeIsPrimaryKeyConstraint);
++
++            using (var context = new AnmolDristi.ITSM.DAL.ItsmDbContext())
++            {
++                Expect(
++                    ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                        context, AuthDb.MappedAgent, AuthDb.CompanyA)
++                    && !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                        context, AuthDb.MappedAgent, AuthDb.CompanyB),
++                    "G1-7b ITSM_Agent on company-A row does not satisfy company-B lookup");
++
++                Expect(
++                    ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyB)
++                    && !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyA),
++                    "G1-7c other-company agent role does not satisfy ticket-company lookup");
++
++                Expect(
++                    !ItsmTicketAccess.IsEligibleAgentPathAssignee(
++                        context, AuthDb.OtherCompanyEmployee, AuthDb.CompanyA),
++                    "G1-7d other-company ITSM_Agent cannot qualify for ticket-company agent path");
++            }
++        }
++
++        private static void Gate1GetAgentQueueActorCodeTrustBoundary()
++        {
++            // Architectural limitation (documented on GetAgentQueue): BLL trusts
++            // caller-supplied actorCode as Session WORKMAN. Spoofing actorCode
++            // scopes the queue to that code — this is not independent BLL auth.
++            var mappedTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.MappedAgent);
++            var memberTicket = Ticket(AuthDb.StatusInProgress, null, AuthDb.Member1);
++
++            var asMapped = new TicketListService().GetAgentQueue(
++                AuthDb.MappedAgent, new TicketListFilter());
++            var asMember = new TicketListService().GetAgentQueue(
++                AuthDb.Member1, new TicketListFilter());
++
++            var mappedIds = new System.Collections.Generic.HashSet<int>(
++                System.Linq.Enumerable.Select(asMapped, t => t.Id));
++            var memberIds = new System.Collections.Generic.HashSet<int>(
++                System.Linq.Enumerable.Select(asMember, t => t.Id));
++
++            Expect(
++                mappedIds.Contains(mappedTicket) && !mappedIds.Contains(memberTicket)
++                && memberIds.Contains(memberTicket) && !memberIds.Contains(mappedTicket),
++                "G1-8 actorCode spoof scopes My Queue to the supplied code "
++                + "(BLL trusts Session-derived identity; no independent authentication)");
++        }
++
++        private static void Gate1ReopenClearsRevokedItsmAgent()
++        {
++            _ticketSeq++;
++            var ticketId = AuthDb.SeedResolvedGroupLessTicket(
++                "AUTH-RO-" + _ticketSeq, AuthDb.MappedAgent);
++
++            try
++            {
++                AuthDb.RevokeItsmAgentRole(AuthDb.MappedAgent);
++                using (var context = new AnmolDristi.ITSM.DAL.ItsmDbContext())
++                {
++                    Expect(
++                        !ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
++                            context, AuthDb.MappedAgent, AuthDb.CompanyA),
++                        "G1-9a MappedAgent ITSM_Agent role revoked before reopen");
++                }
++
++                var beforeAssignee = Assignee(ticketId);
++                var result = new TicketUpdateService().ChangeStatus(
++                    ticketId,
++                    AuthDb.StatusInProgress,
++                    AuthDb.Requester,
++                    "Requester reopen after agent role revoked",
++                    AuthDb.RowVersion(ticketId),
++                    null);
++
++                var afterAssignee = Assignee(ticketId);
++                var supportGroup = AuthDb.Scalar(
++                    "SELECT ISNULL(SupportGroupId, 0) FROM itsm.Tickets WHERE Id = " + ticketId);
++                var status = Status(ticketId);
++                var clearAudit = AuthDb.Scalar(
++                    "SELECT COUNT(*) FROM itsm.TicketAuditLog WHERE TicketId = " + ticketId
++                    + " AND ActionType = 'Reassignment' AND OldValue = @o AND NewValue = @n "
++                    + "AND Detail LIKE @d AND ActorCode = @a",
++                    new System.Data.SqlClient.SqlParameter("@o", AuthDb.MappedAgent),
++                    new System.Data.SqlClient.SqlParameter("@n", "Unassigned"),
++                    new System.Data.SqlClient.SqlParameter(
++                        "@d", "%" + ReopenOwnershipRules.ReassignmentDetailClearIneligible + "%"),
++                    new System.Data.SqlClient.SqlParameter("@a", AuthDb.Requester));
++                var statusAudit = AuthDb.Scalar(
++                    "SELECT COUNT(*) FROM itsm.TicketAuditLog WHERE TicketId = " + ticketId
++                    + " AND ActionType = 'StatusChange' AND OldValue = N'Resolved' "
++                    + "AND NewValue = N'In Progress' AND ActorCode = @a",
++                    new System.Data.SqlClient.SqlParameter("@a", AuthDb.Requester));
++
++                Expect(
++                    beforeAssignee == AuthDb.MappedAgent
++                    && result.Success
++                    && status == AuthDb.StatusInProgress
++                    && afterAssignee == null
++                    && supportGroup == AuthDb.GroupDefaultA
++                    && clearAudit == 1
++                    && statusAudit == 1,
++                    "G1-9b reopen after ITSM_Agent revoke clears assignee to company default "
++                    + "with Reassignment + StatusChange audits");
++            }
++            finally
++            {
++                AuthDb.EnsureItsmAgentRole(AuthDb.MappedAgent);
++            }
++        }
++
+         // ------------------------------------------------------------------
+         // Helpers
+         // ------------------------------------------------------------------
+diff --git a/tests/ITSM.ReopenTests/ItsmReopenTests.csproj b/tests/ITSM.ReopenTests/ItsmReopenTests.csproj
+index bfef28a..582bccf 100644
+--- a/tests/ITSM.ReopenTests/ItsmReopenTests.csproj
++++ b/tests/ITSM.ReopenTests/ItsmReopenTests.csproj
+@@ -36,6 +36,8 @@
+   <ItemGroup>
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketActionPolicy.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ReopenWindowRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportGroupRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ItsmAgentEligibilityRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ReopenOwnershipRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\AutoCloseRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
+diff --git a/tests/ITSM.ReopenTests/Program.cs b/tests/ITSM.ReopenTests/Program.cs
+index 38d9b7b..2c7bdc2 100644
+--- a/tests/ITSM.ReopenTests/Program.cs
++++ b/tests/ITSM.ReopenTests/Program.cs
+@@ -91,13 +91,13 @@ namespace AnmolDristi.ITSM.ReopenTests
+ 
+             Expect(
+                 ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Active", 4, 4, 9, true)
++                    "AGT1", "Active", 4, 4, 9, true, false)
+                 && ReopenOwnershipRules.Resolve(true, 9, null)
+                     == ReopenOwnershipRules.Outcome.RetainAssignee,
+                 "reopen retains eligible previous assignee");
+             Expect(
+                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Inactive", 4, 4, 9, true)
++                    "AGT1", "Inactive", 4, 4, 9, true, false)
+                 && ReopenOwnershipRules.Resolve(false, 9, null)
+                     == ReopenOwnershipRules.Outcome.ClearToExistingSupportGroup,
+                 "reopen clears ineligible assignee to existing support group");
+@@ -197,9 +197,9 @@ namespace AnmolDristi.ITSM.ReopenTests
+         /// </summary>
+         private static void ReopenOwnershipDecisions(DateTime resolvedOn)
+         {
+-            // 1) Group-less ticket, Active same-company assignee: membership not required.
++            // 1) Group-less ticket, Active same-company ITSM_Agent: membership not required.
+             var groupLessEligible = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Active", 4, 4, null, false);
++                "AGT1", "Active", 4, 4, null, false, true);
+             var retainGroupLess = ReopenOwnershipRules.Decide("AGT1", groupLessEligible, null, null);
+             Expect(groupLessEligible
+                 && retainGroupLess.Outcome == ReopenOwnershipRules.Outcome.RetainAssignee
+@@ -207,11 +207,21 @@ namespace AnmolDristi.ITSM.ReopenTests
+                 && retainGroupLess.SupportGroupId == null
+                 && retainGroupLess.Error == null
+                 && !retainGroupLess.WritesReassignmentAudit,
+-                "P3-1 eligible assignee retained on group-less ticket without an ownership audit");
++                "P3-1 eligible ITSM_Agent retained on group-less ticket without an ownership audit");
++
++            // 1b) Gate 1 M-1: revoked ITSM_Agent on group-less fails closed to routing.
++            var groupLessRevoked = ReopenOwnershipRules.IsPreviousAssigneeEligible(
++                "AGT1", "Active", 4, 4, null, false, false);
++            var clearRevoked = ReopenOwnershipRules.Decide("AGT1", groupLessRevoked, null, 12);
++            Expect(!groupLessRevoked
++                && clearRevoked.Outcome == ReopenOwnershipRules.Outcome.MoveToCompanyDefaultGroup
++                && clearRevoked.AssigneeCode == null
++                && clearRevoked.SupportGroupId == 12,
++                "P3-1b group-less reopen does not restore assignee after ITSM_Agent revoked");
+ 
+             // 2) Group-owned ticket, Active same-company active group member.
+             var memberEligible = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Active", 4, 4, 9, true);
++                "AGT1", "Active", 4, 4, 9, true, false);
+             var retainGroup = ReopenOwnershipRules.Decide("AGT1", memberEligible, 9, null);
+             Expect(memberEligible
+                 && retainGroup.Outcome == ReopenOwnershipRules.Outcome.RetainAssignee
+@@ -222,9 +232,9 @@ namespace AnmolDristi.ITSM.ReopenTests
+ 
+             // 3) Inactive assignee, including a missing employee row (null status).
+             var inactive = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Inactive", 4, 4, 9, true);
++                "AGT1", "Inactive", 4, 4, 9, true, false);
+             var missingEmployee = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", null, null, 4, 9, true);
++                "AGT1", null, null, 4, 9, true, false);
+             var clearInactive = ReopenOwnershipRules.Decide("AGT1", inactive, 9, 12);
+             Expect(!inactive && !missingEmployee
+                 && clearInactive.Outcome == ReopenOwnershipRules.Outcome.ClearToExistingSupportGroup
+@@ -234,9 +244,9 @@ namespace AnmolDristi.ITSM.ReopenTests
+ 
+             // 4) Cross-company or company-unknown assignee.
+             var crossCompany = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Active", 9, 4, 9, true);
++                "AGT1", "Active", 9, 4, 9, true, false);
+             var noCompany = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Active", null, 4, null, false);
++                "AGT1", "Active", null, 4, null, false, true);
+             var clearCross = ReopenOwnershipRules.Decide("AGT1", crossCompany, 9, null);
+             Expect(!crossCompany && !noCompany
+                 && clearCross.Outcome == ReopenOwnershipRules.Outcome.ClearToExistingSupportGroup
+@@ -246,7 +256,7 @@ namespace AnmolDristi.ITSM.ReopenTests
+ 
+             // 5) Active same-company assignee no longer an active member of the group.
+             var removed = ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                "AGT1", "Active", 4, 4, 9, false);
++                "AGT1", "Active", 4, 4, 9, false, false);
+             var clearRemoved = ReopenOwnershipRules.Decide("AGT1", removed, 9, null);
+             Expect(!removed
+                 && clearRemoved.Outcome == ReopenOwnershipRules.Outcome.ClearToExistingSupportGroup
+diff --git a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
+index b1e6a5b..dc2bdb3 100644
+--- a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
++++ b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
+@@ -42,6 +42,9 @@
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\PendingApprovalAssignmentRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ReopenOwnershipRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ActiveAgentLookupRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ItsmAgentEligibilityRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketListAccessRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\AttachmentAccessRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
+     <Compile Include="Program.cs" />
+diff --git a/tests/ITSM.SupportGroupTests/Program.cs b/tests/ITSM.SupportGroupTests/Program.cs
+index 573ab14..7567d10 100644
+--- a/tests/ITSM.SupportGroupTests/Program.cs
++++ b/tests/ITSM.SupportGroupTests/Program.cs
+@@ -83,6 +83,13 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             TakeOwnershipPredicate();
+             ReassignPredicates();
+ 
++            // Decision A / Decision B (2026-12-08)
++            DecisionAAgentPathAssignmentEligibility();
++            DecisionAIneligibleAgentMappingFailsClosed();
++            DecisionAPhaseEPrecedenceUnchanged();
++            DecisionBAssignedDiscoveryWithoutQueueView();
++            DecisionBGroupLeadAuthorityUnchanged();
++
+             if (_failures == 0)
+             {
+                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
+@@ -867,24 +874,28 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+         {
+             Expect(
+                 ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Active", 1, 1, 9, true),
++                    "AGT1", "Active", 1, 1, 9, true, false),
+                 "P3 eligible previous assignee retained");
+             Expect(
+                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Inactive", 1, 1, 9, true),
++                    "AGT1", "Inactive", 1, 1, 9, true, false),
+                 "P3 inactive assignee ineligible");
+             Expect(
+                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Active", 2, 1, 9, true),
++                    "AGT1", "Active", 2, 1, 9, true, false),
+                 "P3 transferred-company assignee ineligible");
+             Expect(
+                 !ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Active", 1, 1, 9, false),
++                    "AGT1", "Active", 1, 1, 9, false, false),
+                 "P3 removed group member ineligible on group-owned ticket");
+             Expect(
+                 ReopenOwnershipRules.IsPreviousAssigneeEligible(
+-                    "AGT1", "Active", 1, 1, null, false),
+-                "P3 group-less active same-company assignee eligible without membership");
++                    "AGT1", "Active", 1, 1, null, false, true),
++                "P3 group-less active same-company ITSM_Agent eligible without membership");
++            Expect(
++                !ReopenOwnershipRules.IsPreviousAssigneeEligible(
++                    "AGT1", "Active", 1, 1, null, false, false),
++                "P3 group-less reopen does not retain assignee after ITSM_Agent revoked");
+ 
+             Expect(
+                 ReopenOwnershipRules.Resolve(true, 9, null)
+@@ -1010,7 +1021,9 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+                 SupportAgentCode = agent,
+                 AgentCompanyId = Co,
+                 AgentStatus = "Active",
+-                IsActive = true
++                IsActive = true,
++                // Decision A: eligible-by-default for existing Phase E tests.
++                AgentHoldsItsmAgentRole = true
+             };
+         }
+ 
+@@ -1112,22 +1125,23 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             };
+             var m1 = Employee("M1", "Active", Co);
+ 
+-            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", m1, false),
++            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", m1, false, false),
+                 "G-9 active member of the ticket's group may claim");
+-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "MAP", Employee("MAP", "Active", Co), true),
++            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "MAP", Employee("MAP", "Active", Co), true, true),
+                 "G-10 mapped agent who is not a member cannot claim a group-owned ticket");
+-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "OFF", Employee("OFF", "Active", Co), false),
++            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "OFF", Employee("OFF", "Active", Co), false, false),
+                 "G-11 inactive membership cannot claim");
+-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", Employee("M1", "Inactive", Co), false),
++            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", Employee("M1", "Inactive", Co), false, false),
+                 "G-12 inactive employee cannot claim even with an active membership row");
+-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, "X1", "M1", m1, false),
++            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, Co, "X1", "M1", m1, false, false),
+                 "G-13 an assigned ticket cannot be claimed");
+-            Expect(SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true)
+-                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "N1", Employee("N1", "Active", Co), false),
+-                "G-14 group-less: mapped agent may claim; an unmapped employee may not");
+-            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, 0, null, "M1", m1, false)
+-                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", null, false)
+-                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, null, m1, false),
++            Expect(SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true, true)
++                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "MAP", Employee("MAP", "Active", Co), true, false)
++                    && !SupportGroupRules.CanTakeOwnership(null, null, Co, null, "N1", Employee("N1", "Active", Co), false, true),
++                "G-14 group-less: mapped ITSM Agent may claim; mapped non-agent or unmapped employee may not");
++            Expect(!SupportGroupRules.CanTakeOwnership(members, 9, 0, null, "M1", m1, false, false)
++                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "M1", null, false, false)
++                    && !SupportGroupRules.CanTakeOwnership(members, 9, Co, null, null, m1, false, false),
+                 "G-15 missing company, employee row or actor code fails closed");
+         }
+ 
+@@ -1156,19 +1170,132 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+                     && SupportGroupRules.ResolveReassignActorPath(null, null, Co, null, "A1", Employee("A1", "Active", Co)) == ReassignActorPath.Denied,
+                 "G-19 group-less: only the current assignee may reassign");
+ 
+-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Active", Co)) == ReassignTargetCheck.Eligible
+-                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.Eligible,
+-                "G-20 eligible target: group member (group ticket) or active same-company employee (group-less)");
+-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Inactive", Co)) == ReassignTargetCheck.NotActive
+-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", null) == ReassignTargetCheck.NotActive
+-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M3", "Active", Co)) == ReassignTargetCheck.NotActive,
++            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Active", Co), false) == ReassignTargetCheck.Eligible
++                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "AGT", Employee("AGT", "Active", Co), true) == ReassignTargetCheck.Eligible,
++                "G-20 eligible target: group member (group ticket) or ITSM Agent (group-less)");
++            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M2", "Inactive", Co), false) == ReassignTargetCheck.NotActive
++                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", null, false) == ReassignTargetCheck.NotActive
++                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "M2", Employee("M3", "Active", Co), false) == ReassignTargetCheck.NotActive,
+                 "G-21 inactive, unknown or mismatched target row is NotActive");
+-            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", 2)) == ReassignTargetCheck.OtherCompany
+-                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", null)) == ReassignTargetCheck.OtherCompany,
++            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", 2), true) == ReassignTargetCheck.OtherCompany
++                    && SupportGroupRules.CheckReassignTarget(null, null, Co, "X1", Employee("X1", "Active", null), true) == ReassignTargetCheck.OtherCompany,
+                 "G-22 cross-company or unknown-company target is OtherCompany");
+-            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "N1", Employee("N1", "Active", Co)) == ReassignTargetCheck.NotGroupMember
+-                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "OFF", Employee("OFF", "Active", Co)) == ReassignTargetCheck.NotGroupMember,
++            Expect(SupportGroupRules.CheckReassignTarget(members, 9, Co, "N1", Employee("N1", "Active", Co), false) == ReassignTargetCheck.NotGroupMember
++                    && SupportGroupRules.CheckReassignTarget(members, 9, Co, "OFF", Employee("OFF", "Active", Co), false) == ReassignTargetCheck.NotGroupMember,
+                 "G-23 target outside the ticket's group (or inactive membership) is NotGroupMember");
++            Expect(SupportGroupRules.CheckReassignTarget(null, null, Co, "N1", Employee("N1", "Active", Co), false) == ReassignTargetCheck.NotItsmAgent,
++                "G-24 group-less Active non-agent target is NotItsmAgent");
++        }
++
++        private static void DecisionAAgentPathAssignmentEligibility()
++        {
++            Expect(ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment(ItsmAgentEligibilityRules.AgentRoleKey)
++                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment("ITSMAdmin")
++                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment("ITSM_Manager")
++                    && !ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment(null),
++                "DA-1 RoleKey ITSM_Agent grants assignment; ITSMAdmin alone and others fail closed");
++
++            var agent = Employee("AGT1", "Active", Co);
++            Expect(ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(agent, "AGT1", Co, true),
++                "DA-2 active same-company ITSM_Agent can claim and receive agent-path assignments");
++            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(agent, "AGT1", Co, false),
++                "DA-3 Active employee without ITSM_Agent cannot receive agent-path assignment");
++            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    Employee("ADM1", "Active", Co), "ADM1", Co, false),
++                "DA-3b ITSMAdmin alone cannot claim, receive, or be selected for agent-path assignment");
++            Expect(ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    Employee("BOTH", "Active", Co), "BOTH", Co, true),
++                "DA-3c employee holding both roles qualifies through ITSM_Agent");
++            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    Employee("X1", "Active", 2), "X1", Co, true),
++                "DA-4 cross-company employee cannot receive an assignment");
++            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(
++                    Employee("INA", "Inactive", Co), "INA", Co, true),
++                "DA-5 inactive employee cannot receive an assignment");
++            Expect(!ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee(null, "AGT1", Co, true),
++                "DA-5b role presence alone is insufficient without an Active same-company employee row");
++            Expect(SupportGroupRules.CheckReassignTarget(
++                        null, null, Co, "ADM1", Employee("ADM1", "Active", Co), false)
++                    == ReassignTargetCheck.NotItsmAgent
++                    && SupportGroupRules.CanTakeOwnership(
++                        null, null, Co, null, "ADM1", Employee("ADM1", "Active", Co), true, false) == false,
++                "DA-5c ITSMAdmin alone rejected by claim and reassignment agent-path gates");
++        }
++
++        private static void DecisionAIneligibleAgentMappingFailsClosed()
++        {
++            var ineligible = Ind(1, Cat, null, null, "NONAGENT");
++            ineligible.AgentHoldsItsmAgentRole = false;
++            var groups = new[] { Map(10, Co, Cat, null, null, 55) };
++            var outcome = SupportGroupRules.ResolveDispatch(
++                Co, Cat, Sub, null, groups, new[] { ineligible }, null);
++            Expect(outcome.IsRoutable
++                    && outcome.SupportGroupId == 55
++                    && string.IsNullOrWhiteSpace(outcome.AssigneeCode),
++                "DA-6 ineligible item/parent agent falls through to eligible group (fail closed on agent win)");
++
++            var onlyBad = SupportGroupRules.ResolveDispatch(
++                Co, Cat, Sub, null, NoneGroups(), new[] { ineligible }, null);
++            Expect(!onlyBad.IsRoutable
++                    && onlyBad.ConfigurationError == SupportGroupRules.NoDestinationMessage,
++                "DA-7 automatic mapping to ineligible employee fails closed when no group fallback");
++        }
++
++        private static void DecisionAPhaseEPrecedenceUnchanged()
++        {
++            var itemAgent = Ind(1, Cat, Sub, Item, "ITEM");
++            var parentGroup = Map(20, Co, Cat, null, null, 77);
++            var outcome = SupportGroupRules.ResolveDispatch(
++                Co, Cat, Sub, Item, new[] { parentGroup }, new[] { itemAgent }, null);
++            Expect(outcome.IsRoutable
++                    && outcome.AssigneeCode == "ITEM"
++                    && !outcome.SupportGroupId.HasValue,
++                "DA-15 Phase E precedence: eligible Item agent still beats Parent group");
++        }
++
++        private static void DecisionBAssignedDiscoveryWithoutQueueView()
++        {
++            Expect(TicketListAccessRules.AllowMyAssignedQueueTab(),
++                "DB-6 My Queue allows the actor's own assigned tickets without Queue.View");
++            Expect(TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", null)
++                    && TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", "AGT1")
++                    && TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", " agt1 "),
++                "DB-6b My Queue accepts blank or self assignee for the authenticated actor");
++            Expect(!TicketListAccessRules.AllowMyAssignedQueueForActor("AGT1", "OTHER")
++                    && !TicketListAccessRules.AllowMyAssignedQueueForActor(null, "AGT1")
++                    && !TicketListAccessRules.AllowMyAssignedQueueForActor(" ", "AGT1"),
++                "DB-7 My Queue cannot be used to retrieve another employee's tickets");
++            Expect(!TicketListAccessRules.AllowAllOpenQueueTab(false),
++                "DB-8 All Open remains protected by ITSM.Queue.View");
++            Expect(TicketListAccessRules.AllowAllOpenQueueTab(true),
++                "DB-8b Queue.View still opens All Open");
++            // Detail authorization for assignee / requester / pending approver
++            // (AttachmentAccessRules mirrors the relationship gates; company
++            // isolation for detail is enforced in ItsmTicketAccess.CanViewTicket).
++            Expect(AttachmentAccessRules.IsRequesterOrAssignee("AGT1", "REQ1", "AGT1"),
++                "DB-9 assignee can open their own assigned ticket (relationship gate)");
++            Expect(!AttachmentAccessRules.IsRequesterOrAssignee("OTHER", "REQ1", "AGT1"),
++                "DB-7b other agent is not the assignee relationship");
++            Expect(AttachmentAccessRules.IsRequesterOrAssignee("REQ1", "REQ1", "AGT1"),
++                "DB-11 requester visibility relationship unchanged");
++            Expect(AttachmentAccessRules.AllowsTicketView("APR1", "REQ1", "AGT1", true, false, Co, Co),
++                "DB-11b pending approver visibility relationship unchanged");
++        }
++
++        private static void DecisionBGroupLeadAuthorityUnchanged()
++        {
++            var members = new List<GroupMemberRow>
++            {
++                Member(9, "TL1", true, true, "Active", Co),
++                Member(9, "M2", false, true, "Active", Co)
++            };
++            Expect(SupportGroupRules.CanTakeOwnership(members, 9, Co, null, "TL1", Employee("TL1", "Active", Co), false, false),
++                "DB-12 Group Lead can still claim an eligible group-routed ticket");
++            Expect(!SupportGroupRules.CanTakeOwnership(null, null, Co, "AGT1", "TL1", Employee("TL1", "Active", Co), false, true),
++                "DB-13 Group Lead cannot claim an agent-routed assigned ticket");
++            Expect(SupportGroupRules.CanGroupMemberAssignMember(
++                    members, 9, "TL1", "M2", Co, null),
++                "DB-14 IR26120030-style group assignment to a member still works");
+         }
+ 
+         private static void Expect(bool condition, string name)
+diff --git a/AnmolDristi/ITSM/BLL/ItsmAgentEligibilityRules.cs b/AnmolDristi/ITSM/BLL/ItsmAgentEligibilityRules.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/ItsmAgentEligibilityRules.cs
+@@ -0,0 +1,68 @@
++// ========================================================================
++// When: 2026-12-08
++// What: Decision A — pure ITSM Agent assignment eligibility for agent-routed
++//       tickets. RoleKey ITSM_Agent only (Gate 1 FreeBuff: ITSMAdmin alone
++//       does not qualify; both roles qualify through ITSM_Agent).
++// Why:  Agent-path assignment must not accept any Active company employee;
++//       Active master status alone is insufficient. Fail closed when the
++//       role capability is unknown or false.
++// When: 2026-12-08 (Gate 1)
++// What: IsEligibleAgentPathAssignee is the single pure predicate for
++//       Active + same company + ITSM_Agent role presence. Callers must not
++//       treat role presence alone as sufficient.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    /// <summary>
++    /// Pure Decision A / Gate 1 predicates — no EF, no System.Web.
++    /// </summary>
++    public static class ItsmAgentEligibilityRules
++    {
++        /// <summary>Established agent RoleKey from itsm_role_permissions.sql.</summary>
++        public const string AgentRoleKey = "ITSM_Agent";
++
++        public const string TargetMustBeItsmAgentMessage =
++            "Target must be an eligible ITSM Agent.";
++
++        /// <summary>
++        /// True only for RoleKey ITSM_Agent. ITSMAdmin alone fails closed.
++        /// An employee with both roles qualifies when this key is present.
++        /// </summary>
++        public static bool RoleKeyGrantsAgentAssignment(string roleKey)
++        {
++            if (string.IsNullOrWhiteSpace(roleKey))
++            {
++                return false;
++            }
++
++            return string.Equals(
++                roleKey.Trim(),
++                AgentRoleKey,
++                StringComparison.OrdinalIgnoreCase);
++        }
++
++        /// <summary>
++        /// Centralized agent-path assignee predicate: Active employee of the
++        /// ticket company AND holds ITSM_Agent (holdsItsmAgentRole). Role
++        /// presence alone is never enough — Active and company must pass
++        /// <see cref="SupportGroupRules.IsActiveEmployeeOfCompany"/>.
++        /// </summary>
++        public static bool IsEligibleAgentPathAssignee(
++            EmployeeAuthRow employee,
++            string employeeCode,
++            int ticketCompanyId,
++            bool holdsItsmAgentRole)
++        {
++            if (!holdsItsmAgentRole)
++            {
++                return false;
++            }
++
++            return SupportGroupRules.IsActiveEmployeeOfCompany(
++                employee, employeeCode, ticketCompanyId);
++        }
++    }
++}
+
+diff --git a/AnmolDristi/ITSM/BLL/TicketListAccessRules.cs b/AnmolDristi/ITSM/BLL/TicketListAccessRules.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/TicketListAccessRules.cs
+@@ -0,0 +1,79 @@
++// ========================================================================
++// When: 2026-12-08
++// What: Decision B — pure ticket-list tab authorization. My Queue
++//       (assigned-to-me) does not require ITSM.Queue.View; All Open still
++//       does. Matches TicketList.aspx.cs IsTabAuthorized.
++// Why:  Assignees must discover their own tickets without gaining general
++//       agent-queue access. Tests assert the same predicate the UI uses.
++// When: 2026-12-08 (Gate 1 / M-3)
++// What: AllowMyAssignedQueueForActor rejects a requested assignee that does
++//       not match the authenticated actor code (fail closed).
++// When: 2026-12-08 (Gate 1 review correction / M-3)
++// What: Document that actorCode is the trust root for My Queue. The BLL does
++//       not independently authenticate; the Web Forms UI must pass
++//       Session["WORKMAN"]. Filter.AssigneeCode spoofing is rejected; a
++//       spoofed actorCode is treated as the actor identity by design of this
++//       System.Web-free BLL boundary.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    /// <summary>
++    /// Pure Decision B / M-3 tab and actor gates — no EF, no System.Web.
++    /// </summary>
++    public static class TicketListAccessRules
++    {
++        /// <summary>
++        /// My Queue tab is always allowed; contents are assignee-scoped to
++        /// the caller-supplied actor identity (Session WORKMAN at the UI).
++        /// </summary>
++        public static bool AllowMyAssignedQueueTab()
++        {
++            return true;
++        }
++
++        /// <summary>
++        /// M-3: My Queue / GetAgentQueue may only return the supplied actor's
++        /// own assignments. A blank actor or a mismatched requested assignee
++        /// fails closed.
++        /// </summary>
++        /// <remarks>
++        /// Architectural trust boundary: <paramref name="actorCode"/> is
++        /// treated as the authenticated employee code. This pure BLL cannot
++        /// read ASP.NET Session or HttpContext; TicketList.aspx.cs must pass
++        /// Session["WORKMAN"] and must not accept a query-string or form
++        /// override for the actor. Rejecting a mismatched
++        /// <paramref name="requestedAssigneeCode"/> does not authenticate
++        /// <paramref name="actorCode"/> itself.
++        /// </remarks>
++        public static bool AllowMyAssignedQueueForActor(
++            string actorCode,
++            string requestedAssigneeCode)
++        {
++            var actor = SupportGroupRules.NormalizeEmployeeCode(actorCode);
++            if (actor == null)
++            {
++                return false;
++            }
++
++            if (string.IsNullOrWhiteSpace(requestedAssigneeCode))
++            {
++                return true;
++            }
++
++            var requested = SupportGroupRules.NormalizeEmployeeCode(requestedAssigneeCode);
++            return requested != null
++                && string.Equals(actor, requested, StringComparison.OrdinalIgnoreCase);
++        }
++
++        /// <summary>
++        /// All Open remains a general agent queue and requires ITSM.Queue.View.
++        /// </summary>
++        public static bool AllowAllOpenQueueTab(bool hasQueueViewPermission)
++        {
++            return hasQueueViewPermission;
++        }
++    }
++}
+
+diff --git a/AnmolDristi/ITSM/DAL/ItsmAgentRoleLookup.cs b/AnmolDristi/ITSM/DAL/ItsmAgentRoleLookup.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/DAL/ItsmAgentRoleLookup.cs
+@@ -0,0 +1,92 @@
++// ========================================================================
++// When: 2026-12-08 (Gate 1 / M-2)
++// What: Narrow DAL wrapper for ITSM_Agent RoleKey lookup against dbo.Role /
++//       dbo.UserRole. These tables are not EF-mapped ITSM entities; the
++//       production permission loader (BasePage) already joins them by
++//       MST_UserMaster.Id → UserRole.UserId. Parameterized SqlQuery only —
++//       no entity projections for standard ticket reads.
++// Why:  Encapsulate the unmapped RBAC surface so BLL callers do not embed
++//       raw SQL. Gate 1: RoleKey ITSM_Agent only (matches
++//       ItsmAgentEligibilityRules.AgentRoleKey; ITSMAdmin alone does not
++//       qualify).
++// When: 2026-12-08 (Gate 1 review correction)
++// What: EmployeeHoldsItsmAgentRole requires a validated companyId and
++//       filters u.CompanyId so a role row on another company's employee
++//       record cannot satisfy ticket-company eligibility.
++// ========================================================================
++
++using System.Collections.Generic;
++using System.Linq;
++
++namespace AnmolDristi.ITSM.DAL
++{
++    /// <summary>
++    /// Employee-scoped / company-scoped ITSM_Agent role presence. Fail closed
++    /// on blank input or non-positive companyId. Role presence alone is not
++    /// assignment eligibility — BLL must still call
++    /// ItsmAgentEligibilityRules.IsEligibleAgentPathAssignee for Active +
++    /// same-company employee checks.
++    /// </summary>
++    internal static class ItsmAgentRoleLookup
++    {
++        /// <summary>Must stay equal to ItsmAgentEligibilityRules.AgentRoleKey.</summary>
++        private const string ItsmAgentRoleKey = "ITSM_Agent";
++
++        /// <summary>
++        /// True when the employee holds RoleKey ITSM_Agent on a UserMaster row
++        /// whose CompanyId equals <paramref name="companyId"/>. Blank code,
++        /// non-positive company, or no matching row returns false.
++        /// </summary>
++        public static bool EmployeeHoldsItsmAgentRole(
++            ItsmDbContext context,
++            string employeeCode,
++            int companyId)
++        {
++            if (context == null
++                || string.IsNullOrWhiteSpace(employeeCode)
++                || companyId <= 0)
++            {
++                return false;
++            }
++
++            var code = employeeCode.Trim();
++            var matches = context.Database.SqlQuery<int>(
++                "SELECT TOP 1 1 "
++                + "FROM dbo.MST_UserMaster AS u "
++                + "INNER JOIN dbo.UserRole AS ur ON ur.UserId = u.Id "
++                + "INNER JOIN dbo.Role AS r ON r.RoleId = ur.RoleId "
++                + "WHERE u.EmployeeCode = @p0 "
++                + "AND r.RoleKey = @p1 "
++                + "AND u.CompanyId = @p2",
++                code,
++                ItsmAgentRoleKey,
++                companyId).ToList();
++            return matches.Count > 0;
++        }
++
++        /// <summary>
++        /// Distinct Active employee codes in the company that hold ITSM_Agent.
++        /// Used by agent-path pickers and mapping stamps.
++        /// </summary>
++        public static List<string> LoadActiveItsmAgentEmployeeCodes(
++            ItsmDbContext context,
++            int companyId)
++        {
++            if (context == null || companyId <= 0)
++            {
++                return new List<string>();
++            }
++
++            return context.Database.SqlQuery<string>(
++                "SELECT DISTINCT u.EmployeeCode "
++                + "FROM dbo.MST_UserMaster AS u "
++                + "INNER JOIN dbo.UserRole AS ur ON ur.UserId = u.Id "
++                + "INNER JOIN dbo.Role AS r ON r.RoleId = ur.RoleId "
++                + "WHERE u.CompanyId = @p0 "
++                + "AND u.EmployeeStatus = N'Active' "
++                + "AND r.RoleKey = @p1",
++                companyId,
++                ItsmAgentRoleKey).ToList();
++        }
++    }
++}
+

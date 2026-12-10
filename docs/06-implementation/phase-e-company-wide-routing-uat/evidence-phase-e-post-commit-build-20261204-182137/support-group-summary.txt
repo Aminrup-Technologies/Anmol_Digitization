@@ -1,0 +1,8 @@
+Command build: "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "C:\Users\ANMOL\AppData\Local\Temp\phase-e-release-build-20261204-182137\tests\ITSM.SupportGroupTests\ItsmSupportGroupTests.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:m /nologo
+Build exit: 0
+Run: "C:\Users\ANMOL\AppData\Local\Temp\phase-e-release-build-20261204-182137\tests\ITSM.SupportGroupTests\bin\Release\ItsmSupportGroupTests.exe"
+Run exit: 0
+Result: PASS
+PASS_LINES=88
+Documented gap (asserted, not skipped): test 15 Admin/Manager RoleKey alone does not grant group claim.
+No skipped tests observed in run output.

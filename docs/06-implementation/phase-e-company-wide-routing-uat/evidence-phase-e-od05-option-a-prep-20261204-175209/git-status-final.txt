@@ -1,0 +1,62 @@
+ M AnmolDristi/AnmolDristi.csproj
+ M AnmolDristi/Global.asax.cs
+ M AnmolDristi/ITSM/BLL/CategoryAdministrationService.cs
+ M AnmolDristi/ITSM/BLL/DispatchService.cs
+ M AnmolDristi/ITSM/BLL/ItsmTicketAccess.cs
+ M AnmolDristi/ITSM/BLL/SupportGroupAdminService.cs
+ M AnmolDristi/ITSM/BLL/SupportGroupRules.cs
+ M AnmolDristi/ITSM/BLL/SupportMappingAdminService.cs
+ M AnmolDristi/ITSM/BLL/TicketDetailService.cs
+ M AnmolDristi/ITSM/BLL/TicketListService.cs
+ M AnmolDristi/ITSM/BLL/TicketService.cs
+ M AnmolDristi/ITSM/BLL/TicketUpdateService.cs
+ M AnmolDristi/ITSM/DAL/Entities/SupportGroup.cs
+ M AnmolDristi/ITSM/DAL/Entities/SupportGroupMapping.cs
+ M AnmolDristi/ITSM/DAL/Entities/SupportMapping.cs
+ M AnmolDristi/ITSM/DAL/ItsmDbContext.cs
+ M AnmolDristi/ITSM/UI/CategoryConfig.aspx
+ M AnmolDristi/ITSM/UI/CategoryConfig.aspx.cs
+ M AnmolDristi/ITSM/UI/CategoryConfig.aspx.designer.cs
+ M AnmolDristi/ITSM/UI/SupportGroupConfig.aspx
+ M AnmolDristi/ITSM/UI/SupportGroupConfig.aspx.cs
+ M AnmolDristi/ITSM/UI/SupportGroupConfig.aspx.designer.cs
+ M "AnmolDristi/Properties/PublishProfiles/ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml.user"
+ M AnmolDristi/Web.config
+ M tests/ITSM.SupportGroupTests/Program.cs
+?? AnmolDristi/Database/itsm_company_wide_category_routing.sql
+?? AnmolDristi/Database/itsm_company_wide_category_routing_ROLLBACK.sql
+?? AnmolDristi/ITSM/DAL/Migrations/202611260458188_AddCatalogDisplayOrder.Designer.cs
+?? AnmolDristi/ITSM/DAL/Migrations/202611260458188_AddCatalogDisplayOrder.cs
+?? AnmolDristi/ITSM/DAL/Migrations/202611260458188_AddCatalogDisplayOrder.resx
+?? AnmolDristi/ITSM/DAL/Migrations/202612041200000_CompanyWideCategoryRouting.Designer.cs
+?? AnmolDristi/ITSM/DAL/Migrations/202612041200000_CompanyWideCategoryRouting.cs
+?? AnmolDristi/ITSM/DAL/Migrations/202612041200000_CompanyWideCategoryRouting.resx
+?? Output-Build.txt
+?? docs/06-implementation/evidence-360-2026-12-03/
+?? docs/06-implementation/evidence-appsuat-2026-12-04/
+?? docs/06-implementation/evidence-postdeploy-2026-12-03/
+?? docs/06-implementation/itsm-phase1b-controlled-uat-results-2026-12-03.md
+?? docs/06-implementation/itsm-phase1b-controlled-uat-session-2026-12-03-late.md
+?? docs/06-implementation/itsm-phase1b-controlled-uat-session-2026-12-03-retest.md
+?? docs/06-implementation/itsm-phase1b-postdeploy-uat-verification-2026-12-03.md
+?? docs/06-implementation/itsm-phase1b-uat-scenario-execution-2026-12-03.md
+?? docs/06-implementation/itsm-phase1b-uat-scenario-pack-2026-12-03.md
+?? docs/06-implementation/itsm_phase1b_complete_uat_acceptance_summary_2026_12_04.md
+?? docs/06-implementation/itsm_phase1b_complete_uat_defect_register_2026_12_04.md
+?? docs/06-implementation/itsm_phase1b_complete_uat_execution_report_2026_12_04.md
+?? docs/06-implementation/itsm_phase1b_complete_uat_test_register_2026_12_04.csv
+?? docs/06-implementation/itsm_phase1b_uat_360_execution_report_2026_12_03.md
+?? docs/06-implementation/itsm_phase1b_uat_360_test_register_2026_12_03.csv
+?? docs/06-implementation/itsm_phase1b_uat_acceptance_summary_2026_12_03.md
+?? docs/06-implementation/itsm_phase1b_uat_defect_register_2026_12_03.md
+?? docs/06-implementation/phase-e-company-wide-routing-build.log
+?? docs/06-implementation/phase-e-company-wide-routing-uat/
+?? docs/itsm_company_wide_category_routing_design.md
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-corrections-package.md
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-corrections-verify.log
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-corrections.diff
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-corrections.zip
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-final-review-package.md
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-final-review-verify.log
+?? docs/phase1b-final-review/itsm-phase1b-r6-r7-tat-final-review.diff
+?? tests/ITSM.EfInitializerTests/

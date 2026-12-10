@@ -1,4 +1,12 @@
 <%-- ========================================================================
+     When: 2026-11-25
+     What: R5 status Action Panel auto-trigger: selection prompts for any
+           mandatory detail, confirms intent, then posts directly to the
+           server transition handler; no Apply/Save button.
+     Why: The approved R5 interaction executes from the dropdown and gives
+          the user a confirmation after the state change.
+     ======================================================================== --%>
+<%-- ========================================================================
      File:    TicketDetail.aspx
      Layer:   UI — Presentation
      When:    2026-08-21
@@ -6,6 +14,10 @@
               from Ticket.CompanyId. Session gate is WORKMAN + USERID + BRANCH.
      Why:    Actor CompanyId is not ticket tenant. Shared-service agents
               process authorized tickets across companies.
+     When:    2026-12-02
+     What:    Focused CSS media queries for phone/tablet detail, actions,
+              attachments, and chat drawer. Server-control IDs unchanged.
+     Why:     Tester Finding 3 — action panel and meta grid were desktop-first.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Ticket Detail" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="TicketDetail.aspx.cs"
@@ -19,6 +31,7 @@
             grid-template-columns: 1fr;
             gap: 16px;
         }
+        .itsm-prewrap { white-space: pre-wrap; }
         /* --- Tenant badge (requirement §23) --- */
         .tenant-badge-bar {
             display: flex;
@@ -70,6 +83,7 @@
             padding: 10px 14px;
             border-left: 3px solid #007bff;
         }
+        .sla-analysis { white-space: pre-line; display: block; font-weight: 500; }
         .meta-card .meta-label {
             font-size: 11px;
             text-transform: uppercase;
@@ -117,7 +131,359 @@
         .comment-box {
             margin-top: 10px;
         }
+        .detail-section {
+            background: #fff;
+            border: 1px solid #d5deea;
+            border-top: 3px solid #2f6fed;
+            border-radius: 6px;
+            padding: 14px 16px 16px;
+            margin-top: 16px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+        }
+        .detail-section .section-title { margin-top: 0; }
+        .section-files { border-top-color: #0d9488; }
+        .section-resolution { border-top-color: #16a34a; }
+        .section-actions { border-top-color: #6f42c1; }
+        .section-approval { border-top-color: #d97706; }
+        .section-audit { border-top-color: #64748b; }
+        .section-csat { border-top-color: #0891b2; }
+        .detail-section .action-panel {
+            background: transparent;
+            border: 0;
+            padding: 0;
+        }
+        .attach-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+        .attach-card {
+            width: 220px;
+            border: 1px solid #e2e8f0;
+            border-radius: 6px;
+            overflow: hidden;
+            background: #f8fafc;
+        }
+        .attach-thumb-btn {
+            display: block;
+            width: 100%;
+            padding: 0;
+            border: 0;
+            background: #e8eef5;
+            cursor: pointer;
+        }
+        .attach-thumb { display: block; width: 100%; height: 140px; object-fit: cover; }
+        .attach-fileicon {
+            height: 140px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #e8eef5;
+            color: #334155;
+            font-size: 42px;
+        }
+        .attach-meta { padding: 8px 10px 10px; font-size: 12px; color: #334155; }
+        .attach-meta .attach-name { font-weight: 600; margin-bottom: 4px; word-break: break-word; }
+        .attach-meta .attach-sub { color: #64748b; margin-bottom: 6px; }
+        .attach-viewer {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            z-index: 10060;
+            background: rgba(15, 23, 42, 0.72);
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+        }
+        .attach-viewer.open { display: flex; }
+        .attach-viewer-panel {
+            width: 960px;
+            max-width: 100%;
+            height: 86vh;
+            background: #fff;
+            border-radius: 8px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .attach-viewer-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 14px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .attach-viewer-bar strong { font-size: 14px; }
+        .attach-viewer-body { flex: 1; min-height: 0; background: #0f172a; }
+        .attach-viewer-body img,
+        .attach-viewer-body iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            object-fit: contain;
+            background: #0f172a;
+        }
+        .chat-toggle {
+            position: fixed;
+            right: 0;
+            top: 160px;
+            z-index: 10050;
+            border: 0;
+            border-radius: 8px 0 0 8px;
+            background: #128C7E;
+            color: #fff;
+            padding: 10px 12px;
+            font-weight: 600;
+            box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.15);
+        }
+        .chat-count {
+            display: inline-block;
+            min-width: 18px;
+            margin-left: 4px;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: #fff;
+            color: #128C7E;
+            font-size: 12px;
+        }
+        .chat-count:empty { display: none; }
+        body.chat-open .chat-toggle { visibility: hidden; }
+        .chat-backdrop {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            z-index: 10040;
+            background: rgba(15, 23, 42, 0.25);
+        }
+        body.chat-open .chat-backdrop { display: block; }
+        .chat-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            z-index: 10050;
+            display: flex;
+            flex-direction: column;
+            width: 400px;
+            max-width: 100%;
+            height: 100%;
+            background: #fff;
+            box-shadow: -8px 0 24px rgba(15, 23, 42, 0.18);
+            transform: translateX(100%);
+            transition: transform 220ms ease;
+        }
+        body.chat-open .chat-drawer { transform: translateX(0); }
+        .chat-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 14px 16px;
+            background: #075E54;
+            color: #fff;
+        }
+        .chat-head h4 { margin: 0; font-size: 16px; color: #fff; }
+        .chat-head p { margin: 2px 0 0; font-size: 12px; color: #d1fae5; }
+        .chat-close {
+            border: 0;
+            background: transparent;
+            color: #fff;
+            font-size: 22px;
+            line-height: 1;
+        }
+        .chat-thread {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+            background: #ece5dd;
+        }
+        .chat-empty { color: #667781; font-size: 13px; text-align: center; padding: 24px 8px; }
+        .chat-row { display: flex; margin-bottom: 8px; }
+        .chat-row.mine { justify-content: flex-end; }
+        .chat-bubble {
+            max-width: 85%;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: #fff;
+            box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06);
+        }
+        .chat-row.mine .chat-bubble { background: #d9fdd3; }
+        .chat-row.internal .chat-bubble { background: #fff4d6; border: 1px solid #f0d48a; }
+        .chat-meta { font-size: 11px; color: #667781; margin-bottom: 2px; }
+        .chat-role { font-weight: 700; color: #075E54; }
+        .chat-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+        .chat-compose { border-top: 1px solid #e5e7eb; padding: 10px; background: #f0f2f5; }
+        .chat-compose .form-control { margin-bottom: 8px; }
+
+        /* Phone + phablet (covers 360×800, 390×844, 430×932) */
+        @media (max-width: 767px) {
+            .ticket-detail-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+            .ticket-number {
+                font-size: 16px;
+            }
+            .tenant-badge-bar {
+                flex-wrap: wrap;
+            }
+            .ticket-meta {
+                grid-template-columns: 1fr;
+            }
+            .detail-section {
+                padding: 12px;
+            }
+            .action-row {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .action-row .form-group,
+            .action-row .form-control,
+            .action-row select,
+            .action-row input,
+            .action-row textarea {
+                width: 100% !important;
+                max-width: 100%;
+            }
+            .attach-card {
+                width: 100%;
+                max-width: 100%;
+            }
+            .attach-viewer {
+                padding: 8px;
+            }
+            .attach-viewer-panel {
+                height: 92vh;
+                border-radius: 4px;
+            }
+            .chat-drawer {
+                width: 100%;
+            }
+            .chat-toggle {
+                top: auto;
+                bottom: 16px;
+            }
+            .audit-table {
+                display: block;
+                width: 100%;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+            }
+        }
+
+        /* Tablet (covers 768×1024) */
+        @media (min-width: 768px) and (max-width: 1024px) {
+            .ticket-meta {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .chat-drawer {
+                width: 360px;
+            }
+            .attach-card {
+                width: calc(50% - 6px);
+                max-width: 280px;
+            }
+        }
     </style>
+    <script type="text/javascript">
+        // R5: Selecting a status action is the trigger; mandatory input and
+        // confirmation are collected before the single server-side mutation.
+        function itsmStatusActionSelected(select) {
+            if (!select || !select.value) return false;
+
+            var actionName = select.options[select.selectedIndex].text;
+            var currentStatus = document.getElementById('<%= hfStatusName.ClientID %>').value || '';
+            var reasonBox = document.getElementById('<%= txtResolution.ClientID %>');
+            var holdBox = document.getElementById('<%= ddlHoldClass.ClientID %>');
+            var needsReason = actionName === 'Resolved' || actionName === 'Cancelled'
+                || actionName === 'Reopen'
+                || (actionName === 'In Progress' && currentStatus === 'Resolved');
+
+            if (needsReason) {
+                var promptLabel = actionName === 'Resolved' ? 'Resolution summary (required)'
+                    : actionName === 'Cancelled' ? 'Cancellation reason (required)'
+                    : 'Reopen reason (required)';
+                var reason = window.prompt(promptLabel, reasonBox.value || '');
+                if (reason === null || !reason.trim()) {
+                    select.selectedIndex = 0;
+                    return false;
+                }
+                reasonBox.value = reason.trim();
+            }
+
+            if (actionName === 'On Hold') {
+                var holdReason = window.prompt('Select hold reason: Requester, Vendor, or Internal', '');
+                if (holdReason === null) {
+                    select.selectedIndex = 0;
+                    return false;
+                }
+                holdReason = holdReason.trim();
+                if (holdReason !== 'Requester' && holdReason !== 'Vendor' && holdReason !== 'Internal') {
+                    window.alert('Enter exactly Requester, Vendor, or Internal.');
+                    select.selectedIndex = 0;
+                    return false;
+                }
+                holdBox.value = holdReason;
+            }
+
+            if (!window.confirm('Execute "' + actionName + '" now?')) {
+                select.selectedIndex = 0;
+                return false;
+            }
+
+            __doPostBack('<%= ddlTargetStatus.UniqueID %>', '');
+            return false;
+        }
+
+        function itsmToggleChat(forceOpen) {
+            var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains('chat-open'));
+            if (open) document.body.classList.add('chat-open');
+            else document.body.classList.remove('chat-open');
+            if (open) {
+                var thread = document.getElementById('itsmChatThread');
+                if (thread) thread.scrollTop = thread.scrollHeight;
+            }
+            return false;
+        }
+
+        function itsmOpenAttachment(url, name, kind) {
+            var viewer = document.getElementById('itsmAttachViewer');
+            var frame = document.getElementById('itsmAttachFrame');
+            var img = document.getElementById('itsmAttachImage');
+            var title = document.getElementById('itsmAttachTitle');
+            var download = document.getElementById('itsmAttachDownload');
+            if (!viewer || !frame || !img) return false;
+            title.textContent = name || 'Attachment';
+            if (download) {
+                var inline = url.indexOf('inline=1');
+                download.href = inline >= 0 ? url.substring(0, inline).replace(/[&?]$/, '') : url;
+            }
+            if (kind === 'image') {
+                frame.style.display = 'none';
+                frame.src = 'about:blank';
+                img.style.display = 'block';
+                img.src = url;
+            } else {
+                img.style.display = 'none';
+                img.removeAttribute('src');
+                frame.style.display = 'block';
+                frame.src = url;
+            }
+            viewer.classList.add('open');
+            return false;
+        }
+
+        function itsmCloseAttachment() {
+            var viewer = document.getElementById('itsmAttachViewer');
+            var frame = document.getElementById('itsmAttachFrame');
+            var img = document.getElementById('itsmAttachImage');
+            if (viewer) viewer.classList.remove('open');
+            if (frame) frame.src = 'about:blank';
+            if (img) img.removeAttribute('src');
+            return false;
+        }
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') itsmCloseAttachment();
+        });
+    </script>
+
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
@@ -218,50 +584,120 @@
                                     <asp:Label ID="lblCreatedOn" runat="server" />
                                 </div>
                             </div>
+                            <div class="meta-card">
+                                <div class="meta-label">Closure TAT</div>
+                                <div class="meta-value">
+                                    <asp:Label ID="lblSlaResponse" runat="server" Text="—" CssClass="sla-analysis" />
+                                </div>
+                            </div>
+                            <div class="meta-card">
+                                <div class="meta-label">Resolution TAT</div>
+                                <div class="meta-value">
+                                    <asp:Label ID="lblSlaResolution" runat="server" Text="—" CssClass="sla-analysis" />
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Description -->
-                        <div class="section-title">Description</div>
-                        <div style="background: #f8f9fa; padding: 12px; border-radius: 4px; margin-bottom: 15px;">
-                            <asp:Label ID="lblDescription" runat="server" />
+                        <div class="detail-section">
+                            <div class="section-title">Description</div>
+                            <div class="itsm-prewrap">
+                                <asp:Label ID="lblDescription" runat="server" />
+                            </div>
                         </div>
 
-                        <asp:Panel ID="pnlResolution" runat="server" Visible="false">
+                        <div class="detail-section section-files">
+                            <div class="section-title">Attachments</div>
+                            <asp:Label ID="lblNoAttachments" runat="server" Text="No attachments." Visible="false" />
+                            <div class="attach-grid">
+                            <asp:Repeater ID="rptAttachments" runat="server">
+                                <ItemTemplate>
+                                    <div class="attach-card">
+                                        <%# AttachmentPreviewMarkup(Eval("Id"), Eval("FileName")) %>
+                                        <div class="attach-meta">
+                                            <div class="attach-name"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("FileName"))) %></div>
+                                            <div class="attach-sub">
+                                                <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("AttachmentPurpose"))) %>
+                                                <%# Eval("UploadedOn", "{0:dd-MMM-yyyy HH:mm}") %>
+                                                <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("UploadedByName"))) %>
+                                            </div>
+                                            <%# AttachmentOpenButton(Eval("Id"), Eval("FileName")) %>
+                                            <a class="btn btn-link btn-xs" href="<%# AttachmentFileUrl(Eval("Id"), false) %>">Download</a>
+                                        </div>
+                                    </div>
+                                </ItemTemplate>
+                            </asp:Repeater>
+                            </div>
+                        </div>
+
+                        <asp:Panel ID="pnlResolution" runat="server" Visible="false" CssClass="detail-section section-resolution">
                             <div class="section-title">Resolution</div>
-                            <div style="background: #f8f9fa; padding: 12px; border-radius: 4px; margin-bottom: 15px;">
+                            <div class="itsm-prewrap" style="background: #f8f9fa; padding: 12px; border-radius: 4px; margin-bottom: 15px;">
                                 <asp:Label ID="lblResolution" runat="server" />
                             </div>
+                            <asp:Panel ID="pnlResolutionUpload" runat="server" Visible="false">
+                                <div class="form-group" style="margin-bottom: 15px;">
+                                    <label>Resolution file</label>
+                                    <div style="color:#666;font-size:12px;margin-bottom:6px;">
+                                        Optional. One resolution file is kept for this ticket. A file uploaded on a later resolution replaces it.
+                                    </div>
+                                    <asp:FileUpload ID="fuResolutionAttachment" runat="server" />
+                                    <asp:Button ID="btnUploadResolution" runat="server"
+                                        Text="Upload resolution file"
+                                        CssClass="btn btn-primary btn-sm"
+                                        CausesValidation="false"
+                                        OnClick="btnUploadResolution_Click" />
+                                </div>
+                            </asp:Panel>
                         </asp:Panel>
 
                         <!-- Action Panel — Status Change -->
-                        <asp:Panel ID="pnlActions" runat="server" Visible="true">
+                        <asp:Panel ID="pnlActions" runat="server" Visible="true" CssClass="detail-section section-actions">
                             <div class="action-panel">
                                 <h4><i class="fa fa-cog"></i> Actions</h4>
                                 <asp:Panel ID="pnlWorkActions" runat="server">
+                                <asp:Panel ID="pnlStatusAction" runat="server">
                                 <div class="action-row">
                                     <div class="form-group">
                                         <label>Status</label>
                                         <asp:DropDownList ID="ddlTargetStatus" runat="server"
                                             CssClass="form-control input-sm"
                                             AppendDataBoundItems="true" Width="180px"
-                                            AutoPostBack="true"
+                                            AutoPostBack="false"
+                                            onchange="return itsmStatusActionSelected(this);"
                                             OnSelectedIndexChanged="ddlTargetStatus_SelectedIndexChanged">
                                             <asp:ListItem Text="-- Select Action --" Value="" />
                                         </asp:DropDownList>
                                     </div>
-                                    <div class="form-group" id="divResolution" runat="server" visible="false">
-                                        <label>Resolution Notes <span class="text-danger">*</span></label>
+                                    <div class="form-group" id="divHoldClass" runat="server" visible="true" style="display: none;">
+                                        <label>Hold reason <span class="text-danger">*</span></label>
+                                        <asp:DropDownList ID="ddlHoldClass" runat="server"
+                                            CssClass="form-control input-sm" Width="180px">
+                                            <asp:ListItem Text="-- Select reason --" Value="" />
+                                            <asp:ListItem Text="Requester" Value="Requester" />
+                                            <asp:ListItem Text="Vendor" Value="Vendor" />
+                                            <asp:ListItem Text="Internal" Value="Internal" />
+                                        </asp:DropDownList>
+                                    </div>
+                                    <div class="form-group" id="divResolution" runat="server" visible="true" style="display: none;">
+                                        <label><asp:Label ID="lblActionReason" runat="server" Text="Resolution summary" /> <span class="text-danger">*</span></label>
                                         <asp:TextBox ID="txtResolution" runat="server" CssClass="form-control input-sm"
-                                            TextMode="MultiLine" Rows="3" Width="350px"
-                                            placeholder="Describe how the issue was resolved" />
+                                            TextMode="MultiLine" Rows="3" Width="350px" MaxLength="1000"
+                                            placeholder="Required" />
                                     </div>
-                                    <div class="form-group" style="padding-top: 22px;">
-                                        <asp:Button ID="btnChangeStatus" runat="server" Text="Apply"
-                                            CssClass="btn btn-primary btn-sm"
-                                            OnClick="btnChangeStatus_Click" />
-                                    </div>
-                                </div>
 
+                                </div>
+                                </asp:Panel>
+
+                                <asp:Panel ID="pnlTakeOwnership" runat="server" Visible="false">
+                                    <div class="action-row">
+                                        <asp:Button ID="btnTakeOwnership" runat="server" Text="Take ownership"
+                                            CssClass="btn btn-primary btn-sm"
+                                            OnClick="btnTakeOwnership_Click" />
+                                    </div>
+                                </asp:Panel>
+
+                                <asp:Panel ID="pnlAssigneeTools" runat="server">
                                 <!-- Reassignment -->
                                 <div class="action-row" style="margin-top: 10px;">
                                     <div class="form-group">
@@ -271,6 +707,12 @@
                                             AppendDataBoundItems="true" Width="220px">
                                             <asp:ListItem Text="-- Select Agent --" Value="" />
                                         </asp:DropDownList>
+                                    </div>
+                                    <div class="form-group">
+                                        <label>Reassignment reason <span class="text-danger">*</span></label>
+                                        <asp:TextBox ID="txtReassignReason" runat="server"
+                                            CssClass="form-control input-sm" Width="260px" MaxLength="1000"
+                                            placeholder="Required" />
                                     </div>
                                     <div class="form-group" style="padding-top: 22px;">
                                         <asp:Button ID="btnReassign" runat="server" Text="Reassign"
@@ -293,7 +735,7 @@
                                         <label>Override Reason <span class="text-danger">*</span></label>
                                         <asp:TextBox ID="txtOverrideReason" runat="server"
                                             CssClass="form-control input-sm" Width="260px"
-                                            MaxLength="500"
+                                            MaxLength="1000"
                                             placeholder="Mandatory ITGC justification" />
                                     </div>
                                     <div class="form-group" style="padding-top: 22px;">
@@ -302,6 +744,7 @@
                                             OnClick="btnOverridePriority_Click" />
                                     </div>
                                 </div>
+                                </asp:Panel>
                                 </asp:Panel>
 
                                 <!-- Approval Actions -->
@@ -316,7 +759,7 @@
                                         <div class="form-group">
                                             <label>Rejection Reason <span class="text-danger">*</span></label>
                                             <asp:TextBox ID="txtRejectionReason" runat="server"
-                                                CssClass="form-control input-sm" Width="300px"
+                                                CssClass="form-control input-sm" Width="300px" MaxLength="500"
                                                 placeholder="Mandatory for rejection" />
                                         </div>
                                         <div class="form-group" style="padding-top: 22px;">
@@ -329,61 +772,67 @@
                             </div>
                         </asp:Panel>
 
-                        <!-- Comment Section -->
-                        <div class="section-title">Add Comment</div>
-                        <div class="comment-box">
-                            <div class="row">
-                                <div class="col-md-8">
-                                    <asp:TextBox ID="txtComment" runat="server" CssClass="form-control"
-                                        TextMode="MultiLine" Rows="3"
-                                        placeholder="Add a comment..." MaxLength="2000" />
+                        <button type="button" class="chat-toggle" onclick="return itsmToggleChat();">
+                            <i class="fa fa-comments"></i> Conversation
+                            <asp:Label ID="lblChatCount" runat="server" CssClass="chat-count" />
+                        </button>
+                        <div class="chat-backdrop" onclick="return itsmToggleChat(false);"></div>
+                        <div class="chat-drawer">
+                            <div class="chat-head">
+                                <div>
+                                    <h4>Conversation</h4>
+                                    <p>Requester on the left, agents on the right.</p>
                                 </div>
-                                <div class="col-md-4" style="padding-top: 5px;">
-                                    <asp:CheckBox ID="chkInternal" runat="server" Text="Internal note" />
-                                    <br />
-                                    <asp:Button ID="btnAddComment" runat="server" Text="Add Comment"
-                                        CssClass="btn btn-primary btn-sm" style="margin-top: 5px;"
-                                        OnClick="btnAddComment_Click" />
-                                </div>
+                                <button type="button" class="chat-close" onclick="return itsmToggleChat(false);" aria-label="Close conversation">&times;</button>
                             </div>
+                            <div class="chat-thread" id="itsmChatThread">
+                                <asp:Panel ID="pnlChatEmpty" runat="server" CssClass="chat-empty" Visible="false">
+                                    No messages yet. Messages between the requester and the agents will appear here.
+                                </asp:Panel>
+                                <asp:Repeater ID="rptComments" runat="server">
+                                    <ItemTemplate>
+                                        <div class='chat-row <%# IsRequesterMessage(Eval("CreatedByCode")) ? "theirs" : "mine" %> <%# Convert.ToBoolean(Eval("IsInternal")) ? "internal" : "" %>'>
+                                            <div class="chat-bubble">
+                                                <div class="chat-meta">
+                                                    <span class="chat-role"><%# CommentRoleLabel(Eval("CreatedByCode"), Eval("IsInternal")) %></span>
+                                                    · <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("CreatedByName"))) %>
+                                                    · <%# Eval("CreatedOn", "{0:dd-MMM-yyyy HH:mm}") %>
+                                                </div>
+                                                <div class="chat-text"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("CommentText"))) %></div>
+                                            </div>
+                                        </div>
+                                    </ItemTemplate>
+                                </asp:Repeater>
+                            </div>
+                            <asp:Panel ID="pnlChatCompose" runat="server" CssClass="chat-compose">
+                                <asp:TextBox ID="txtComment" runat="server" CssClass="form-control"
+                                    TextMode="MultiLine" Rows="3"
+                                    placeholder="Write a message..." MaxLength="1000" />
+                                <asp:CheckBox ID="chkInternal" runat="server" Text="Internal note" />
+                                <asp:Button ID="btnAddComment" runat="server" Text="Send"
+                                    CssClass="btn btn-primary btn-sm" style="margin-top: 8px;"
+                                    OnClick="btnAddComment_Click" />
+                            </asp:Panel>
                         </div>
-
-                        <!-- Comments List -->
-                        <asp:Repeater ID="rptComments" runat="server">
-                            <HeaderTemplate>
-                                <div class="section-title">Comments</div>
-                            </HeaderTemplate>
-                            <ItemTemplate>
-                                <div style="background: #f8f9fa; border-left: 3px solid
-                                    <%# Eval("IsInternal").ToString() == "True" ? "#ffc107" : "#007bff" %>;
-                                    padding: 10px; margin-bottom: 8px; border-radius: 2px;">
-                                    <div style="font-size: 12px; color: #666;">
-                                        <strong><%# Eval("CreatedByName") %></strong>
-                                        on <%# Eval("CreatedOn", "{0:dd-MMM-yyyy HH:mm}") %>
-                                        <%# Eval("IsInternal").ToString() == "True"
-                                            ? " <span style='color:#856404;'>(Internal)</span>" : "" %>
-                                    </div>
-                                    <div style="margin-top: 4px; font-size: 13px;">
-                                        <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("CommentText"))) %>
-                                    </div>
-                                </div>
-                            </ItemTemplate>
-                        </asp:Repeater>
 
                         <!-- Approvals -->
                         <asp:Repeater ID="rptApprovals" runat="server">
                             <HeaderTemplate>
+                                <div class="detail-section section-approval">
                                 <div class="section-title">Approval History</div>
                             </HeaderTemplate>
+                            <FooterTemplate>
+                                </div>
+                            </FooterTemplate>
                             <ItemTemplate>
                                 <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 2px;">
                                     <div style="font-size: 12px; color: #666;">
-                                        <strong><%# Eval("ApprovalLevel") %></strong> —
-                                        <%# Eval("ApproverName") %> —
+                                        <strong><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalLevel"))) %></strong> —
+                                        <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApproverName"))) %> —
                                         <span class="label label-<%# Eval("ApprovalStatus").ToString() == "Approved"
                                             ? "success" : Eval("ApprovalStatus").ToString() == "Rejected"
                                             ? "danger" : "warning" %>">
-                                            <%# Eval("ApprovalStatus") %>
+                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalStatus"))) %>
                                         </span>
                                         <%# Eval("ActionedOn") != null
                                             ? " on " + Eval("ActionedOn", "{0:dd-MMM-yyyy HH:mm}")
@@ -398,6 +847,7 @@
                         </asp:Repeater>
 
                         <!-- Audit History (GridView — semantic tabular data, §24) -->
+                        <div class="detail-section section-audit">
                         <div class="section-title">Audit Trail</div>
                         <asp:GridView ID="gvAudit" runat="server"
                             CssClass="table table-bordered table-sm audit-table"
@@ -413,9 +863,10 @@
                                 <asp:BoundField DataField="Detail" HeaderText="Detail" />
                             </Columns>
                         </asp:GridView>
+                        </div>
 
                         <!-- CSAT (only for Closed/Resolved) -->
-                        <asp:Panel ID="pnlCsat" runat="server" Visible="false">
+                        <asp:Panel ID="pnlCsat" runat="server" Visible="false" CssClass="detail-section section-csat">
                             <div class="section-title">Customer Satisfaction</div>
                             <div style="background: #f8f9fa; padding: 12px; border-radius: 4px;">
                                 <div style="display: grid; grid-template-columns: 120px 1fr; gap: 12px;">
@@ -432,8 +883,25 @@
                             </div>
                         </asp:Panel>
 
+                        <div id="itsmAttachViewer" class="attach-viewer" onclick="if (event.target === this) return itsmCloseAttachment();">
+                            <div class="attach-viewer-panel">
+                                <div class="attach-viewer-bar">
+                                    <strong id="itsmAttachTitle">Attachment</strong>
+                                    <div>
+                                        <a id="itsmAttachDownload" class="btn btn-default btn-xs" href="#">Download</a>
+                                        <button type="button" class="btn btn-default btn-xs" onclick="return itsmCloseAttachment();">Close</button>
+                                    </div>
+                                </div>
+                                <div class="attach-viewer-body">
+                                    <img id="itsmAttachImage" alt="" style="display:none;" />
+                                    <iframe id="itsmAttachFrame" title="Attachment" style="display:none;"></iframe>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Hidden fields for TicketId and RowVersion (lightweight ViewState, §13) -->
                         <asp:HiddenField ID="hfTicketId" runat="server" />
+                        <asp:HiddenField ID="hfStatusName" runat="server" />
                         <asp:HiddenField ID="hfRowVersion" runat="server" />
 
                     </asp:Panel>

@@ -67,12 +67,16 @@ BEGIN
     -- NOTE: ITSM_Agent must NOT receive:
     --   UI.ITSM_ApprovalConfig.View
     --   ITSM.ApprovalConfig.Manage
+    --   UI.ITSM_SlaConfig.View
+    --   ITSM.SlaConfig.Manage
 END
 GO
 
 -- ============================================================================
 -- ITSMAdmin Role (RoleId = 18)
--- Permissions: all 6 ITSM permissions
+-- Permissions: ITSM navigation, ticket view, approval config, and SLA config.
+-- SLA keys are also registered by itsm_r7_sla_tat.sql. Both scripts are
+-- idempotent and grant ITSMAdmin only.
 -- ============================================================================
 
 DECLARE @AdminRoleId INT;
@@ -144,6 +148,28 @@ BEGIN
     BEGIN
         INSERT INTO dbo.RolePermission (RoleId, PermissionId)
         SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'ITSM.ApprovalConfig.Manage';
+    END
+
+    -- UI.ITSM_SlaConfig.View
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.RolePermission rp
+        INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
+        WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'UI.ITSM_SlaConfig.View'
+    )
+    BEGIN
+        INSERT INTO dbo.RolePermission (RoleId, PermissionId)
+        SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'UI.ITSM_SlaConfig.View';
+    END
+
+    -- ITSM.SlaConfig.Manage
+    IF NOT EXISTS (
+        SELECT 1 FROM dbo.RolePermission rp
+        INNER JOIN dbo.Permission p ON rp.PermissionId = p.PermissionId
+        WHERE rp.RoleId = @AdminRoleId AND p.PermissionKey = N'ITSM.SlaConfig.Manage'
+    )
+    BEGIN
+        INSERT INTO dbo.RolePermission (RoleId, PermissionId)
+        SELECT @AdminRoleId, PermissionId FROM dbo.Permission WHERE PermissionKey = N'ITSM.SlaConfig.Manage';
     END
 END
 GO

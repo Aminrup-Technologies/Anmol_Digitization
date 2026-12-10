@@ -1,6 +1,6 @@
 using System;
 using System.Data.Entity;
-using System.Data.SqlClient;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Text;
@@ -16,7 +16,8 @@ namespace AnmolDristi.ITSM.BLL
     /// Why: Ticket tenant must be immutable; live Requester.CompanyId can change in HRMS.
     /// When: 2026-08-22
     /// What: Resolve legacy BranchId (MST_Branch.Branch_ID) → MST_Branch.Id for
-    ///       Tickets.BranchId FK and DispatchService routing. Resolve PlantId
+    ///       Tickets.BranchId FK (reporting; Phase E routing is company-wide and
+    ///       no longer uses branch). Resolve PlantId
     ///       deterministically — return NULL when PlantID_ID maps to multiple
     ///       MST_Plant rows (ambiguous) or zero rows (missing).
     /// Why: MST_UserMaster.BranchId stores legacy Branch_ID (not MST_Branch.Id).
@@ -33,6 +34,20 @@ namespace AnmolDristi.ITSM.BLL
     ///      Manager/ITHead approval rows are created only when the request
     ///      type flags are enabled. Supports: Manager-only, ITHead-only,
     ///      both, or neither.
+    /// When: 2026-11-30
+    /// What: WHO-1 seeding via ApprovalAuthorityRules.ResolveSeedingFlags.
+    /// Why: SR Manager = ReportingManagerCode; CR never seeds Reporting Manager
+    ///      and uses IT Head/HOD instead (including misconfigured CR Manager flag).
+    /// When: 2026-12-04
+    /// What: Phase E company-wide dispatch; unroutable create throws before
+    ///      ticket-number generation and persistence.
+    /// Why: A ticket must always have an eligible agent, group, or company
+    ///      default group; no partial records on a routing configuration gap.
+    /// When: 2026-12-07
+    /// What: The ticket-created notice returns before building its body when
+    ///       ItsmNotification.TicketUrl is null (missing or invalid ITSM origin).
+    /// Why: An unusable origin must not produce an empty link; ticket creation
+    ///      itself still commits.
     /// </summary>
     public class TicketService
     {
@@ -41,9 +56,6 @@ namespace AnmolDristi.ITSM.BLL
 
         private readonly DispatchService _dispatchService =
             new DispatchService();
-
-        private readonly SlaService _slaService =
-            new SlaService();
 
         /// <summary>
         /// Creates a ticket: resolves requester context, priority, assignee,
@@ -112,6 +124,12 @@ namespace AnmolDristi.ITSM.BLL
                                 "Requester has no CompanyId on MST_UserMaster; ticket creation is blocked for tenant isolation.");
                         }
 
+                        if (requester.EmployeeStatus != "Active")
+                        {
+                            throw new InvalidOperationException(
+                                "Only an active employee can create a ticket.");
+                        }
+
                         var branch = context.Branches
                             .AsNoTracking()
                             .FirstOrDefault(b => b.Branch_ID == requester.BranchId);
@@ -142,16 +160,33 @@ namespace AnmolDristi.ITSM.BLL
                         }
 
                         var priorityId = _priorityService.CalculatePriorityId(impactId, urgencyId);
-                        var priority = context.Priorities
-                            .AsNoTracking()
-                            .FirstOrDefault(p => p.Id == priorityId);
-                        var resolutionHours = priority != null ? priority.SlaResolutionHours : 0;
                         var createdOn = DateTime.Now;
 
-                        var sla = _slaService.CalculateSla(
-                            requester.BranchId, createdOn, resolutionHours);
-                        var assigneeCode = _dispatchService.ResolveAssignee(
-                            resolvedBranchId, categoryId, subCategoryId, itemId);
+                        // R7: do not call legacy SlaService (wall-clock / VMS branch key).
+                        // Due dates come only from bound TicketSlaClock rows.
+                        // When: 2026-12-04 (Phase E)
+                        // What: Company-wide dispatch — branch is NOT a routing input.
+                        //       Agent eligibility (Active, same company) is evaluated
+                        //       inside ResolveDispatch, so the old post-hoc
+                        //       soft-unassign block is removed. An unroutable result
+                        //       throws here, before GenerateTicketNumber and before
+                        //       any SaveChanges, so no ticket, number, approval or
+                        //       audit row is written.
+                        // Why:  A ticket with no destination must not be created
+                        //       silently unrouted. Tickets.BranchId is still stored
+                        //       (resolvedBranchId) for reporting only.
+                        var dispatch = DispatchService.ResolveDispatch(
+                            context,
+                            requester.CompanyId.Value,
+                            categoryId,
+                            subCategoryId,
+                            itemId);
+                        if (!dispatch.IsRoutable)
+                        {
+                            throw new InvalidOperationException(dispatch.ConfigurationError);
+                        }
+
+                        var assigneeCode = dispatch.AssigneeCode;
                         OnEnd(onStageEnd, "Priority/SLA/dispatch");
 
                         // ── Ticket number generation ──────────────────────────
@@ -160,11 +195,53 @@ namespace AnmolDristi.ITSM.BLL
                             context, requestType, createdOn);
                         OnEnd(onStageEnd, "Ticket number generation");
 
-                        // ── Status resolution ─────────────────────────────────
-                        var requiresManagerApproval = requestType.RequiresManagerApproval;
-                        var requiresItHeadApproval = requestType.RequiresItHeadApproval;
+                        // ── Status resolution (WHO-1 seeding flags) ───────────
+                        bool seedManagerApproval;
+                        bool seedItHeadApproval;
+                        ApprovalAuthorityRules.ResolveSeedingFlags(
+                            requestType.Code,
+                            requestType.RequiresManagerApproval,
+                            requestType.RequiresItHeadApproval,
+                            out seedManagerApproval,
+                            out seedItHeadApproval);
+
+                        string itHeadCode = null;
+                        var skipDuplicateItHead = false;
+                        if (seedItHeadApproval)
+                        {
+                            itHeadCode = ResolveActiveItHead(context);
+                            var itHeadIsActive = context.UserMasters
+                                .AsNoTracking()
+                                .Any(u => u.EmployeeCode == itHeadCode && u.EmployeeStatus == "Active");
+                            if (!itHeadIsActive)
+                            {
+                                throw new InvalidOperationException(
+                                    "IT Head approval is enabled for this request type, "
+                                    + "but no active IT Head approver is configured. "
+                                    + "Please contact an ITSM administrator.");
+                            }
+
+                            if (string.Equals(
+                                requester.EmployeeCode,
+                                itHeadCode,
+                                StringComparison.OrdinalIgnoreCase))
+                            {
+                                throw new InvalidOperationException(
+                                    "Requester cannot be the IT Head approver on their own ticket.");
+                            }
+
+                            if (seedManagerApproval
+                                && string.Equals(
+                                    requester.ReportingManagerCode,
+                                    itHeadCode,
+                                    StringComparison.OrdinalIgnoreCase))
+                            {
+                                skipDuplicateItHead = true;
+                            }
+                        }
+
                         var statusId = ResolveInitialStatusId(
-                            context, requiresManagerApproval || requiresItHeadApproval);
+                            context, seedManagerApproval || seedItHeadApproval);
 
                         // ── Ticket persist (SaveChanges) ──────────────────────
                         var ticket = new Ticket
@@ -175,6 +252,7 @@ namespace AnmolDristi.ITSM.BLL
                             Description = description,
                             RequesterCode = requester.EmployeeCode,
                             AssigneeCode = assigneeCode,
+                            SupportGroupId = dispatch.SupportGroupId,
                             PlantId = resolvedPlantId,
                             BranchId = resolvedBranchId,
                             CompanyId = requester.CompanyId,
@@ -195,15 +273,22 @@ namespace AnmolDristi.ITSM.BLL
                         OnEnd(onStageEnd, "Ticket persist (SaveChanges)");
 
                         // ── Audit log ────────────────────────────────────────
+                        var createDetail = ticket.TicketNumber;
+                        if (skipDuplicateItHead)
+                        {
+                            createDetail = ticket.TicketNumber
+                                + "; IT Head row skipped because that employee is already the Manager approver.";
+                        }
+
                         context.TicketAuditLogs.Add(new TicketAuditLog
                         {
                             TicketId = ticket.Id,
                             CompanyId = ticket.CompanyId.Value,
                             ActionType = "Created",
                             OldValue = null,
-                            NewValue = (requiresManagerApproval || requiresItHeadApproval)
+                            NewValue = (seedManagerApproval || seedItHeadApproval)
                                 ? "Pending Approval" : "New",
-                            Detail = ticket.TicketNumber,
+                            Detail = createDetail,
                             ActorCode = requester.EmployeeCode,
                             ActionedOn = createdOn
                         });
@@ -211,8 +296,8 @@ namespace AnmolDristi.ITSM.BLL
                         context.SaveChanges();
                         OnEnd(onStageEnd, "Audit log (SaveChanges)");
 
-                        // ── Manager approval row ──────────────────────────────
-                        if (requiresManagerApproval)
+                        // ── Manager approval row (SR / non-CR WHO-1) ──────────
+                        if (seedManagerApproval)
                         {
                             if (string.IsNullOrWhiteSpace(requester.ReportingManagerCode))
                             {
@@ -241,26 +326,18 @@ namespace AnmolDristi.ITSM.BLL
                             OnBegin(onStageBegin, "Manager approval (SaveChanges)");
                             context.SaveChanges();
                             OnEnd(onStageEnd, "Manager approval (SaveChanges)");
+                            ItsmNotification.EnqueueForEmployee(
+                                context,
+                                ticket.Id,
+                                requester.ReportingManagerCode,
+                                "ITSM Approval Requested: " + ticket.TicketNumber,
+                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.");
                         }
 
-                        // ── IT Head approval row ─────────────────────────────
-                        if (requiresItHeadApproval)
+                        // ── IT Head approval row (CR WHO-1 / flag-driven) ─────
+                        if (seedItHeadApproval && !skipDuplicateItHead)
                         {
                             OnBegin(onStageBegin, "IT Head approval");
-                            var itHeadCode = ResolveActiveItHead(context);
-                            var itHeadEmployee = context.UserMasters
-                                .AsNoTracking()
-                                .FirstOrDefault(u => u.EmployeeCode == itHeadCode
-                                                     && u.EmployeeStatus == "Active");
-
-                            if (itHeadEmployee == null)
-                            {
-                                throw new InvalidOperationException(
-                                    "IT Head approval is enabled for this request type, "
-                                    + "but no active IT Head approver is configured. "
-                                    + "Please contact an ITSM administrator.");
-                            }
-
                             context.TicketApprovals.Add(new TicketApproval
                             {
                                 TicketId = ticket.Id,
@@ -272,14 +349,58 @@ namespace AnmolDristi.ITSM.BLL
                             OnBegin(onStageBegin, "IT Head approval (SaveChanges)");
                             context.SaveChanges();
                             OnEnd(onStageEnd, "IT Head approval (SaveChanges)");
+                            ItsmNotification.EnqueueForEmployee(
+                                context,
+                                ticket.Id,
+                                itHeadCode,
+                                "ITSM Approval Requested: " + ticket.TicketNumber,
+                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.");
                             OnEnd(onStageEnd, "IT Head approval");
+                        }
+
+                        // ── R7 SLA clocks (Response + Resolution) ────────────
+                        OnBegin(onStageBegin, "SLA clock bind");
+                        var clocksBound = new SlaClockService()
+                            .BindClocksForNewTicket(context, ticket, createdOn);
+                        OnEnd(onStageEnd, "SLA clock bind");
+
+                        DateTime? notifyStart = null;
+                        DateTime? notifyDue = null;
+                        if (clocksBound)
+                        {
+                            var resolutionClock = context.TicketSlaClocks
+                                .AsNoTracking()
+                                .FirstOrDefault(c =>
+                                    c.TicketId == ticket.Id
+                                    && c.MetricCode == SlaMetricDefinition.Resolution);
+                            if (resolutionClock != null)
+                            {
+                                notifyStart = resolutionClock.ClockStart;
+                                notifyDue = resolutionClock.TargetDue;
+                            }
+                        }
+                        else
+                        {
+                            // Auditable no-policy: never invent a legacy due date.
+                            context.TicketAuditLogs.Add(new TicketAuditLog
+                            {
+                                TicketId = ticket.Id,
+                                CompanyId = ticket.CompanyId.Value,
+                                ActionType = "SlaNoPolicy",
+                                OldValue = null,
+                                NewValue = "Unbound",
+                                Detail = "No applicable R7 SLA policy/calendar; clocks not bound. Legacy SlaService due date suppressed.",
+                                ActorCode = requester.EmployeeCode,
+                                ActionedOn = createdOn
+                            });
+                            context.SaveChanges();
                         }
 
                         // ── Notification queue ───────────────────────────────
                         OnBegin(onStageBegin, "Notification queue");
                         EnqueueTicketCreatedNotification(
                             context, ticket, requester, assigneeCode,
-                            sla.SlaStartTime, sla.DueDate);
+                            notifyStart, notifyDue);
                         OnEnd(onStageEnd, "Notification queue");
 
                         // ── Transaction commit ───────────────────────────────
@@ -447,8 +568,8 @@ namespace AnmolDristi.ITSM.BLL
             Ticket ticket,
             UserMaster requester,
             string assigneeCode,
-            DateTime slaStartTime,
-            DateTime slaDueDate)
+            DateTime? slaStartTime,
+            DateTime? slaDueDate)
         {
             var recipientEmail = requester.Email;
             var recipientName = requester.EmployeeName;
@@ -472,13 +593,31 @@ namespace AnmolDristi.ITSM.BLL
                 return;
             }
 
-            var ticketLink = "~/ITSM/UI/TicketDetail.aspx?id=" + ticket.Id;
+            var ticketLink = ItsmNotification.TicketUrl(ticket.Id);
+            if (ticketLink == null)
+            {
+                // Fail closed: no usable ITSM origin means no notice and never an
+                // empty link. The ticket and its transaction are unaffected.
+                Trace.TraceWarning(
+                    "ITSM ticket-created notification skipped for ticket " + ticket.Id
+                    + ". " + ItsmNotification.OriginSettingName
+                    + " is missing or is not a valid absolute http or https origin.");
+                return;
+            }
+
             var body = new StringBuilder();
             body.Append("<p>A new ITSM ticket has been created.</p>");
             body.Append("<p><strong>Ticket:</strong> ").Append(ticket.TicketNumber).Append("<br/>");
             body.Append("<strong>Title:</strong> ").Append(System.Net.WebUtility.HtmlEncode(ticket.Title)).Append("<br/>");
-            body.Append("<strong>SLA Start:</strong> ").Append(slaStartTime.ToString("dd-MMM-yyyy HH:mm")).Append("<br/>");
-            body.Append("<strong>SLA Due:</strong> ").Append(slaDueDate.ToString("dd-MMM-yyyy HH:mm"));
+            if (slaStartTime.HasValue && slaDueDate.HasValue)
+            {
+                body.Append("<strong>SLA Start:</strong> ").Append(slaStartTime.Value.ToString("dd-MMM-yyyy HH:mm")).Append("<br/>");
+                body.Append("<strong>SLA Due:</strong> ").Append(slaDueDate.Value.ToString("dd-MMM-yyyy HH:mm"));
+            }
+            else
+            {
+                body.Append("<strong>SLA:</strong> Not configured (no applicable R7 policy)");
+            }
             body.Append("</p>");
             body.Append("<p><a href=\"").Append(ticketLink).Append("\">View ticket</a></p>");
             body.Append("<hr />");
@@ -488,19 +627,13 @@ namespace AnmolDristi.ITSM.BLL
             body.Append("To view or update this ticket, use the link above.");
             body.Append("</p>");
 
-            const string sql = @"
-INSERT INTO dbo.NotificationQueue
-    (FormSubmissionId, EscalationLevel, RecipientEmail, RecipientName, Subject, Body, NotificationType, Status, SourceModule)
-VALUES
-    (@FormSubmissionId, 0, @RecipientEmail, @RecipientName, @Subject, @Body, 'Email', 'Pending', 'ITSM')";
-
-            context.Database.ExecuteSqlCommand(
-                sql,
-                new SqlParameter("@FormSubmissionId", ticket.Id),
-                new SqlParameter("@RecipientEmail", recipientEmail),
-                new SqlParameter("@RecipientName", (object)recipientName ?? DBNull.Value),
-                new SqlParameter("@Subject", "ITSM Ticket Created: " + ticket.TicketNumber),
-                new SqlParameter("@Body", body.ToString()));
+            ItsmNotification.Enqueue(
+                context,
+                ticket.Id,
+                recipientEmail,
+                recipientName,
+                "ITSM Ticket Created: " + ticket.TicketNumber,
+                body.ToString());
         }
     }
 }

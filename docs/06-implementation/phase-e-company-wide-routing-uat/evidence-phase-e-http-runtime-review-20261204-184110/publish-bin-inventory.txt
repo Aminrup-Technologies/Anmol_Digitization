@@ -1,0 +1,43 @@
+
+Name                                                    Length LastWriteTime
+----                                                    ------ -------------
+AnmolDristi.dll                                        3614720 04-12-2026 18:38:15
+App_global.asax.compiled                                   287 04-12-2026 18:38:35
+App_global.asax.dll                                       4096 04-12-2026 18:38:35
+BouncyCastle.Cryptography.dll                          4694688 04-12-2026 18:37:54
+ClosedXML.dll                                          1103872 04-12-2026 18:37:55
+CsvHelper.dll                                           225792 04-12-2026 18:37:55
+DocumentFormat.OpenXml.dll                             5697824 04-12-2026 18:37:55
+EntityFramework.dll                                    4991352 04-12-2026 18:37:56
+EntityFramework.SqlServer.dll                           591752 04-12-2026 18:37:56
+EPPlus.dll                                             1299456 04-12-2026 18:37:56
+ExcelNumberFormat.dll                                    27136 04-12-2026 18:37:56
+FastMember.dll                                           23552 04-12-2026 18:37:56
+Interop.zkemkeeper.dll                                   67584 04-12-2026 18:38:10
+itextsharp.dll                                         2631888 04-12-2026 18:37:58
+Microsoft.AI.Agent.Intercept.dll                       1957624 04-12-2026 18:37:56
+Microsoft.AI.DependencyCollector.dll                    147504 04-12-2026 18:37:56
+Microsoft.AI.PerfCounterCollector.dll                   213040 04-12-2026 18:37:57
+Microsoft.AI.ServerTelemetryChannel.dll                 113416 04-12-2026 18:37:57
+Microsoft.AI.Web.dll                                     95280 04-12-2026 18:37:57
+Microsoft.AI.WindowsServer.dll                          116792 04-12-2026 18:37:57
+Microsoft.ApplicationInsights.dll                       386488 04-12-2026 18:37:56
+Microsoft.ApplicationInsights.NLogTarget.dll             25120 04-12-2026 18:37:56
+Microsoft.Bcl.AsyncInterfaces.dll                        26904 04-12-2026 18:37:57
+Microsoft.Bcl.HashCode.dll                               23424 04-12-2026 18:37:57
+Microsoft.CodeDom.Providers.DotNetCompilerPlatform.dll   29344 04-12-2026 18:37:57
+Newtonsoft.Json.dll                                     711952 04-12-2026 18:37:58
+NLog.config                                               1409 04-12-2026 18:37:48
+NLog.dll                                                967680 04-12-2026 18:37:57
+QRCoder.dll                                             197120 04-12-2026 18:37:58
+roslyn                                                         04-12-2026 18:38:43
+System.Buffers.dll                                       20856 04-12-2026 18:37:58
+System.Diagnostics.DiagnosticSource.dll                  98184 04-12-2026 18:37:58
+System.IO.FileSystem.Primitives.dll                      22784 04-12-2026 18:37:58
+System.IO.Packaging.dll                                  51920 04-12-2026 18:37:58
+System.Memory.dll                                       141184 04-12-2026 18:37:58
+System.Numerics.Vectors.dll                             115856 04-12-2026 18:37:58
+System.Runtime.CompilerServices.Unsafe.dll               16768 04-12-2026 18:37:58
+System.Threading.Tasks.Extensions.dll                    25984 04-12-2026 18:37:58
+
+

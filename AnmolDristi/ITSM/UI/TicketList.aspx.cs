@@ -1,9 +1,9 @@
 // ========================================================================
 // When: 2026-08-21
-// What: Session gate WORKMAN+USERID+BRANCH. MyTickets/Approvals/branch
-//       lookup no longer use actor CompanyId. Queues stay DTO-bound.
-// Why: Shared-service queues must not be restricted by agent company.
-//      Session CompanyID is not the authentication model.
+// What: Session gate WORKMAN+USERID+BRANCH. Queues stay DTO-bound and
+//       are limited to the actor's MST_UserMaster.CompanyId, including Open.
+// Why: Ticket.CompanyId is the tenant. The employee code is the only
+//      identity passed in. Session CompanyID is not the authorization source.
 // When: 2026-08-25
 // What: Centralized server-side authorization for every queue operation.
 //       BindQueue() is the single chokepoint — it validates the active
@@ -12,11 +12,29 @@
 // Why:  Hidden tabs must not be invocable via crafted postback.
 //       The security boundary is the authorization check inside BindQueue,
 //       not the HTML/server-control visibility.
+// When: 2026-12-01
+// What: AUTH-1 — Approvals tab when ITSM.Approval.View OR company-scoped
+//       pending ApproverCode rows (ApprovalQueueVisibilityRules). Queue
+//       contents stay GetApprovalQueue (own pending only).
+// Why: Mapped L1 could approve by id but could not discover the tab.
+// When: 2026-12-08 (Decision B)
+// What: My Queue tab is always available; BindQueue still calls only
+//       GetAgentQueue (assigned-to-me). All Open still requires
+//       ITSM.Queue.View. Default tab stays MyTickets when the actor lacks
+//       Queue.View so requesters are not redirected into an empty agent view.
+// Why: Assignees must discover their own tickets without general queue access.
+// When: 2026-12-08 (Gate 1 review / M-3)
+// What: My Queue actor identity is Session["WORKMAN"] only. BindQueue never
+//       reads an actor code from query string, form fields, or filter
+//       AssigneeCode. The BLL trusts the Session-derived actorCode and cannot
+//       independently authenticate without System.Web.
 // ========================================================================
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -54,29 +72,37 @@ namespace AnmolDristi.ITSM.UI
         /// Sets server-side visibility on agent/approval tabs based on
         /// RBAC permissions. UI visibility is NOT the security boundary —
         /// each service method enforces its own predicate independently.
-        /// ITSM.Queue.View gates My Queue and All Open.
-        /// ITSM.Approval.View gates Pending Approvals.
+        /// Decision B: My Queue is always visible (GetAgentQueue = own
+        /// assignments only). ITSM.Queue.View still gates All Open.
+        /// AUTH-1: Pending Approvals when ITSM.Approval.View OR the actor
+        /// has company-scoped pending ApproverCode rows. Role alone does not.
         /// My Tickets is visible to all authenticated employees.
         /// </summary>
         private void ApplyTabVisibility()
         {
             bool hasQueueView = HasPermission("ITSM.Queue.View");
-            bool hasApprovalView = HasPermission("ITSM.Approval.View");
+            bool canAccessApprovals = CanAccessApprovalsTab();
 
-            tabMyQueue.Visible = hasQueueView;
+            // Decision B: assigned-to-me discovery without general Queue.View.
+            tabMyQueue.Visible = true;
             tabAllOpen.Visible = hasQueueView;
+            // R6 group unclaimed queue — service filters by membership.
+            // Digitization mapped-agent unassigned queue is also shown here.
+            tabUnassigned.Visible = true;
             tabMyTickets.Visible = true; // all authenticated employees
-            tabApprovals.Visible = hasApprovalView;
+            tabApprovals.Visible = canAccessApprovals;
         }
 
         /// <summary>
         /// Returns the default tab based on what is actually visible.
-        /// Agents see My Queue; normal employees see My Tickets.
+        /// Agents with Queue.View land on My Queue; others keep My Tickets
+        /// (Decision B does not force requesters into the assignment tab).
         /// </summary>
         private string GetDefaultTab()
         {
-            if (tabMyQueue.Visible) return "MyQueue";
+            if (HasPermission("ITSM.Queue.View") && tabMyQueue.Visible) return "MyQueue";
             if (tabMyTickets.Visible) return "MyTickets";
+            if (tabMyQueue.Visible) return "MyQueue";
             if (tabAllOpen.Visible) return "AllOpen";
             if (tabApprovals.Visible) return "Approvals";
             return "MyTickets";
@@ -85,6 +111,12 @@ namespace AnmolDristi.ITSM.UI
         protected void lnkMyQueue_Click(object sender, EventArgs e)
         {
             SetActiveTab("MyQueue");
+            BindQueue();
+        }
+
+        protected void lnkUnassigned_Click(object sender, EventArgs e)
+        {
+            SetActiveTab("Unassigned");
             BindQueue();
         }
 
@@ -131,6 +163,24 @@ namespace AnmolDristi.ITSM.UI
             BindQueue();
         }
 
+        protected string FormatSlaCell(object dueObj, object stateObj)
+        {
+            var state = stateObj == null ? null : Convert.ToString(stateObj);
+            if (string.IsNullOrEmpty(state) || state == "Unbound")
+            {
+                return "—";
+            }
+
+            if (dueObj == null || dueObj == DBNull.Value)
+            {
+                return System.Web.HttpUtility.HtmlEncode(state);
+            }
+
+            var due = Convert.ToDateTime(dueObj);
+            return System.Web.HttpUtility.HtmlEncode(
+                state + " · " + due.ToString("dd-MMM HH:mm"));
+        }
+
         protected void gvTickets_RowDataBound(object sender, GridViewRowEventArgs e)
         {
             if (e.Row.RowType != DataControlRowType.DataRow)
@@ -138,10 +188,16 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            var item = e.Row.DataItem as TicketListItemDto;
+            if (item == null)
+            {
+                return;
+            }
+
             var lblPriority = e.Row.FindControl("lblPriorityBadge") as Label;
             if (lblPriority != null)
             {
-                var priorityName = lblPriority.Text.Trim().ToUpper();
+                var priorityName = (item.PriorityName ?? string.Empty).Trim().ToUpper();
                 if (priorityName.Contains("P1") || priorityName.Contains("CRITICAL"))
                 {
                     lblPriority.CssClass = "badge-priority badge-p1";
@@ -163,8 +219,31 @@ namespace AnmolDristi.ITSM.UI
             var lblStatus = e.Row.FindControl("lblStatusBadge") as Label;
             if (lblStatus != null)
             {
-                var statusName = lblStatus.Text.Trim().ToLower().Replace(" ", "-");
-                lblStatus.CssClass = "badge-status badge-" + statusName;
+                lblStatus.CssClass = StatusCss(item.StatusName);
+            }
+        }
+
+        private static string StatusCss(string statusName)
+        {
+            switch (statusName)
+            {
+                case "New":
+                    return "badge-status badge-queue";
+                case "In Progress":
+                    return "badge-status badge-progress";
+                case "Resolved":
+                    return "badge-status badge-resolved";
+                case "Closed":
+                    return "badge-status badge-closed";
+                case "Pending Approval":
+                    return "badge-status badge-pending";
+                case "On Hold":
+                    return "badge-status badge-hold";
+                case "Cancelled":
+                case "Rejected":
+                    return "badge-status badge-cancelled";
+                default:
+                    return "badge-status";
             }
         }
 
@@ -172,6 +251,7 @@ namespace AnmolDristi.ITSM.UI
         {
             ViewState[VS_ACTIVE_TAB] = tab;
             lnkMyQueue.CssClass = tab == "MyQueue" ? "active" : "";
+            lnkUnassigned.CssClass = tab == "Unassigned" ? "active" : "";
             lnkAllOpen.CssClass = tab == "AllOpen" ? "active" : "";
             lnkMyTickets.CssClass = tab == "MyTickets" ? "active" : "";
             lnkApprovals.CssClass = tab == "Approvals" ? "active" : "";
@@ -192,15 +272,43 @@ namespace AnmolDristi.ITSM.UI
             switch (tab)
             {
                 case "MyQueue":
+                    // Decision B: always authorized; GetAgentQueue scopes to
+                    // the actor's own AssigneeCode (no general queue widen).
+                    return true;
                 case "AllOpen":
                     return HasPermission("ITSM.Queue.View");
                 case "Approvals":
-                    return HasPermission("ITSM.Approval.View");
+                    return CanAccessApprovalsTab();
+                case "Unassigned":
                 case "MyTickets":
-                    return true; // all authenticated employees
+                    return true; // membership / requester predicates are in BLL
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// AUTH-1: Approval.View (admin) or pending mapped ApproverCode in
+        /// the actor company. Does not grant Agent/Queue view or approve-all.
+        /// No broad catch — failures surface like other BLL calls on this page.
+        /// </summary>
+        private bool CanAccessApprovalsTab()
+        {
+            bool hasApprovalView = HasPermission("ITSM.Approval.View");
+            if (hasApprovalView)
+            {
+                return true;
+            }
+
+            var workman = Session["WORKMAN"] as string;
+            if (string.IsNullOrWhiteSpace(workman))
+            {
+                return false;
+            }
+
+            return ApprovalQueueVisibilityRules.CanAccessApprovalsTab(
+                hasApprovalViewPermission: false,
+                hasPendingMappedApprovals: new TicketListService().HasPendingApprovals(workman));
         }
 
         private TicketListFilter BuildFilter()
@@ -265,6 +373,8 @@ namespace AnmolDristi.ITSM.UI
 
             try
             {
+                // Established auth boundary for ITSM pages: Session WORKMAN.
+                // Do not substitute query-string / form employee codes here.
                 var workman = Session["WORKMAN"].ToString();
                 var filter = BuildFilter();
                 var service = new TicketListService();
@@ -272,10 +382,18 @@ namespace AnmolDristi.ITSM.UI
                 switch (tab)
                 {
                     case "MyQueue":
+                        // M-3: actor = Session WORKMAN only; BuildFilter never
+                        // sets AssigneeCode. BLL still rejects a mismatched
+                        // AssigneeCode if a future caller invents one.
                         gvTickets.DataSource = service.GetAgentQueue(workman, filter);
                         break;
+                    case "Unassigned":
+                        gvTickets.DataSource = MergeUnassignedQueues(
+                            service.GetMappedUnassignedQueue(workman, filter),
+                            service.GetGroupUnassignedQueue(workman, filter));
+                        break;
                     case "AllOpen":
-                        gvTickets.DataSource = service.GetOpenQueue(filter);
+                        gvTickets.DataSource = service.GetOpenQueue(workman, filter);
                         break;
                     case "MyTickets":
                         gvTickets.DataSource = service.GetMyTickets(workman, filter);
@@ -296,10 +414,46 @@ namespace AnmolDristi.ITSM.UI
                     lblTicketCount.Text = dataSource.Count + " ticket(s)";
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                ShowMessage("Error loading ticket queue: " + ex.Message, false);
+                ShowMessage("The ticket queue could not be loaded.", false);
             }
+        }
+
+        /// <summary>
+        /// Union Digitization mapped-agent queue with R6 group-membership
+        /// queue, deduped by ticket Id, keeping R4 sort order.
+        /// </summary>
+        private static List<TicketListItemDto> MergeUnassignedQueues(
+            List<TicketListItemDto> mapped,
+            List<TicketListItemDto> group)
+        {
+            var rows = new List<TicketListItemDto>();
+            var seen = new HashSet<int>();
+
+            foreach (var source in new[] { mapped, group })
+            {
+                if (source == null)
+                {
+                    continue;
+                }
+
+                foreach (var row in source)
+                {
+                    if (row == null || !seen.Add(row.Id))
+                    {
+                        continue;
+                    }
+
+                    rows.Add(row);
+                }
+            }
+
+            return rows
+                .OrderBy(t => t.PrioritySortOrder)
+                .ThenByDescending(t => t.CreatedOn)
+                .ThenByDescending(t => t.Id)
+                .ToList();
         }
 
         private void BindFilterLookups()
@@ -333,7 +487,7 @@ namespace AnmolDristi.ITSM.UI
 
         private void ShowMessage(string message, bool success)
         {
-            lblMessage.Text = message;
+            lblMessage.Text = System.Web.HttpUtility.HtmlEncode(message);
             lblMessage.ForeColor = success ? Color.Green : Color.Red;
         }
     }

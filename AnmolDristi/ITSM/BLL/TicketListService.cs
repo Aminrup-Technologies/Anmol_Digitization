@@ -1,9 +1,22 @@
 // ========================================================================
+// When: 2026-12-04
+// What: Phase E — GetMappedUnassignedQueue is company-scoped (agent mappings
+//       joined to MST_UserMaster eligibility); SupportMapping.BranchId and
+//       ticket.BranchId are no longer used to resolve the mapped agent.
+// Why: Owner-confirmed company-wide routing; branch is retired from routing.
+// ========================================================================
+// When: 2026-11-25
+// What: Apply the approved R4 queue order consistently and add a stable
+//       ticket-ID tie-breaker after priority and creation timestamp.
+// Why: Equal-priority/equal-time tickets must not jump between pages or
+//      queue views. Sort in the query before materializing the result.
+// ========================================================================
 // When: 2026-08-21
-// What: Removed actor/requester CompanyId from MyTickets, Approvals,
-//       GetBranches, GetActiveAgents. Queues stay AsNoTracking + Select.
-// Why: Shared-service queues and assignment must not be scoped by the
-//      agent's current CompanyId. Ticket.CompanyId is tenant ownership.
+// What: Queue reads stay AsNoTracking projections and require the actor's
+//       MST_UserMaster.CompanyId. Open is company-scoped. A missing company
+//       returns no rows.
+// Why: Ticket.CompanyId is the tenant. D-1 does not authorize a shared
+//      cross-company Open queue.
 // ========================================================================
 
 using System;
@@ -32,6 +45,15 @@ namespace AnmolDristi.ITSM.BLL
         public int PrioritySortOrder { get; set; }
         public string RequesterCode { get; set; }
         public string AssigneeCode { get; set; }
+        public int BranchId { get; set; }
+        public int CategoryId { get; set; }
+        public int SubCategoryId { get; set; }
+        public int? ItemId { get; set; }
+        public int? SupportGroupId { get; set; }
+        public int? CompanyId { get; set; }
+        /// <summary>R7 Resolution clock due (null when unbound).</summary>
+        public DateTime? SlaResolutionDue { get; set; }
+        public string SlaResolutionState { get; set; }
     }
 
     public class TicketListFilter
@@ -39,10 +61,12 @@ namespace AnmolDristi.ITSM.BLL
         public int? StatusId { get; set; }
         public int? RequestTypeId { get; set; }
         public int? BranchId { get; set; }
+        public List<int> BranchIds { get; set; }
         public string AssigneeCode { get; set; }
         public string SearchText { get; set; }
         public int? PriorityId { get; set; }
         public bool OpenOnly { get; set; }
+        public bool UnassignedOnly { get; set; }
     }
 
     public class LookupItemDto
@@ -58,29 +82,73 @@ namespace AnmolDristi.ITSM.BLL
     }
 
     /// <summary>
-    /// Agent queues are tenant-agnostic (shared services). Ticket-level
-    /// authorization is enforced on detail and mutation, not on queue listing.
+    /// Every queue is limited to Ticket.CompanyId for the actor's current
+    /// MST_UserMaster.CompanyId. A missing company returns no rows.
     /// </summary>
     public class TicketListService
     {
-        public List<TicketListItemDto> GetAgentQueue(string assigneeCode, TicketListFilter filter)
+        /// <summary>
+        /// Decision B / Gate 1 M-3: assigned-to-me queue for one actor.
+        /// <paramref name="actorCode"/> is the trust-root identity for this
+        /// System.Web-free BLL: production UI must pass Session["WORKMAN"]
+        /// (see TicketList.aspx.cs). A mismatched filter.AssigneeCode fails
+        /// closed to an empty list; a matching or blank filter is overwritten
+        /// to <paramref name="actorCode"/>. Does not require ITSM.Queue.View
+        /// and does not grant general queue access.
+        /// </summary>
+        /// <remarks>
+        /// Limitation: this method cannot independently authenticate
+        /// <paramref name="actorCode"/>. Any caller that supplies another
+        /// employee's code as actorCode receives that employee's assigned
+        /// open tickets (company-scoped). Independent BLL authentication is
+        /// not claimed.
+        /// </remarks>
+        public List<TicketListItemDto> GetAgentQueue(string actorCode, TicketListFilter filter)
         {
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
             if (filter == null)
             {
                 filter = new TicketListFilter();
             }
 
-            filter.AssigneeCode = assigneeCode;
+            // M-3: never trust a caller-supplied AssigneeCode override.
+            if (!TicketListAccessRules.AllowMyAssignedQueueForActor(
+                    actorCode, filter.AssigneeCode))
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            filter.AssigneeCode = actorCode;
             filter.OpenOnly = true;
 
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(BuildQueueQuery(context, filter)).ToList();
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
             }
         }
 
-        public List<TicketListItemDto> GetOpenQueue(TicketListFilter filter)
+        public List<TicketListItemDto> GetOpenQueue(string actorCode, TicketListFilter filter)
         {
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
             if (filter == null)
             {
                 filter = new TicketListFilter();
@@ -90,37 +158,250 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(BuildQueueQuery(context, filter)).ToList();
+                // Opportunistic monitor pass when the open queue is loaded.
+                new SlaMonitorService().RunMonitorPass(companyId);
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
             }
         }
 
         public List<TicketListItemDto> GetMyTickets(string requesterCode, TicketListFilter filter)
         {
+            var companyId = ItsmTenantContext.ResolveCompanyId(requesterCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
             using (var context = new ItsmDbContext())
             {
-                return SortQueue(
-                    BuildQueueQuery(context, filter)
-                        .Where(t => t.RequesterCode == requesterCode))
-                    .ToList();
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(
+                        BuildQueueQuery(context, filter, companyId)
+                            .Where(t => t.RequesterCode == requesterCode))
+                        .ToList());
             }
         }
 
-        public List<TicketListItemDto> GetApprovalQueue(string approverCode)
+        /// <summary>
+        /// AUTH-1: true when the actor has at least one Pending
+        /// TicketApprovals row on a ticket in their company. Used with
+        /// ITSM.Approval.View to open the Approvals tab without a role grant.
+        /// Does not authorize approve — CanApproveTicket still checks the row.
+        /// Company filter is an explicit Tickets join (same as GetApprovalQueue),
+        /// not a navigation null-check that could widen or client-eval.
+        /// </summary>
+        public bool HasPendingApprovals(string approverCode)
         {
+            if (string.IsNullOrWhiteSpace(approverCode))
+            {
+                return false;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(approverCode);
+            if (companyId <= 0)
+            {
+                return false;
+            }
+
             using (var context = new ItsmDbContext())
             {
                 return context.TicketApprovals
                     .AsNoTracking()
                     .Where(a => a.ApproverCode == approverCode
-                                && a.ApprovalStatus == "Pending")
+                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
                     .Join(
-                        BuildQueueQuery(context, null),
+                        context.Tickets.AsNoTracking()
+                            .Where(t => t.CompanyId == companyId),
+                        approval => approval.TicketId,
+                        ticket => ticket.Id,
+                        (approval, ticket) => approval.Id)
+                    .Any();
+            }
+        }
+
+        public List<TicketListItemDto> GetApprovalQueue(string approverCode)
+        {
+            var companyId = ItsmTenantContext.ResolveCompanyId(approverCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                // Own ApproverCode + Pending only; company via BuildQueueQuery.
+                // Admin Approval.View opens the tab but does not widen this set.
+                // Branch UI filter is intentionally not applied here — existing
+                // approval discovery is company + ApproverCode, not session branch.
+                var query = context.TicketApprovals
+                    .AsNoTracking()
+                    .Where(a => a.ApproverCode == approverCode
+                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
+                    .Join(
+                        BuildQueueQuery(context, null, companyId),
                         approval => approval.TicketId,
                         ticket => ticket.Id,
                         (approval, ticket) => ticket)
-                    .Distinct()
+                    .Distinct();
+                return SortQueue(query).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Unassigned open tickets whose company-wide dispatch cascade names this
+        /// employee as the eligible agent (Phase E: no branch). The lowest active
+        /// mapping Id wins at each step. Other agents on a duplicate row, and
+        /// inactive or cross-company agents, are not given the ticket.
+        /// </summary>
+        public List<TicketListItemDto> GetMappedUnassignedQueue(string actorCode, TicketListFilter filter)
+        {
+            if (string.IsNullOrWhiteSpace(actorCode))
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            if (filter == null)
+            {
+                filter = new TicketListFilter();
+            }
+
+            filter.OpenOnly = true;
+            filter.UnassignedOnly = true;
+            filter.AssigneeCode = null;
+
+            using (var context = new ItsmDbContext())
+            {
+                // When: 2026-12-04 (Phase E)
+                // What: Company-scoped mapped queue. Load the actor company's
+                //       active mappings joined to MST_UserMaster (agent status and
+                //       company), then resolve per ticket with the company-wide
+                //       eligible-agent cascade. No SupportMapping.BranchId filter
+                //       and no ticket.BranchId in resolution.
+                // Why:  Branch is retired from routing; an inactive or
+                //       cross-company agent must not see tickets as "mine".
+                var mappings = DispatchService.LoadCompanyIndividuals(context, companyId);
+                if (!mappings.Any(m => string.Equals(
+                        m.SupportAgentCode, actorCode, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return new List<TicketListItemDto>();
+                }
+
+                var candidates = BuildQueueQuery(context, filter, companyId).ToList();
+
+                return candidates
+                    .Where(row =>
+                    {
+                        var resolved = DispatchService.ResolveFromMappings(
+                            mappings,
+                            companyId,
+                            row.CategoryId,
+                            row.SubCategoryId,
+                            row.ItemId);
+                        return !string.IsNullOrWhiteSpace(resolved)
+                            && string.Equals(resolved.Trim(), actorCode.Trim(), StringComparison.OrdinalIgnoreCase);
+                    })
                     .OrderBy(t => t.PrioritySortOrder)
                     .ThenByDescending(t => t.CreatedOn)
+                    .ThenByDescending(t => t.Id)
+                    .ToList();
+            }
+        }
+
+        /// <summary>
+        /// R6 unclaimed group queue: open tickets with blank assignee whose
+        /// SupportGroupId lists the actor as an active member in the ticket company.
+        /// </summary>
+        public List<TicketListItemDto> GetGroupUnassignedQueue(string actorCode, TicketListFilter filter)
+        {
+            if (string.IsNullOrWhiteSpace(actorCode))
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            if (filter == null)
+            {
+                filter = new TicketListFilter();
+            }
+
+            filter.OpenOnly = true;
+
+            using (var context = new ItsmDbContext())
+            {
+                // Keep membership + ticket filters on IQueryable so EF6 emits
+                // EXISTS / join SQL before materialization (AsNoTracking + Select).
+                var membershipQuery = context.SupportGroupMembers
+                    .AsNoTracking()
+                    .Where(m => m.IsActive
+                        && m.EmployeeCode == actorCode
+                        && m.Employee != null
+                        && m.Employee.EmployeeStatus == "Active"
+                        && m.Employee.CompanyId != null
+                        && m.SupportGroup != null
+                        && m.SupportGroup.IsActive
+                        && m.SupportGroup.CompanyId == m.Employee.CompanyId.Value)
+                    .Select(m => new
+                    {
+                        m.SupportGroupId,
+                        CompanyId = m.Employee.CompanyId.Value
+                    });
+
+                var queue = BuildQueueQuery(context, filter, companyId)
+                    .Where(t => t.SupportGroupId != null
+                        && (t.AssigneeCode == null || t.AssigneeCode == "")
+                        && t.CompanyId != null
+                        && membershipQuery.Any(m =>
+                            m.SupportGroupId == t.SupportGroupId.Value
+                            && m.CompanyId == t.CompanyId.Value));
+
+                return SortQueue(queue).ToList();
+            }
+        }
+
+        /// <summary>
+        /// Active members of the ticket's support group (same company).
+        /// </summary>
+        public List<AgentLookupDto> GetGroupActiveMembers(int supportGroupId, int ticketCompanyId)
+        {
+            if (supportGroupId <= 0 || ticketCompanyId <= 0)
+            {
+                return new List<AgentLookupDto>();
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                return context.SupportGroupMembers
+                    .AsNoTracking()
+                    .Where(m => m.SupportGroupId == supportGroupId
+                        && m.IsActive
+                        && m.Employee != null
+                        && m.Employee.EmployeeStatus == "Active"
+                        && m.Employee.CompanyId == ticketCompanyId
+                        && m.SupportGroup != null
+                        && m.SupportGroup.IsActive
+                        && m.SupportGroup.CompanyId == ticketCompanyId)
+                    .OrderBy(m => m.Employee.EmployeeName)
+                    .Select(m => new AgentLookupDto
+                    {
+                        EmployeeCode = m.EmployeeCode,
+                        EmployeeName = m.Employee.EmployeeName
+                    })
                     .ToList();
             }
         }
@@ -167,13 +448,39 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<AgentLookupDto> GetActiveAgents()
+        /// <summary>
+        /// Gate 1 (2026-12-08): Active ITSM Agents (RoleKey ITSM_Agent only)
+        /// in the authenticated actor's company. Used by the agent-path
+        /// reassignment picker. Company is resolved from
+        /// <paramref name="actorCode"/> via ItsmTenantContext — never from UI.
+        /// Missing tenant or no agent-role holders returns an empty list.
+        /// Group-routed pickers use <see cref="GetGroupActiveMembers"/> instead.
+        /// </summary>
+        public List<AgentLookupDto> GetActiveAgents(string actorCode)
         {
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<AgentLookupDto>();
+            }
+
             using (var context = new ItsmDbContext())
             {
+                var agentCodes = ItsmTicketAccess.LoadItsmAgentEmployeeCodes(context, companyId);
+                if (agentCodes.Count == 0)
+                {
+                    return new List<AgentLookupDto>();
+                }
+
+                // Tenant-narrow in SQL; Active/company/agent-role inclusion is
+                // applied in memory (EF6 cannot translate the shared helpers).
                 return context.UserMasters
                     .AsNoTracking()
-                    .Where(u => u.EmployeeStatus == "Active")
+                    .Where(u => u.CompanyId == companyId)
+                    .AsEnumerable()
+                    .Where(u => ActiveAgentLookupRules.IncludeEmployee(
+                        companyId, u.CompanyId, u.EmployeeStatus)
+                        && agentCodes.Contains(u.EmployeeCode))
                     .OrderBy(u => u.EmployeeName)
                     .Select(u => new AgentLookupDto
                     {
@@ -186,9 +493,11 @@ namespace AnmolDristi.ITSM.BLL
 
         private static IQueryable<TicketListItemDto> BuildQueueQuery(
             ItsmDbContext context,
-            TicketListFilter filter)
+            TicketListFilter filter,
+            int actorCompanyId)
         {
-            IQueryable<Ticket> query = context.Tickets.AsNoTracking();
+            IQueryable<Ticket> query = context.Tickets.AsNoTracking()
+                .Where(t => t.CompanyId == actorCompanyId);
 
             if (filter != null)
             {
@@ -212,9 +521,20 @@ namespace AnmolDristi.ITSM.BLL
                     query = query.Where(t => t.BranchId == filter.BranchId.Value);
                 }
 
+                if (filter.BranchIds != null && filter.BranchIds.Count > 0)
+                {
+                    var limitedBranches = filter.BranchIds;
+                    query = query.Where(t => limitedBranches.Contains(t.BranchId));
+                }
+
                 if (!string.IsNullOrWhiteSpace(filter.AssigneeCode))
                 {
                     query = query.Where(t => t.AssigneeCode == filter.AssigneeCode);
+                }
+
+                if (filter.UnassignedOnly)
+                {
+                    query = query.Where(t => t.AssigneeCode == null || t.AssigneeCode == "");
                 }
 
                 if (filter.PriorityId.HasValue)
@@ -248,7 +568,13 @@ namespace AnmolDristi.ITSM.BLL
                 ResolvedOn = t.ResolvedOn,
                 PrioritySortOrder = t.Priority.SlaResolutionHours,
                 RequesterCode = t.RequesterCode,
-                AssigneeCode = t.AssigneeCode
+                AssigneeCode = t.AssigneeCode,
+                BranchId = t.BranchId,
+                CategoryId = t.CategoryId,
+                SubCategoryId = t.SubCategoryId,
+                ItemId = t.ItemId,
+                SupportGroupId = t.SupportGroupId,
+                CompanyId = t.CompanyId
             });
         }
 
@@ -256,7 +582,62 @@ namespace AnmolDristi.ITSM.BLL
         {
             return query
                 .OrderBy(t => t.PrioritySortOrder)
-                .ThenByDescending(t => t.CreatedOn);
+                .ThenByDescending(t => t.CreatedOn)
+                .ThenByDescending(t => t.Id);
+        }
+
+        private static List<TicketListItemDto> AttachResolutionClocks(
+            ItsmDbContext context,
+            int companyId,
+            List<TicketListItemDto> rows)
+        {
+            if (rows == null || rows.Count == 0 || companyId <= 0)
+            {
+                return rows ?? new List<TicketListItemDto>();
+            }
+
+            var ids = rows.Select(r => r.Id).ToList();
+            var clocks = context.TicketSlaClocks
+                .AsNoTracking()
+                .Where(c => c.CompanyId == companyId
+                    && ids.Contains(c.TicketId)
+                    && c.MetricCode == "Resolution")
+                .Select(c => new
+                {
+                    c.TicketId,
+                    c.TargetDue,
+                    c.BreachState,
+                    c.StoppedAt,
+                    c.PausedAt
+                })
+                .ToList()
+                .ToDictionary(c => c.TicketId);
+
+            foreach (var row in rows)
+            {
+                if (!clocks.ContainsKey(row.Id))
+                {
+                    row.SlaResolutionState = "Unbound";
+                    continue;
+                }
+
+                var clock = clocks[row.Id];
+                row.SlaResolutionDue = clock.TargetDue;
+                if (clock.StoppedAt.HasValue)
+                {
+                    row.SlaResolutionState = clock.BreachState + "/Stopped";
+                }
+                else if (clock.PausedAt.HasValue)
+                {
+                    row.SlaResolutionState = clock.BreachState + "/Paused";
+                }
+                else
+                {
+                    row.SlaResolutionState = clock.BreachState;
+                }
+            }
+
+            return rows;
         }
     }
 }

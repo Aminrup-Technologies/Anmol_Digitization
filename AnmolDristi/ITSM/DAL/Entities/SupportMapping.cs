@@ -5,7 +5,14 @@ using System.ComponentModel.DataAnnotations.Schema;
 namespace AnmolDristi.ITSM.DAL.Entities
 {
     /// <summary>
-    /// Maps to itsm.MST_SupportMapping — branch + taxonomy → default support agent (Intelligent Dispatch).
+    /// Maps to itsm.MST_SupportMapping.
+    /// What: Phase E company-wide taxonomy → support agent mapping (Intelligent
+    ///       Dispatch). Routing is keyed by CompanyId + Category / SubCategory /
+    ///       Item; branch is NOT an input to routing.
+    /// Why:  Owner-confirmed company-wide routing. BranchId and IsBranchDefault
+    ///       are retained only so historical rows survive the migration; code
+    ///       must not read them for routing.
+    /// When: 2026-12-04 (Phase E).
     /// </summary>
     [Table("MST_SupportMapping", Schema = "itsm")]
     public class SupportMapping
@@ -15,10 +22,17 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int Id { get; set; }
 
         /// <summary>
-        /// FK → dbo.MST_Branch.Id (required).
+        /// Tenant key — Phase E routing scope. Aligned with
+        /// Tickets.CompanyId / MST_UserMaster.CompanyId.
         /// </summary>
         [Required]
-        public int BranchId { get; set; }
+        public int CompanyId { get; set; }
+
+        /// <summary>
+        /// RETIRED from routing (Phase E). Nullable so new rows need not supply
+        /// a branch; historical rows keep their value. FK → dbo.MST_Branch.Id.
+        /// </summary>
+        public int? BranchId { get; set; }
 
         public int? CategoryId { get; set; }
 
@@ -34,7 +48,7 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public string SupportAgentCode { get; set; }
 
         /// <summary>
-        /// 1 = branch-wide fallback row (no category set).
+        /// Historical only (branch-wide fallback row). No longer used by routing.
         /// </summary>
         public bool IsBranchDefault { get; set; }
 
@@ -43,6 +57,12 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public DateTime CreatedOn { get; set; }
 
         public DateTime? ModifiedOn { get; set; }
+
+        [StringLength(50)]
+        public string CreatedByCode { get; set; }
+
+        [StringLength(50)]
+        public string ModifiedByCode { get; set; }
 
         [ForeignKey("BranchId")]
         public virtual Branch Branch { get; set; }

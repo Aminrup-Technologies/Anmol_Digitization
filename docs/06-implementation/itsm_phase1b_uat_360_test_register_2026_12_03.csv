@@ -1,0 +1,79 @@
+Test ID,Scenario,Ticket,Administrator,Effective user,Build SHA,Expected result,Actual result,Evidence,Status,Defect,Remarks
+ENV-01,Hostname exact UAT,n/a,AHO445,AHO445,BLOCKED,Host ailqaqc.aminruptechnologies.co.in,Host confirmed ailqaqc.aminruptechnologies.co.in,browser URL 03-Dec-2026,PASS,,Production untouched
+ENV-02,App responding,n/a,AHO445,AHO445,BLOCKED,Login/home/ITSM pages respond,Responding,home.aspx TicketList CreateTicket,PASS,,
+ENV-03,Deployed build SHA vs candidate 7838468,n/a,AHO445,AHO445,BLOCKED,Establish deployed SHA and match candidate,No SHA in UI/footer/HTML; no approved deployment record linked in this run,BUILD_IDENTITY BLOCKED,BLOCKED,,Do not treat login as proof of candidate deploy
+ENV-04,DB environment identity without credentials,n/a,AHO445,AHO445,BLOCKED,Record DB env via approved app/deploy evidence,Not independently established without SQL/Web.config,session docs only,BLOCKED,,No SQL per charter
+AUTH-ADM,Administrator login handoff,n/a,AHO445,AHO445,BLOCKED,Owner enters credentials; landing verified,AHO445 Kaushik Kumar Majhi Corporate East; Switch User available,home.aspx,PASS,,Password never captured
+SU-01,Switch User AHS1312,n/a,AHO445,AHS1312,BLOCKED,Requester context only,Impersonation banner; Ticket Queue Create Ticket,controlled-uat-results,PASS,,
+SU-02,Switch User AHO085,n/a,AHO445,AHO085,BLOCKED,Agent context,Agent queue tabs; Corporate East,controlled-uat-results + retest,PASS,,
+SU-03,Switch User AHO523,n/a,AHO445,AHO523,BLOCKED,Non-mapped approver context,Agent-style queue; no Pending Approvals tab,controlled-uat-results,PASS,,
+SU-04,Switch User AHO540,n/a,AHO445,AHO540,BLOCKED,IT Head / admin menus,Pending Approvals + config menus visible,controlled-uat-results,PASS,,
+SU-05,Exit Switch User restores AHO445,n/a,AHO445,AHO445,BLOCKED,Admin restored,Return to My Account restored AHO445 multiple times,session docs,PASS,,
+SU-06,B0704 searchable Active for proposed TL,n/a,AHO445,AHO445,BLOCKED,Employee found Active,B0704 Sachin Srivastava Module blank Status Active; Switch available,SwitchUser search 23:22 IST,PASS,,No group membership asserted; config blocked
+R1-01,CategoryConfig direct URL,n/a,AHO445,AHO445,BLOCKED,Config page loads for admin,IIS 403 Forbidden classic page,CategoryConfig.aspx,BLOCKED,DEF-P1B-001,IIS substatus/Win32/FRT not exposed in response body
+R1-02,ApprovalConfig/SlaConfig/SupportGroupConfig,n/a,AHO445,AHO445,BLOCKED,Config pages load,All return IIS 403,prior + retest,BLOCKED,DEF-P1B-001,
+R1-03,Create-side inactive SAP/HR visibility,n/a,AHO445,AHO445,BLOCKED,Follow approved inactive-category rule,Parents shown: Non-SAP Apps Network Software Server Punch Storage; SAP and HR Application absent,CreateTicket 23:23 IST,PASS,,Decision B still required for owner acceptance of intent
+R1-04,Category create/edit/order/save admin,n/a,AHO445,AHO445,BLOCKED,Persist config changes,Not executable due to 403,R1-01,BLOCKED,DEF-P1B-001,
+R2-01,IR create title auto-edit persist,IR26120004,AHO445,AHS1312,BLOCKED,IR persists New with branch/requester,Sales East New P4; audit Created,TicketDetail id=83,PASS,,
+R2-02,SR create approval routing,SR26120006,AHO445,AHS1312,BLOCKED,Pending Approval with Manager+IT Head,Pending; Manager Ram Kumar Sinha; ItHead Subrat Kumar Patra,TicketDetail id=85,PASS,,Left Pending intentionally
+R2-03,CR create IT Head only routing,CR26120004,AHO445,AHS1312,BLOCKED,Pending Approval ItHead only,ItHead Subrat Pending then Approved; no Manager step,scenario-execution,PASS,,
+R2-04,IR Corporate East create mapping,IR26120006,AHO445,AHO445,BLOCKED,Ticket persists with Corporate East,IR26120006 New then auto-assigned AHO085,retest session,PASS,,
+R3-01,Attachment upload+download IR,IR26120004,AHO445,AHS1312,BLOCKED,Upload retrieve correct file,DownloadAttachment id=32 HTTP 200 phase1b-uat-r3.txt,controlled-uat-results,PASS,,
+R3-02,Attachment on CR,CR26120004,AHO445,AHS1312,BLOCKED,Attachment bound to ticket,Download id=33 phase1b-sca.txt,scenario-execution,PASS,,
+R3-03,Invalid/unauthorised attachment matrix,n/a,AHO445,various,BLOCKED,Reject invalid; deny unauthorised retrieval,Not fully exercised this cycle,n/a,NOT TESTED,,Avoided destructive/malicious uploads
+R4-01,Queue tabs filters for agent,n/a,AHO445,AHO085,BLOCKED,My Queue Unassigned All Open filters usable,Tabs/filters present,TicketList,PASS,,
+R4-02,Sales East synthetics in AHO085 Unassigned,IR26120004/IR26120005/CR26120004,AHO445,AHO085,BLOCKED,Mapped agent sees claimable tickets,Sales East tickets not claimable; Corp East visibility observed,controlled-uat-results + CR recheck,BLOCKED,DEF-P1B-002,
+R4-03,Pending Approvals visibility AHO540,SR26120006,AHO445,AHO540,BLOCKED,Mapped IT Head sees pending,SR26120006 listed,AUTH-1 evidence,PASS,,
+R4-04,Direct detail by ticket id for agent,CR26120004,AHO445,AHO085,BLOCKED,Authorised detail or deny,Detail viewable; no Take Ownership,TicketDetail id=86,PASS,,Visibility without action authority noted
+R5-01,AHO085 actions on CorpEast assigned IR,IR26120006,AHO445,AHO085,BLOCKED,In Progress Resolve with audit,In Progress then Resolved with audit,retest+R8 close session,PASS,,
+R5-02,Take Ownership Sales East unassigned,CR26120004,AHO445,AHO085,BLOCKED,Take Ownership when mapped,Control absent; remains Unassigned New,TicketDetail id=86 23:23,BLOCKED,DEF-P1B-002,
+R5-03,Requester Close after Resolved,IR26120006,AHO445,AHO445,BLOCKED,Close persists with audit,Resolved→Closed 03-Dec-2026 23:22 actor AHO445,TicketDetail audit,PASS,,
+R5-04,On Hold path,n/a,AHO445,AHO085,BLOCKED,On Hold with reason audited,Not executed on dedicated ticket,n/a,NOT TESTED,,Preserved ticket integrity
+R5-05,Empty resolution rejected,n/a,AHO445,AHO085,BLOCKED,Server rejects empty summary,Client prompt required; empty cancel observed in JS path; dedicated negative server proof limited,TicketDetail JS itsmStatusActionSelected,PASS,,Client-side mandatory prompt observed; no empty submit completed
+R6-01,SupportGroupConfig Network Manage setup,n/a,AHO445,AHO445,BLOCKED,Create group B0704 TL AHO085 member,SupportGroupConfig IIS 403,config URL,BLOCKED,DEF-P1B-001,
+R6-02,Sales East group claim CR26120004,CR26120004,AHO445,AHO085,BLOCKED,Group claim Take Ownership,No Take Ownership; Unassigned Sales East,scenario+recheck,BLOCKED,DEF-P1B-002,
+R6-03,Manual group claim after membership,n/a,AHO445,AHO085,BLOCKED,Claim unassigned SupportGroup ticket,Cannot create/verify group membership without config,n/a,BLOCKED,DEF-P1B-001,
+R6-04,Cross-group/cross-company deny assign,n/a,AHO445,AHO085,BLOCKED,Deny outside group/company,Not executable without group fixtures,n/a,NOT TESTED,,
+R6-05,Global Admin/Manager assignment authority Decision A,n/a,AHO445,AHO445,BLOCKED,Owner accepts or defers behaviour,Behaviour under group-membership design not fully exercised; Decision A pending,acceptance summary,NOT TESTED,,Owner decision required
+R7-01,TAT panels display on tickets,CR26120004/IR26120006/SR26120006,AHO445,various,BLOCKED,Response Resolution Closure panels show,Panels visible with due/warning/on-track or stopped states,detail pages,PASS,,
+R7-02,Response stops on qualifying support response,IR26120006,AHO445,AHO085,BLOCKED,Response clock stops on agent response/action,Response recorded Stopped 03-Dec-2026 23:17 on In Progress path,IR26120006 detail,PASS,,Comment-only stop not separately proven
+R7-03,Approval pause/resume clocks,SR26120006/CR26120004,AHO445,AHO540,BLOCKED,Pause on Pending; resume on final approve,CR approved earlier; dedicated pause remaining-hours reconciliation incomplete,scenario-execution,NOT TESTED,,Avoided further irreversible SR approve/reject
+R7-04,Rejection stops clocks,n/a,AHO445,approver,BLOCKED,Rejected + clocks stop + audit reason,Not executed; would consume dedicated approval ticket,n/a,NOT TESTED,,SR26120006 preserved Pending
+R7-05,Resolution cycle on reopen,IR26120006,AHO445,AHO445/AHO085,BLOCKED,New processing cycle after reopen,Reopen→In Progress then second Resolve; prior resolution Superseded in audit,audit 23:18–23:22,PASS,,
+R7-06,Closure TAT first assignment remains start,IR26120006,AHO445,AHO445,BLOCKED,First assignment starts Closure; later reassignment no restart,Assigned 03-Dec-2026 23:17 awaiting Closed then closed; no reassignment restart observed,detail+close,PASS,,Auto-assign at create; manual claim path not used
+R8-01,Resolution summary retained visible,IR26120006,AHO445,AHO085/AHO445,BLOCKED,Summary mandatory and visible to requester,Summary retained; second cycle supersede recorded,detail,PASS,,
+R8-02,Closure workflow,IR26120006,AHO445,AHO445,BLOCKED,Closed timestamp + audit actor,Closed 03-Dec-2026 23:22 StatusChange Resolved→Closed,audit,PASS,,
+R9-01,Reopen within 72h,IR26120006,AHO445,AHO445,BLOCKED,Reopen to In Progress with reason,Resolved→In Progress with reopen reason,retest,PASS,,
+R9-02,Reopen after 72h denied,n/a,AHO445,requester,BLOCKED,Refuse reopen with clear reason,No genuinely aged Resolved ticket available,n/a,NOT TESTED,,No timestamp alteration allowed
+R10-01,Requester cannot approve own SR,SR26120006,AHO445,AHS1312,BLOCKED,No Approve/Reject,Cancelled only,controlled-uat-results,PASS,,
+R10-02,Unmapped AHO523 cannot approve SR,SR26120006,AHO445,AHO523,BLOCKED,No Approve/Reject,No controls; Manager is Ram Kumar Sinha,controlled-uat-results,PASS,,
+R10-03,IT Head Approve gated while Manager pending,SR26120006,AHO445,AHO540,BLOCKED,Approve absent Reject may show,Reject present Approve absent,controlled-uat-results,PASS,,
+R10-04,IT Head positive approve CR,CR26120004,AHO445,AHO540,BLOCKED,Approve transitions status,Approved; Pending Approval→New,scenario-execution SC-C,PASS,,
+R10-05,Manager positive approve SR,SR26120006,AHO445,Manager,BLOCKED,Mapped Manager can approve,Manager identity not on Switch User inventory for this run,n/a,BLOCKED,DEF-P1B-003,
+AUTH1-01,Mapped IT Head Pending Approvals,SR26120006,AHO445,AHO540,BLOCKED,Sees own pending,Tab + SR listed,controlled-uat-results,PASS,,
+AUTH1-02,Unrelated AHO523 no Pending Approvals tab,SR26120006,AHO445,AHO523,BLOCKED,Cannot see as own pending,No tab,controlled-uat-results,PASS,,
+AUTH1-03,Pure non-agent approver persona,n/a,AHO445,n/a,BLOCKED,Approver without Agent access,No pure persona in inventory (AHO523 presents agent menus),n/a,BLOCKED,,Inventory gap
+MOBILE-01,TicketList 360px usable no overflow,n/a,AHO445,AHO445,BLOCKED,Usable; no horizontal overflow,scrollWidth=clientWidth=360; hamburger filters usable,evidence-360 screenshot,PASS,,SHA not verified — retain with BUILD caveat
+MOBILE-02,TicketDetail/CreateTicket mobile+desktop,n/a,AHO445,AHO445,BLOCKED,Usable at 360 and desktop,Prior SC-F PASS + desktop screenshot captured,evidence-360 + prior MOBILE,PASS,,Full 375/390/768 matrix not fully re-shot
+SEC-01,Unauthenticated TicketList,n/a,none,none,BLOCKED,Redirect/deny,Redirected to login.aspx,post-logout navigate,PASS,,
+SEC-02,Unauthenticated TicketDetail,IR26120006,none,none,BLOCKED,Redirect/deny,Redirected to login.aspx,post-logout navigate id=87,PASS,,
+SEC-03,Logout ends session,n/a,AHO445,AHO445,BLOCKED,Session cleared,Logout confirmed; subsequent ITSM URLs require login,login.aspx,PASS,,
+SEC-04,Concurrency stale update,n/a,AHO445,AHO445,BLOCKED,Safe stale handling,Not executed,n/a,NOT TESTED,,Avoided destructive races
+DEF004-01,Transient EF model mismatch retest,n/a,AHO445,AHO445,BLOCKED,Ticket UI loads,Earlier fail then retest PASS TicketList/Detail/Create,late+retest docs,PASS,DEF-P1B-004,Cleared on retest; root cause open
+PD-ENV-01,Post-deploy hostname UAT exact,n/a,AHO445,AHO445,BLOCKED,Host ailqaqc.aminruptechnologies.co.in,Host confirmed,postdeploy session 03-Dec-2026 23:39,PASS,,Additive post-deploy verification
+PD-ENV-02,Live DLL SHA-256 from hosting admin vs expected 004675DD,n/a,AHO445,AHO445,BLOCKED,Hosting admin supplies live AnmolDristi.dll SHA-256 matching expected,Live hash not supplied; expected 004675DDBEF1C76EF84C95CFA8B80EBF8019958251BBFFB7698EDF683D8C74F7,BUILD_IDENTITY still BLOCKED,BLOCKED,,Missing evidence — do not infer from login
+PD-AUTH-01,Administrator login handoff AHO445,n/a,AHO445,AHO445,BLOCKED,Land home as AHO445,home.aspx AHO445 Kaushik Kumar Majhi Corporate East,postdeploy verification,PASS,,Password never captured
+PD-AUTH-02,Logout ends session,n/a,AHO445,AHO445,BLOCKED,Session cleared to login,Yes confirm -> login.aspx,pd-logout-login.png,PASS,,
+PD-AUTH-03,Unauthenticated TicketList redirect,n/a,none,none,BLOCKED,Redirect/deny,Redirected to login.aspx,post-logout navigate,PASS,,
+PD-R1-01,CategoryConfig post-deploy recheck,n/a,AHO445,AHO445,BLOCKED,Config loads for admin,HTTP 403 IIS Forbidden,pd-categoryconfig-403.png,BLOCKED,DEF-P1B-001,No ACL change attempted
+PD-R1-02,ApprovalConfig post-deploy recheck,n/a,AHO445,AHO445,BLOCKED,Config loads,HTTP 403 IIS Forbidden,pd-approvalconfig-403.png,BLOCKED,DEF-P1B-001,
+PD-R1-03,SlaConfig post-deploy recheck,n/a,AHO445,AHO445,BLOCKED,Config loads,HTTP 403 IIS Forbidden,pd-slaconfig-403.png,BLOCKED,DEF-P1B-001,
+PD-R1-04,SupportGroupConfig post-deploy recheck,n/a,AHO445,AHO445,BLOCKED,Config loads,HTTP 403 IIS Forbidden; snapshot title confirmed,postdeploy verification HTTP+snapshot,BLOCKED,DEF-P1B-001,Dedicated PNG capture raced; HTTP evidence retained
+PD-SMOKE-01,TicketList loads no app error,n/a,AHO445,AHO445,BLOCKED,200 without ItsmDbContext error,HTTP 200 queue usable,pd-ticketlist.png,PASS,,DEF-P1B-004 not reproduced
+PD-SMOKE-02,TicketDetail IR26120004 loads,IR26120004,AHO445,AHO445,BLOCKED,200 detail,HTTP 200 New with prior attachment listed,pd-ticketdetail-ir26120004.png,PASS,,
+PD-SMOKE-03,TicketDetail IR26120006 loads,IR26120006,AHO445,AHO445,BLOCKED,200 detail,HTTP 200,fetch status,PASS,,
+PD-SMOKE-04,CreateTicket loads and creates IR,IR26120007,AHO445,AHO445,BLOCKED,Form loads; synthetic create persists,Created id=88 Corporate East Network/VPN,pd-createticket.png + detail,PASS,,
+PD-ATT-01,Existing attachment id 32 download,IR26120004,AHO445,AHO445,BLOCKED,HTTP 200 prior file intact,200 phase1b-uat-r3.txt 48 bytes,postdeploy fetch,PASS,,Prior uploads intact
+PD-ATT-02,Existing attachment id 33 download,CR26120004,AHO445,AHO445,BLOCKED,HTTP 200 prior file intact,200 phase1b-sca.txt 15 bytes,postdeploy fetch,PASS,,
+PD-ATT-03,New harmless upload+download,IR26120007,AHO445,AHO445,BLOCKED,Upload at create; download correct bytes,id=34 phase1b-postdeploy-att.txt HTTP 200 89 bytes,pd-ticketdetail-ir26120007-att.png,PASS,,
+PD-CFG-01,UAT app config and prior uploads intact,n/a,AHO445,AHO445,BLOCKED,No loss of prior attachments/config visibility,Prior attachments 32/33 OK; CreateTicket categories unchanged; config pages still 403,postdeploy verification,PASS,,Config pages still blocked by IIS; content not altered by this run

@@ -1,0 +1,10 @@
+commit c61f1e867331678d4f12b7831d06cd7bfa526064
+Author:     KK - TL <kaushikkumarmajhi.tml@gmail.com>
+AuthorDate: Fri Dec 4 18:17:23 2026 +0530
+Commit:     KK - TL <kaushikkumarmajhi.tml@gmail.com>
+CommitDate: Fri Dec 4 18:17:23 2026 +0530
+
+    feat(itsm): Phase E company-wide routing and DEF-001 EF initializer disable
+    
+    Co-authored-by: Cursor <cursoragent@cursor.com>
+    Co-authored-by: Aminrup <aminruptechnologies@gmail.com>
