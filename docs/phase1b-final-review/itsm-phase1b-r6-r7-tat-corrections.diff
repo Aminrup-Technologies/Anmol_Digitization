@@ -1,13 +1,14 @@
 diff --git a/AnmolDristi/AnmolDristi.csproj b/AnmolDristi/AnmolDristi.csproj
-index 3f6baff..489ff06 100644
+index 3f6baff..5caea9f 100644
 --- a/AnmolDristi/AnmolDristi.csproj
 +++ b/AnmolDristi/AnmolDristi.csproj
-@@ -1634,6 +1634,11 @@
+@@ -1634,6 +1634,12 @@
      <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
      <Compile Include="ITSM\BLL\ResolutionSummaryRules.cs" />
      <Compile Include="ITSM\BLL\RejectionStatusRules.cs" />
 +    <Compile Include="ITSM\BLL\FinalApprovalStatusRules.cs" />
 +    <Compile Include="ITSM\BLL\SlaApprovalCompletionRules.cs" />
++    <Compile Include="ITSM\BLL\SlaClockResumeRules.cs" />
 +    <Compile Include="ITSM\BLL\SlaRejectionClockRules.cs" />
 +    <Compile Include="ITSM\BLL\TicketTatRules.cs" />
 +    <Compile Include="ITSM\BLL\TicketTatService.cs" />
@@ -15,19 +16,22 @@ index 3f6baff..489ff06 100644
      <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
      <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
 diff --git a/AnmolDristi/ITSM/BLL/SlaClockService.cs b/AnmolDristi/ITSM/BLL/SlaClockService.cs
-index 3cf86a1..ef5d286 100644
+index 3cf86a1..5fb5206 100644
 --- a/AnmolDristi/ITSM/BLL/SlaClockService.cs
 +++ b/AnmolDristi/ITSM/BLL/SlaClockService.cs
-@@ -1,6 +1,8 @@
+@@ -1,6 +1,11 @@
  // ========================================================================
  // When: 2026-11-26 / 2026-11-29
  // What: Bind/pause/stop Response+Resolution ticket SLA clocks (R7.1).
 +//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause then
 +//       stop every still-running clock with StopReason = terminal status.
++//       2026-12-03: ResumeClock tenant-gates calendar via SlaCalendar.CompanyId
++//       (AsNoTracking Select DTO); fail-closed for approval/status resume;
++//       stop/reject paths finalise pause without foreign due calc.
  // Why:  Immutable snapshots at create; lifecycle hooks share one transaction.
  //       Snapshot insert serializes with calendar admin via SlaCalendarConcurrency.
  //       No System.Web.
-@@ -49,6 +51,8 @@ namespace AnmolDristi.ITSM.BLL
+@@ -49,6 +54,8 @@ namespace AnmolDristi.ITSM.BLL
      {
          public const string StopReasonResponseEvent = "ResponseEvent";
          public const string StopReasonResolved = "Resolved";
@@ -36,7 +40,16 @@ index 3cf86a1..ef5d286 100644
  
          /// <summary>
          /// Bind Response + Resolution clocks for a newly persisted ticket.
-@@ -285,6 +289,152 @@ namespace AnmolDristi.ITSM.BLL
+@@ -267,7 +274,7 @@ namespace AnmolDristi.ITSM.BLL
+                 }
+                 else if (wasPaused && !nowPaused && clock.PausedAt.HasValue)
+                 {
+-                    ResumeClock(context, clock, now);
++                    RequireResumeClock(context, clock, now);
+                 }
+             }
+ 
+@@ -285,6 +292,155 @@ namespace AnmolDristi.ITSM.BLL
              new SlaMonitorService().EvaluateTicketClocks(context, ticket.Id, ticket.CompanyId.Value, now);
          }
  
@@ -121,7 +134,8 @@ index 3cf86a1..ef5d286 100644
 +                    wasPaused,
 +                    nowPaused))
 +                {
-+                    ResumeClock(context, clock, now);
++                    // Fail closed: ApproveTicket catches and rolls back.
++                    RequireResumeClock(context, clock, now);
 +                }
 +            }
 +
@@ -173,7 +187,9 @@ index 3cf86a1..ef5d286 100644
 +
 +                if (clock.PausedAt.HasValue)
 +                {
-+                    ResumeClock(context, clock, now);
++                    // Tenant gate applies; rejection still stops even when the
++                    // calendar cannot safely adjust dues.
++                    ResumeOrFinalizePauseForStop(context, clock, now);
 +                }
 +
 +                clock.StoppedAt = now;
@@ -189,6 +205,179 @@ index 3cf86a1..ef5d286 100644
          public void OnCommentAdded(
              ItsmDbContext context,
              Ticket ticket,
+@@ -401,7 +557,7 @@ namespace AnmolDristi.ITSM.BLL
+ 
+             if (clock.PausedAt.HasValue)
+             {
+-                ResumeClock(context, clock, now);
++                ResumeOrFinalizePauseForStop(context, clock, now);
+             }
+ 
+             clock.StoppedAt = now;
+@@ -422,40 +578,83 @@ namespace AnmolDristi.ITSM.BLL
+ 
+             if (clock.PausedAt.HasValue)
+             {
+-                ResumeClock(context, clock, now);
++                ResumeOrFinalizePauseForStop(context, clock, now);
+             }
+ 
+             clock.StoppedAt = now;
+             clock.StopReason = StopReasonResolved;
+         }
+ 
++        /// <summary>
++        /// Resume paths that must not leave a clock paused with stale dues
++        /// (status change, approval completion). Throws when the calendar is
++        /// missing or not owned by <see cref="TicketSlaClock.CompanyId"/>.
++        /// </summary>
++        private static void RequireResumeClock(
++            ItsmDbContext context,
++            TicketSlaClock clock,
++            DateTime now)
++        {
++            var outcome = ResumeClock(context, clock, now);
++            if (SlaClockResumeRules.ShouldFailApprovalTransaction(outcome)
++                || outcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
++            {
++                throw new InvalidOperationException(
++                    SlaClockResumeRules.CalendarUnavailableMessage);
++            }
++        }
++
++        /// <summary>
++        /// Stop / rejection paths: tenant gate still applies for due dates,
++        /// but the pause is finalised and the stop proceeds when the calendar
++        /// is unusable (never compute dues from a cross-company calendar).
++        /// </summary>
++        private static void ResumeOrFinalizePauseForStop(
++            ItsmDbContext context,
++            TicketSlaClock clock,
++            DateTime now)
++        {
++            var outcome = ResumeClock(context, clock, now);
++            if (outcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
++            {
++                var pausedAt = clock.PausedAt;
++                var accumulated = clock.AccumulatedPauseMinutes;
++                SlaClockResumeRules.FinalizePauseWithoutDueAdjustment(
++                    ref pausedAt, ref accumulated, now);
++                clock.PausedAt = pausedAt;
++                clock.AccumulatedPauseMinutes = accumulated;
++            }
++        }
++
+         /// <summary>
+         /// Resume from pause: remaining = business hours still between PausedAt and
+         /// the frozen TargetDue/WarningDue. Does NOT re-add the full target.
++        /// Calendar version must belong to <paramref name="clock"/>.CompanyId
++        /// via parent <c>SlaCalendar.CompanyId</c>. On missing/cross-company
++        /// calendar: leaves PausedAt and dues unchanged and returns
++        /// <see cref="SlaClockResumeRules.ResumeOutcome.CalendarUnavailable"/>.
+         /// </summary>
+-        internal static void ResumeClock(ItsmDbContext context, TicketSlaClock clock, DateTime now)
++        internal static SlaClockResumeRules.ResumeOutcome ResumeClock(
++            ItsmDbContext context,
++            TicketSlaClock clock,
++            DateTime now)
+         {
+             if (!clock.PausedAt.HasValue)
+             {
+-                return;
++                return SlaClockResumeRules.ResumeOutcome.NotPaused;
++            }
++
++            var calendarDto = LoadOwnedCalendarDto(
++                context, clock.CalendarVersionId, clock.CompanyId);
++            if (calendarDto == null)
++            {
++                return SlaClockResumeRules.ResumeOutcome.CalendarUnavailable;
+             }
+ 
+             var pausedAt = clock.PausedAt.Value;
+             var pausedMinutes = (int)Math.Max(0, (now - pausedAt).TotalMinutes);
+             clock.AccumulatedPauseMinutes += pausedMinutes;
+ 
+-            var version = context.SlaCalendarVersions
+-                .Include(v => v.BusinessHours)
+-                .Include(v => v.Holidays)
+-                .Include(v => v.Calendar)
+-                .FirstOrDefault(v => v.Id == clock.CalendarVersionId);
+-            if (version == null)
+-            {
+-                clock.PausedAt = null;
+-                return;
+-            }
+-
+-            var calendarDto = ToCalendarDto(version);
+             var targetDue = clock.TargetDue;
+             var warningDue = clock.WarningDue;
+             SlaBusinessTimeCalculator.ResumeDueDates(
+@@ -463,6 +662,64 @@ namespace AnmolDristi.ITSM.BLL
+             clock.PausedAt = null;
+             clock.TargetDue = targetDue;
+             clock.WarningDue = warningDue;
++            return SlaClockResumeRules.ResumeOutcome.Resumed;
++        }
++
++        /// <summary>
++        /// EF6 AsNoTracking Select projection of a calendar version that is
++        /// owned by <paramref name="clockCompanyId"/> through SlaCalendar.
++        /// </summary>
++        private static SlaCalendarVersionDto LoadOwnedCalendarDto(
++            ItsmDbContext context,
++            int calendarVersionId,
++            int clockCompanyId)
++        {
++            var projected = context.SlaCalendarVersions.AsNoTracking()
++                .Where(v => v.Id == calendarVersionId
++                    && v.Calendar != null
++                    && v.Calendar.CompanyId == clockCompanyId)
++                .Select(v => new
++                {
++                    v.Id,
++                    CalendarCompanyId = v.Calendar.CompanyId,
++                    TimeZoneId = v.Calendar.TimeZoneId,
++                    Hours = v.BusinessHours.Select(h => new
++                    {
++                        h.DayOfWeek,
++                        h.OpenTime,
++                        h.CloseTime
++                    }),
++                    Holidays = v.Holidays.Select(h => h.HolidayDate)
++                })
++                .FirstOrDefault();
++
++            if (projected == null
++                || !SlaClockResumeRules.AcceptsCalendarForClock(
++                    clockCompanyId, projected.CalendarCompanyId))
++            {
++                return null;
++            }
++
++            var tz = !string.IsNullOrWhiteSpace(projected.TimeZoneId)
++                ? projected.TimeZoneId
++                : "India Standard Time";
++
++            return new SlaCalendarVersionDto
++            {
++                Id = projected.Id,
++                TimeZoneId = tz,
++                Hours = projected.Hours
++                    .Select(h => new SlaHoursWindow
++                    {
++                        DayOfWeek = h.DayOfWeek,
++                        OpenTime = h.OpenTime,
++                        CloseTime = h.CloseTime
++                    })
++                    .ToList(),
++                Holidays = projected.Holidays
++                    .Select(d => d.Date)
++                    .ToList()
++            };
+         }
+ 
+         private static void AddClock(
 diff --git a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs b/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
 index 1b4b500..0c1e64b 100644
 --- a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
@@ -288,7 +477,7 @@ index 892312e..2ba38f2 100644
                  var commentsQuery = context.TicketComments
                      .AsNoTracking()
 diff --git a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
-index c79400b..95ff66b 100644
+index c79400b..0161d76 100644
 --- a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
 +++ b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
 @@ -7,8 +7,15 @@
@@ -408,7 +597,7 @@ index c79400b..95ff66b 100644
                      }
  
                      ticket.ModifiedOn = now;
-@@ -655,8 +681,33 @@ namespace AnmolDristi.ITSM.BLL
+@@ -655,8 +681,44 @@ namespace AnmolDristi.ITSM.BLL
                          return TicketUpdateResult.Fail(auditError);
                      }
  
@@ -433,17 +622,28 @@ index c79400b..95ff66b 100644
 +
 +                        // Dedicated resume path — not OnStatusChanged (would stop
 +                        // Response on In Progress for a qualifying approver).
-+                        new SlaClockService().OnApprovalCompleted(
-+                            context,
-+                            ticket,
-+                            previousStatusName,
-+                            appliedStatusName,
-+                            now);
++                        // Missing / cross-company calendar → roll back the
++                        // approval/status/audit writes rather than leave a
++                        // paused clock with stale dues.
++                        try
++                        {
++                            new SlaClockService().OnApprovalCompleted(
++                                context,
++                                ticket,
++                                previousStatusName,
++                                appliedStatusName,
++                                now);
++                        }
++                        catch (InvalidOperationException ex)
++                        {
++                            transaction.Rollback();
++                            return TicketUpdateResult.Fail(ex.Message);
++                        }
 +
                          ItsmNotification.EnqueueForEmployee(
                              context,
                              ticket.Id,
-@@ -803,6 +854,15 @@ namespace AnmolDristi.ITSM.BLL
+@@ -803,6 +865,15 @@ namespace AnmolDristi.ITSM.BLL
                          return TicketUpdateResult.Fail(auditError);
                      }
  
@@ -588,10 +788,25 @@ index 3a065df..aac4cb7 100644
  
          private static string FormatSlaClock(TicketSlaClockDto clock)
 diff --git a/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj b/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
-index 73ecdaa..bbc7520 100644
+index 73ecdaa..73a46ed 100644
 --- a/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
 +++ b/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
-@@ -28,6 +28,7 @@
+@@ -21,6 +21,14 @@
+     <ErrorReport>prompt</ErrorReport>
+     <WarningLevel>4</WarningLevel>
+   </PropertyGroup>
++  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
++    <DebugType>pdbonly</DebugType>
++    <Optimize>true</Optimize>
++    <OutputPath>bin\Release\</OutputPath>
++    <DefineConstants>TRACE</DefineConstants>
++    <ErrorReport>prompt</ErrorReport>
++    <WarningLevel>4</WarningLevel>
++  </PropertyGroup>
+   <ItemGroup>
+     <Reference Include="System" />
+   </ItemGroup>
+@@ -28,6 +36,7 @@
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
@@ -673,23 +888,39 @@ index 04b8786..55b3620 100644
          {
              if (condition)
 diff --git a/tests/ITSM.SlaTests/ItsmSlaTests.csproj b/tests/ITSM.SlaTests/ItsmSlaTests.csproj
-index 792132d..ed72e92 100644
+index 792132d..967701b 100644
 --- a/tests/ITSM.SlaTests/ItsmSlaTests.csproj
 +++ b/tests/ITSM.SlaTests/ItsmSlaTests.csproj
-@@ -29,6 +29,11 @@
+@@ -21,6 +21,14 @@
+     <ErrorReport>prompt</ErrorReport>
+     <WarningLevel>4</WarningLevel>
+   </PropertyGroup>
++  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
++    <DebugType>pdbonly</DebugType>
++    <Optimize>true</Optimize>
++    <OutputPath>bin\Release\</OutputPath>
++    <DefineConstants>TRACE</DefineConstants>
++    <ErrorReport>prompt</ErrorReport>
++    <WarningLevel>4</WarningLevel>
++  </PropertyGroup>
+   <ItemGroup>
+     <Reference Include="System" />
+     <Reference Include="System.Core" />
+@@ -29,6 +37,12 @@
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaPolicyRules.cs" />
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
 +    <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
 +    <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
 +    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaApprovalCompletionRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaClockResumeRules.cs" />
 +    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaRejectionClockRules.cs" />
 +    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
      <Compile Include="Program.cs" />
    </ItemGroup>
    <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 diff --git a/tests/ITSM.SlaTests/Program.cs b/tests/ITSM.SlaTests/Program.cs
-index eebd020..a1ec376 100644
+index eebd020..a57e75f 100644
 --- a/tests/ITSM.SlaTests/Program.cs
 +++ b/tests/ITSM.SlaTests/Program.cs
 @@ -6,7 +6,8 @@ using AnmolDristi.ITSM.BLL;
@@ -702,7 +933,7 @@ index eebd020..a1ec376 100644
      /// </summary>
      internal static class Program
      {
-@@ -54,6 +55,10 @@ namespace AnmolDristi.ITSM.SlaTests
+@@ -54,6 +55,12 @@ namespace AnmolDristi.ITSM.SlaTests
              Who1CrManagerFlagRedirectsToItHead();
              Who1NormalizeClearsCrManagerFlag();
              Who1RoleNeverGrantsApproval();
@@ -710,10 +941,12 @@ index eebd020..a1ec376 100644
 +            R7ApprovalCompletion();
 +            R7TatMeasurements();
 +            R7TatReopenAndTenantGates();
++            R7TatPolicyFailClosed();
++            R7ResumeClockTenantGate();
  
              if (_failures == 0)
              {
-@@ -660,6 +665,568 @@ namespace AnmolDristi.ITSM.SlaTests
+@@ -660,6 +667,821 @@ namespace AnmolDristi.ITSM.SlaTests
                  "WHO-1 role membership alone never grants approval");
          }
  
@@ -1262,6 +1495,259 @@ index eebd020..a1ec376 100644
 +                "TAT-R8 missing calendar yields unavailable hour metrics (timestamps retained)");
 +        }
 +
++        /// <summary>
++        /// Finding A: pause-policy / snapshot validation fails closed.
++        /// Invalid configuration must not silently drop pause exclusion while
++        /// still emitting TAT hours from a valid calendar.
++        /// </summary>
++        private static void R7TatPolicyFailClosed()
++        {
++            var calendar = WeekdayCalendar();
++            var created = new DateTime(2026, 12, 1, 9, 0, 0);
++            var assigned = new DateTime(2026, 12, 1, 10, 0, 0);
++            var onHold = new DateTime(2026, 12, 1, 12, 0, 0);
++            var resume = new DateTime(2026, 12, 1, 14, 0, 0);
++            var closed = new DateTime(2026, 12, 1, 17, 0, 0);
++            var inProgress = new DateTime(2026, 12, 1, 11, 0, 0);
++            var resolved = new DateTime(2026, 12, 1, 16, 0, 0);
++            var pauseStatuses = new[] { "On Hold", "Pending Approval" };
++            var audits = new List<TatAuditEvent>
++            {
++                Audit("Reassignment", "Unassigned", "AGT1", assigned),
++                Audit("StatusChange", "New", "In Progress", inProgress),
++                Audit("StatusChange", "In Progress", "On Hold", onHold),
++                Audit("StatusChange", "On Hold", "In Progress", resume),
++                Audit("StatusChange", "In Progress", "Resolved", resolved),
++                Audit("StatusChange", "Resolved", "Closed", closed)
++            };
++
++            // Same-company valid policy + snapshot references.
++            Expect(
++                TicketTatRules.TryValidateClockPolicyReferences(
++                    ticketCompanyId: 10,
++                    clockPolicyId: 5,
++                    snapshotCompanyId: 10,
++                    snapshotPolicyId: 5,
++                    policyCompanyId: 10),
++                "TAT-P1 same-company valid policy and snapshot accepted");
++
++            var validConfig = TatPauseConfiguration.Valid(pauseStatuses);
++            var validMeasure = TicketTatRules.Measure(
++                created, false, resolved, closed, audits, validConfig, calendar);
++            // Closure: 10–12 + 14–17 = 5h; Resolution: 11–12 + 14–16 = 3h.
++            Expect(
++                validConfig.IsConfigurationValid
++                && validMeasure.ClosureBusinessHours.HasValue
++                && AlmostEqual(validMeasure.ClosureBusinessHours.Value, 5.0)
++                && validMeasure.ResolutionBusinessHours.HasValue
++                && AlmostEqual(validMeasure.ResolutionBusinessHours.Value, 3.0),
++                "TAT-P1b valid pause config produces Closure/Resolution hours with pauses excluded");
++
++            // Cross-company snapshot.
++            Expect(
++                !TicketTatRules.TryValidateClockPolicyReferences(
++                    10, 5, snapshotCompanyId: 99, snapshotPolicyId: 5, policyCompanyId: 10),
++                "TAT-P2 cross-company snapshot rejected");
++
++            // Cross-company policy.
++            Expect(
++                !TicketTatRules.TryValidateClockPolicyReferences(
++                    10, 5, snapshotCompanyId: 10, snapshotPolicyId: 5, policyCompanyId: 99),
++                "TAT-P3 cross-company policy rejected");
++
++            // Mismatched clock PolicyId vs snapshot PolicyId.
++            Expect(
++                !TicketTatRules.TryValidateClockPolicyReferences(
++                    10, clockPolicyId: 5, snapshotCompanyId: 10,
++                    snapshotPolicyId: 7, policyCompanyId: 10),
++                "TAT-P4 mismatched clock PolicyId and snapshot PolicyId rejected");
++
++            // Missing policy or snapshot.
++            Expect(
++                !TicketTatRules.TryValidateClockPolicyReferences(
++                    10, 5, snapshotCompanyId: null, snapshotPolicyId: null, policyCompanyId: 10)
++                && !TicketTatRules.TryValidateClockPolicyReferences(
++                    10, 5, snapshotCompanyId: 10, snapshotPolicyId: 5, policyCompanyId: null)
++                && !TatPauseConfiguration.Invalid().IsConfigurationValid
++                && TatPauseConfiguration.Valid(Enumerable.Empty<string>()).IsConfigurationValid
++                && TatPauseConfiguration.Valid(Enumerable.Empty<string>()).PauseStatusNames.Count == 0,
++                "TAT-P5 missing policy/snapshot invalid; empty pause list remains valid");
++
++            // Valid calendar + invalid policy → unavailable TAT (fail closed).
++            var invalidMeasure = TicketTatRules.Measure(
++                created, false, resolved, closed, audits,
++                TatPauseConfiguration.Invalid(), calendar);
++            Expect(
++                invalidMeasure.AssignmentStart == assigned
++                && invalidMeasure.ProcessingStart == inProgress
++                && invalidMeasure.ClosedOn == closed
++                && invalidMeasure.ResolvedOn == resolved
++                && invalidMeasure.ClosureBusinessHours == null
++                && invalidMeasure.ResolutionBusinessHours == null,
++                "TAT-P6 valid calendar with invalid policy yields unavailable TAT hours");
++        }
++
++        /// <summary>
++        /// Finding B: ResumeClock calendar tenant validation — same-company
++        /// resume, cross-company / missing calendar rejection, ClockStart
++        /// preservation, due adjustment, and approval transaction abort.
++        /// </summary>
++        private static void R7ResumeClockTenantGate()
++        {
++            var calendar = WeekdayCalendar();
++            var resumeAt = new DateTime(2026, 12, 1, 14, 0, 0);
++            var pausedAt = new DateTime(2026, 12, 1, 11, 0, 0);
++            var clockStart = new DateTime(2026, 12, 1, 9, 0, 0);
++            var originalTarget = new DateTime(2026, 12, 1, 17, 0, 0);
++            var originalWarning = new DateTime(2026, 12, 1, 13, 0, 0);
++
++            // Same-company resume succeeds; ClockStart preserved; dues adjust.
++            var sameCompany = new ApprovalCompletionClockState
++            {
++                CompanyId = 10,
++                ClockStart = clockStart,
++                TargetDue = originalTarget,
++                WarningDue = originalWarning,
++                PausedAt = pausedAt,
++                AccumulatedPauseMinutes = 0
++            };
++            var sameOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
++                sameCompany,
++                resumeAt,
++                previousWasConfiguredPause: true,
++                newIsConfiguredPause: false,
++                calendarCompanyId: 10,
++                calendarOrNull: calendar);
++            Expect(
++                sameOk
++                && sameCompany.PausedAt == null
++                && sameCompany.ClockStart == clockStart
++                && sameCompany.AccumulatedPauseMinutes == 180
++                && sameCompany.TargetDue > resumeAt
++                && sameCompany.StoppedAt == null,
++                "RC-1 same-company resume succeeds; ClockStart preserved; dues adjusted");
++
++            // Cross-company calendar rejected — clock untouched.
++            var cross = new ApprovalCompletionClockState
++            {
++                CompanyId = 10,
++                ClockStart = clockStart,
++                TargetDue = originalTarget,
++                WarningDue = originalWarning,
++                PausedAt = pausedAt,
++                AccumulatedPauseMinutes = 15
++            };
++            var crossOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
++                cross,
++                resumeAt,
++                true,
++                false,
++                calendarCompanyId: 99,
++                calendarOrNull: calendar);
++            Expect(
++                !crossOk
++                && cross.PausedAt == pausedAt
++                && cross.TargetDue == originalTarget
++                && cross.WarningDue == originalWarning
++                && cross.AccumulatedPauseMinutes == 15
++                && cross.ClockStart == clockStart
++                && !SlaClockResumeRules.AcceptsCalendarForClock(10, 99)
++                && SlaClockResumeRules.SelectOwnedCalendar(10, 99, calendar) == null,
++                "RC-2 cross-company calendar rejected; PausedAt and dues unchanged");
++
++            // Missing calendar handling.
++            var missing = new ApprovalCompletionClockState
++            {
++                CompanyId = 10,
++                ClockStart = clockStart,
++                TargetDue = originalTarget,
++                WarningDue = originalWarning,
++                PausedAt = pausedAt,
++                AccumulatedPauseMinutes = 0
++            };
++            var missingOk = SlaApprovalCompletionRules.TryApplyApprovalResume(
++                missing, resumeAt, true, false, calendarCompanyId: 10, calendarOrNull: null);
++            var probeTarget = originalTarget;
++            DateTime? probeWarning = originalWarning;
++            DateTime? probePause = pausedAt;
++            var probeAccum = 0;
++            var missingOutcome = SlaClockResumeRules.TryResume(
++                ref probeTarget,
++                ref probeWarning,
++                ref probePause,
++                ref probeAccum,
++                resumeAt,
++                10,
++                10,
++                null);
++            Expect(
++                !missingOk
++                && missing.PausedAt == pausedAt
++                && missing.TargetDue == originalTarget
++                && missing.ClockStart == clockStart
++                && missingOutcome == SlaClockResumeRules.ResumeOutcome.CalendarUnavailable
++                && probePause == pausedAt
++                && probeTarget == originalTarget
++                && probeAccum == 0,
++                "RC-3 missing calendar → CalendarUnavailable; clock fields unchanged");
++
++            // Correct due-date adjustment (remaining BH from pause → now).
++            DateTime target = new DateTime(2026, 12, 1, 17, 0, 0);
++            DateTime? warning = new DateTime(2026, 12, 1, 13, 0, 0);
++            DateTime? pause = pausedAt;
++            var accum = 0;
++            var resumeOutcome = SlaClockResumeRules.TryResume(
++                ref target, ref warning, ref pause, ref accum,
++                resumeAt, 10, 10, calendar);
++            // Paused 11:00 / TargetDue 17:00 → 6h remaining; WarningDue 13:00 → 2h.
++            // Resume Tue 14:00: TargetDue wraps past 18:00 → Wed 11:00;
++            // WarningDue 14:00+2h → 16:00 same day.
++            Expect(
++                resumeOutcome == SlaClockResumeRules.ResumeOutcome.Resumed
++                && pause == null
++                && accum == 180
++                && target == new DateTime(2026, 12, 2, 11, 0, 0)
++                && warning == new DateTime(2026, 12, 1, 16, 0, 0),
++                "RC-4 due-date adjustment uses remaining business hours (TargetDue Wed 11:00, WarningDue 16:00)");
++
++            // Approval transaction abort when resume fails.
++            Expect(
++                SlaClockResumeRules.ShouldFailApprovalTransaction(
++                    SlaClockResumeRules.ResumeOutcome.CalendarUnavailable)
++                && !SlaClockResumeRules.ShouldFailApprovalTransaction(
++                    SlaClockResumeRules.ResumeOutcome.Resumed)
++                && SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
++                    attemptedResume: true, resumeSucceeded: false)
++                && !SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
++                    attemptedResume: true, resumeSucceeded: true)
++                && !SlaApprovalCompletionRules.MustAbortApprovalOnResumeFailure(
++                    attemptedResume: false, resumeSucceeded: false),
++                "RC-5 approval transaction must abort when paused-clock resume fails");
++
++            // Rejection still stops at rejection timestamp with foreign calendar.
++            var rejected = new RejectionClockState
++            {
++                CompanyId = 10,
++                ClockStart = clockStart,
++                TargetDue = originalTarget,
++                WarningDue = originalWarning,
++                PausedAt = pausedAt,
++                AccumulatedPauseMinutes = 0
++            };
++            var rejectAt = new DateTime(2026, 12, 1, 15, 0, 0);
++            Expect(
++                SlaRejectionClockRules.TryApplyRejectionStop(
++                    rejected, rejectAt, "Rejected",
++                    calendarCompanyId: 99, calendarOrNull: calendar)
++                && rejected.StoppedAt == rejectAt
++                && rejected.StopReason == "Rejected"
++                && rejected.PausedAt == null
++                && rejected.TargetDue == originalTarget
++                && rejected.ClockStart == clockStart
++                && rejected.AccumulatedPauseMinutes == 240,
++                "RC-6 rejection stops at reject time without cross-company due adjustment");
++        }
++
 +        private static TatAuditEvent Audit(
 +            string actionType, string oldValue, string newValue, DateTime at)
 +        {
@@ -1283,10 +1769,24 @@ index eebd020..a1ec376 100644
          {
              return new SlaTicketDimensions
 diff --git a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
-index b090c8e..e063d6e 100644
+index b090c8e..70205c0 100644
 --- a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
 +++ b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
-@@ -27,6 +27,8 @@
+@@ -21,12 +21,22 @@
+     <ErrorReport>prompt</ErrorReport>
+     <WarningLevel>4</WarningLevel>
+   </PropertyGroup>
++  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|AnyCPU' ">
++    <DebugType>pdbonly</DebugType>
++    <Optimize>true</Optimize>
++    <OutputPath>bin\Release\</OutputPath>
++    <DefineConstants>TRACE</DefineConstants>
++    <ErrorReport>prompt</ErrorReport>
++    <WarningLevel>4</WarningLevel>
++  </PropertyGroup>
+   <ItemGroup>
+     <Reference Include="System" />
+     <Reference Include="System.Core" />
    </ItemGroup>
    <ItemGroup>
      <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportGroupRules.cs" />
@@ -1536,986 +2036,1360 @@ index 6e82d97..9d61586 100644
              int id, int companyId, int branchId, int categoryId, int? subCategoryId, int groupId)
          {
 
-==== UNTRACKED FILE: AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs ====
 
-// ========================================================================
-// When: 2026-12-02
-// What: Pure final-approval lifecycle status after all pending approvals
-//       clear. Assigned tickets become In Progress; unassigned (null /
-//       empty / whitespace AssigneeCode) become New.
-// Why: R6 leaves group-routed tickets unassigned until someone takes
-//      ownership. Final approval must not invent an assignee or force
-//      In Progress on an empty AssigneeCode.
-// ========================================================================
-
-namespace AnmolDristi.ITSM.BLL
-{
-    public static class FinalApprovalStatusRules
-    {
-        public const string AssignedReadyStatus = "In Progress";
-
-        public const string UnassignedReadyStatus = "New";
-
-        /// <summary>
-        /// True when the ticket already has a person assignee. Whitespace-only
-        /// codes are treated as unassigned.
-        /// </summary>
-        public static bool IsAssigneePopulated(string assigneeCode)
-        {
-            return !string.IsNullOrWhiteSpace(assigneeCode);
-        }
-
-        /// <summary>
-        /// Lifecycle status name to apply when the last pending approval is
-        /// cleared. Does not assign anyone and does not change SupportGroupId.
-        /// </summary>
-        public static string ResolvePostApprovalStatusName(string assigneeCode)
-        {
-            return IsAssigneePopulated(assigneeCode)
-                ? AssignedReadyStatus
-                : UnassignedReadyStatus;
-        }
-
-        /// <summary>
-        /// Final lifecycle transition runs only when no approval rows remain
-        /// Pending. Partial approval leaves status at Pending Approval.
-        /// </summary>
-        public static bool ShouldApplyFinalLifecycleStatus(bool anyApprovalsStillPending)
-        {
-            return !anyApprovalsStillPending;
-        }
-    }
-}
-
-
-==== UNTRACKED FILE: AnmolDristi/ITSM/BLL/SlaApprovalCompletionRules.cs ====
-
-// ========================================================================
-// When: 2026-12-03
-// What: Pure final-approval SLA completion decisions used by
-//       SlaClockService.OnApprovalCompleted (and tests without EF6).
-// Why: Final approval leaves Pending Approval (often a configured pause)
-//      for New / In Progress. Clocks that were paused must resume, but
-//      approval completion must never stop the Response clock the way
-//      OnStatusChanged does for a qualifying In Progress transition.
-// ========================================================================
-
-using System;
-
-namespace AnmolDristi.ITSM.BLL
-{
-    /// <summary>
-    /// Mutable clock fields exercised by approval-completion pure apply.
-    /// Mirrors TicketSlaClock columns touched by OnApprovalCompleted resume.
-    /// </summary>
-    public sealed class ApprovalCompletionClockState
-    {
-        public DateTime ClockStart { get; set; }
-
-        public DateTime TargetDue { get; set; }
-
-        public DateTime? WarningDue { get; set; }
-
-        public DateTime? PausedAt { get; set; }
-
-        public int AccumulatedPauseMinutes { get; set; }
-
-        public DateTime? StoppedAt { get; set; }
-
-        public string StopReason { get; set; }
-    }
-
-    public static class SlaApprovalCompletionRules
-    {
-        public const string PendingApprovalStatus = "Pending Approval";
-
-        /// <summary>
-        /// Final approval SLA hook runs only when no approvals remain Pending
-        /// and the ticket was still at Pending Approval.
-        /// </summary>
-        public static bool ShouldApplyApprovalCompletion(
-            bool anyApprovalsStillPending,
-            string previousStatusName)
-        {
-            return FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(anyApprovalsStillPending)
-                && string.Equals(
-                    previousStatusName,
-                    PendingApprovalStatus,
-                    StringComparison.OrdinalIgnoreCase);
-        }
-
-        /// <summary>
-        /// Approval completion must never stop Response (or Resolution).
-        /// Qualifying support responses remain the Response-stop path.
-        /// </summary>
-        public static bool ShouldStopResponseClock()
-        {
-            return false;
-        }
-
-        public static bool ShouldStopResolutionClock()
-        {
-            return false;
-        }
-
-        /// <summary>
-        /// Resume a still-running clock that was paused under a configured
-        /// pause status when the new status is not a pause status.
-        /// Already-stopped clocks are left untouched.
-        /// </summary>
-        public static bool ShouldResumePausedClock(
-            DateTime? stoppedAt,
-            DateTime? pausedAt,
-            bool previousWasConfiguredPause,
-            bool newIsConfiguredPause)
-        {
-            if (stoppedAt.HasValue || !pausedAt.HasValue)
-            {
-                return false;
-            }
-
-            return previousWasConfiguredPause && !newIsConfiguredPause;
-        }
-
-        /// <summary>
-        /// Production-shaped resume apply (no stop). Finalises pause wall
-        /// minutes and optional business-hour due shift; clears PausedAt;
-        /// preserves ClockStart / StoppedAt / StopReason. Returns true when
-        /// this call resumed the clock.
-        /// </summary>
-        public static bool TryApplyApprovalResume(
-            ApprovalCompletionClockState clock,
-            DateTime resumedAt,
-            bool previousWasConfiguredPause,
-            bool newIsConfiguredPause,
-            SlaCalendarVersionDto calendarOrNull)
-        {
-            if (clock == null
-                || !ShouldResumePausedClock(
-                    clock.StoppedAt,
-                    clock.PausedAt,
-                    previousWasConfiguredPause,
-                    newIsConfiguredPause))
-            {
-                return false;
-            }
-
-            var clockStartBefore = clock.ClockStart;
-            var pausedAt = clock.PausedAt.Value;
-            clock.AccumulatedPauseMinutes += (int)Math.Max(
-                0, (resumedAt - pausedAt).TotalMinutes);
-
-            if (calendarOrNull != null)
-            {
-                var targetDue = clock.TargetDue;
-                var warningDue = clock.WarningDue;
-                SlaBusinessTimeCalculator.ResumeDueDates(
-                    pausedAt, resumedAt, ref targetDue, ref warningDue, calendarOrNull);
-                clock.TargetDue = targetDue;
-                clock.WarningDue = warningDue;
-            }
-
-            clock.PausedAt = null;
-            clock.ClockStart = clockStartBefore;
-            return true;
-        }
-
-        /// <summary>
-        /// After approval resume, only running (unpaused, unstopped) clocks
-        /// remain eligible for warning/breach evaluation.
-        /// </summary>
-        public static bool IsEligibleForMonitorWarningOrBreach(
-            DateTime? stoppedAt,
-            DateTime? pausedAt)
-        {
-            return !stoppedAt.HasValue && !pausedAt.HasValue;
-        }
-    }
-}
-
-
-==== UNTRACKED FILE: AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs ====
-
-// ========================================================================
-// When: 2026-12-03
-// What: Pure rejection SLA-clock stop decisions + in-memory apply used by
-//       SlaClockService.OnTicketRejected (and tests without EF6).
-// Why: RejectTicket must stop every still-running clock at the rejection
-//      timestamp with StopReason = selected terminal status (Rejected or
-//      Cancelled), finalise any active pause first, and never overwrite a
-//      clock that already stopped.
-// ========================================================================
-
-using System;
-
-namespace AnmolDristi.ITSM.BLL
-{
-    /// <summary>
-    /// Mutable clock fields exercised by rejection-stop pure apply.
-    /// Mirrors TicketSlaClock columns touched by OnTicketRejected.
-    /// </summary>
-    public sealed class RejectionClockState
-    {
-        public DateTime ClockStart { get; set; }
-
-        public DateTime TargetDue { get; set; }
-
-        public DateTime? WarningDue { get; set; }
-
-        public DateTime? PausedAt { get; set; }
-
-        public int AccumulatedPauseMinutes { get; set; }
-
-        public DateTime? StoppedAt { get; set; }
-
-        public string StopReason { get; set; }
-    }
-
-    public static class SlaRejectionClockRules
-    {
-        /// <summary>
-        /// StopReason equals the terminal lifecycle status already chosen by
-        /// <see cref="RejectionStatusRules.ResolveTerminalStatusName"/> —
-        /// Prefer Rejected; fallback Cancelled. Does not invent a third value.
-        /// </summary>
-        public static string ResolveStopReason(string terminalStatusName)
-        {
-            if (string.IsNullOrWhiteSpace(terminalStatusName))
-            {
-                return null;
-            }
-
-            var name = terminalStatusName.Trim();
-            if (string.Equals(name, RejectionStatusRules.PreferredStatus, StringComparison.Ordinal)
-                || string.Equals(name, RejectionStatusRules.FallbackStatus, StringComparison.Ordinal))
-            {
-                return name;
-            }
-
-            // Caller already resolved via RejectionStatusRules; accept exact name.
-            return name;
-        }
-
-        /// <summary>
-        /// Already-stopped clocks are left untouched.
-        /// </summary>
-        public static bool ShouldStopClock(DateTime? stoppedAt)
-        {
-            return !stoppedAt.HasValue;
-        }
-
-        public static bool MustFinalizePauseBeforeStop(DateTime? pausedAt)
-        {
-            return pausedAt.HasValue;
-        }
-
-        /// <summary>
-        /// Production-shaped apply: skip if already stopped; finalise pause
-        /// (wall minutes + optional business-hour due resume); clear PausedAt;
-        /// set StoppedAt/StopReason; preserve ClockStart. Returns true when
-        /// this call stopped the clock.
-        /// </summary>
-        public static bool TryApplyRejectionStop(
-            RejectionClockState clock,
-            DateTime rejectionAt,
-            string terminalStatusName,
-            SlaCalendarVersionDto calendarOrNull)
-        {
-            if (clock == null || !ShouldStopClock(clock.StoppedAt))
-            {
-                return false;
-            }
-
-            var stopReason = ResolveStopReason(terminalStatusName);
-            if (stopReason == null)
-            {
-                return false;
-            }
-
-            var clockStartBefore = clock.ClockStart;
-
-            if (clock.PausedAt.HasValue)
-            {
-                var pausedAt = clock.PausedAt.Value;
-                clock.AccumulatedPauseMinutes += (int)Math.Max(
-                    0, (rejectionAt - pausedAt).TotalMinutes);
-
-                if (calendarOrNull != null)
-                {
-                    var targetDue = clock.TargetDue;
-                    var warningDue = clock.WarningDue;
-                    SlaBusinessTimeCalculator.ResumeDueDates(
-                        pausedAt, rejectionAt, ref targetDue, ref warningDue, calendarOrNull);
-                    clock.TargetDue = targetDue;
-                    clock.WarningDue = warningDue;
-                }
-
-                clock.PausedAt = null;
-            }
-
-            clock.StoppedAt = rejectionAt;
-            clock.StopReason = stopReason;
-
-            // Guard: ClockStart must never move.
-            clock.ClockStart = clockStartBefore;
-            return true;
-        }
-
-        /// <summary>
-        /// Stopped clocks are excluded from further warning/breach evaluation.
-        /// </summary>
-        public static bool IsEligibleForMonitorWarningOrBreach(
-            DateTime? stoppedAt,
-            DateTime? pausedAt)
-        {
-            return !stoppedAt.HasValue && !pausedAt.HasValue;
-        }
-    }
-}
-
-
-==== UNTRACKED FILE: AnmolDristi/ITSM/BLL/TicketTatRules.cs ====
-
-// ========================================================================
-// When: 2026-12-03
-// What: Pure Closure TAT (Assigned → Closed) and Resolution TAT
-//       (In Progress → Resolved) measurement using fixed timestamps and
-//       SlaBusinessTimeCalculator. Does not mutate TicketSlaClock rows.
-// Why:  Product TAT windows differ from SLA Response/Resolution clock
-//       starts (create-time). No AssignedOn column exists; assignment
-//       start is derived from create vs first Unassigned→assignee audit.
-// ========================================================================
-
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
-namespace AnmolDristi.ITSM.BLL
-{
-    public sealed class TatAuditEvent
-    {
-        public string ActionType { get; set; }
-
-        public string OldValue { get; set; }
-
-        public string NewValue { get; set; }
-
-        public DateTime ActionedOn { get; set; }
-    }
-
-    public sealed class TatPauseInterval
-    {
-        public DateTime PausedAt { get; set; }
-
-        public DateTime? ResumedAt { get; set; }
-    }
-
-    public sealed class TicketTatMeasurement
-    {
-        public DateTime? AssignmentStart { get; set; }
-
-        public DateTime? ClosedOn { get; set; }
-
-        public double? ClosureBusinessHours { get; set; }
-
-        public DateTime? ProcessingStart { get; set; }
-
-        public DateTime? ResolvedOn { get; set; }
-
-        public double? ResolutionBusinessHours { get; set; }
-    }
-
-    /// <summary>
-    /// Production calculation helpers for the two approved TAT windows.
-    /// </summary>
-    public static class TicketTatRules
-    {
-        public const string StatusInProgress = "In Progress";
-
-        public const string StatusResolved = "Resolved";
-
-        public const string ActionStatusChange = "StatusChange";
-
-        public const string ActionReassignment = "Reassignment";
-
-        public const string UnassignedValue = "Unassigned";
-
-        /// <summary>
-        /// First assignment timestamp. Create-time assignee → <paramref name="createdOn"/>.
-        /// Otherwise earliest Reassignment from Unassigned. Later reassignment
-        /// does not move the start. Null when never assigned.
-        /// </summary>
-        public static DateTime? ResolveAssignmentStart(
-            DateTime createdOn,
-            bool createdWithAssignee,
-            IEnumerable<TatAuditEvent> audits)
-        {
-            var firstClaim = (audits ?? Enumerable.Empty<TatAuditEvent>())
-                .Where(a => string.Equals(a.ActionType, ActionReassignment, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(a.OldValue, UnassignedValue, StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(a.NewValue)
-                    && !string.Equals(a.NewValue, UnassignedValue, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(a => a.ActionedOn)
-                .Select(a => (DateTime?)a.ActionedOn)
-                .FirstOrDefault();
-
-            if (firstClaim.HasValue)
-            {
-                // Claim after create-unassigned (or after an explicit unassign path).
-                // If create also had an assignee, the earlier CreatedOn still wins.
-                if (createdWithAssignee && createdOn <= firstClaim.Value)
-                {
-                    return createdOn;
-                }
-
-                return firstClaim;
-            }
-
-            return createdWithAssignee ? (DateTime?)createdOn : null;
-        }
-
-        /// <summary>
-        /// Processing start for Resolution TAT. After a reopen
-        /// (Resolved → In Progress), use the latest such In Progress.
-        /// Otherwise the first entry to In Progress.
-        /// </summary>
-        public static DateTime? ResolveProcessingStart(IEnumerable<TatAuditEvent> audits)
-        {
-            var statusChanges = (audits ?? Enumerable.Empty<TatAuditEvent>())
-                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(a => a.ActionedOn)
-                .ToList();
-
-            DateTime? latestReopenInProgress = null;
-            foreach (var change in statusChanges)
-            {
-                if (string.Equals(change.OldValue, StatusResolved, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(change.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
-                {
-                    latestReopenInProgress = change.ActionedOn;
-                }
-            }
-
-            if (latestReopenInProgress.HasValue)
-            {
-                return latestReopenInProgress;
-            }
-
-            return statusChanges
-                .Where(a => string.Equals(a.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
-                .Select(a => (DateTime?)a.ActionedOn)
-                .FirstOrDefault();
-        }
-
-        /// <summary>
-        /// Current-cycle resolution end. A historical Ticket.ResolvedOn that
-        /// predates the current processing start (typical after reopen, where
-        /// ResolvedOn is retained) is rejected. Prefer the latest
-        /// StatusChange into Resolved at/after processing start; otherwise
-        /// accept ticketResolvedOn only when it is chronologically valid.
-        /// </summary>
-        public static DateTime? ResolveCurrentCycleResolvedOn(
-            IEnumerable<TatAuditEvent> audits,
-            DateTime? processingStart,
-            DateTime? ticketResolvedOn)
-        {
-            if (!processingStart.HasValue)
-            {
-                return null;
-            }
-
-            DateTime? latestResolvedAfterStart = null;
-            foreach (var change in (audits ?? Enumerable.Empty<TatAuditEvent>())
-                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(a => a.ActionedOn))
-            {
-                if (string.Equals(change.NewValue, StatusResolved, StringComparison.OrdinalIgnoreCase)
-                    && change.ActionedOn >= processingStart.Value)
-                {
-                    latestResolvedAfterStart = change.ActionedOn;
-                }
-            }
-
-            if (latestResolvedAfterStart.HasValue)
-            {
-                return latestResolvedAfterStart;
-            }
-
-            if (ticketResolvedOn.HasValue && ticketResolvedOn.Value >= processingStart.Value)
-            {
-                return ticketResolvedOn;
-            }
-
-            return null;
-        }
-
-        /// <summary>
-        /// Tenant gate for SLA policy / calendar ownership. Cross-company
-        /// references are rejected by callers (unavailable metrics).
-        /// </summary>
-        public static bool AcceptsCompanyScopedReference(
-            int ticketCompanyId,
-            int referenceCompanyId)
-        {
-            return ticketCompanyId > 0 && referenceCompanyId == ticketCompanyId;
-        }
-
-        /// <summary>
-        /// Build pause intervals inside [windowStart, windowEnd] from status
-        /// transitions into/out of configured pause status names.
-        /// Open-ended pause (still paused at end) closes at windowEnd.
-        /// </summary>
-        public static List<TatPauseInterval> BuildPauseIntervals(
-            IEnumerable<TatAuditEvent> audits,
-            IEnumerable<string> configuredPauseStatuses,
-            DateTime windowStart,
-            DateTime windowEnd)
-        {
-            var result = new List<TatPauseInterval>();
-            if (windowEnd <= windowStart)
-            {
-                return result;
-            }
-
-            var pauseSet = new HashSet<string>(
-                (configuredPauseStatuses ?? Enumerable.Empty<string>())
-                    .Where(s => !string.IsNullOrWhiteSpace(s))
-                    .Select(s => s.Trim()),
-                StringComparer.OrdinalIgnoreCase);
-
-            if (pauseSet.Count == 0)
-            {
-                return result;
-            }
-
-            DateTime? pausedAt = null;
-            foreach (var change in (audits ?? Enumerable.Empty<TatAuditEvent>())
-                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(a => a.ActionedOn))
-            {
-                var enteringPause = !string.IsNullOrWhiteSpace(change.NewValue)
-                    && pauseSet.Contains(change.NewValue.Trim());
-                var leavingPause = pausedAt.HasValue
-                    && !string.IsNullOrWhiteSpace(change.OldValue)
-                    && pauseSet.Contains(change.OldValue.Trim())
-                    && !enteringPause;
-
-                if (!pausedAt.HasValue && enteringPause && change.ActionedOn < windowEnd)
-                {
-                    pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
-                }
-                else if (leavingPause)
-                {
-                    var resumeAt = change.ActionedOn > windowEnd ? windowEnd : change.ActionedOn;
-                    if (resumeAt > pausedAt.Value)
-                    {
-                        result.Add(new TatPauseInterval
-                        {
-                            PausedAt = pausedAt.Value,
-                            ResumedAt = resumeAt
-                        });
-                    }
-
-                    pausedAt = null;
-                    if (enteringPause && change.ActionedOn < windowEnd)
-                    {
-                        pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
-                    }
-                }
-            }
-
-            if (pausedAt.HasValue && windowEnd > pausedAt.Value)
-            {
-                result.Add(new TatPauseInterval
-                {
-                    PausedAt = pausedAt.Value,
-                    ResumedAt = windowEnd
-                });
-            }
-
-            return result;
-        }
-
-        /// <summary>
-        /// Elapsed business hours on the calendar between start and end,
-        /// excluding configured pause intervals. Uses production
-        /// <see cref="SlaBusinessTimeCalculator.BusinessHoursBetween"/>.
-        /// Missing or chronologically invalid ends yield null (never a
-        /// completed zero-hour metric).
-        /// </summary>
-        public static double? ComputeElapsedBusinessHours(
-            DateTime? start,
-            DateTime? end,
-            IEnumerable<TatPauseInterval> pauses,
-            SlaCalendarVersionDto calendar)
-        {
-            if (!start.HasValue || !end.HasValue || calendar == null)
-            {
-                return null;
-            }
-
-            if (end.Value <= start.Value)
-            {
-                return null;
-            }
-
-            var segments = BuildActiveSegments(start.Value, end.Value, pauses);
-            double total = 0;
-            foreach (var segment in segments)
-            {
-                total += SlaBusinessTimeCalculator.BusinessHoursBetween(
-                    segment.Item1, segment.Item2, calendar);
-            }
-
-            return total;
-        }
-
-        public static TicketTatMeasurement Measure(
-            DateTime createdOn,
-            bool createdWithAssignee,
-            DateTime? resolvedOn,
-            DateTime? closedOn,
-            IEnumerable<TatAuditEvent> audits,
-            IEnumerable<string> configuredPauseStatuses,
-            SlaCalendarVersionDto calendar)
-        {
-            var auditList = (audits ?? Enumerable.Empty<TatAuditEvent>()).ToList();
-            var assignmentStart = ResolveAssignmentStart(createdOn, createdWithAssignee, auditList);
-            var processingStart = ResolveProcessingStart(auditList);
-            var cycleResolvedOn = ResolveCurrentCycleResolvedOn(
-                auditList, processingStart, resolvedOn);
-
-            var closurePauses = assignmentStart.HasValue && closedOn.HasValue
-                ? BuildPauseIntervals(
-                    auditList, configuredPauseStatuses, assignmentStart.Value, closedOn.Value)
-                : new List<TatPauseInterval>();
-
-            var resolutionPauses = processingStart.HasValue && cycleResolvedOn.HasValue
-                ? BuildPauseIntervals(
-                    auditList, configuredPauseStatuses, processingStart.Value, cycleResolvedOn.Value)
-                : new List<TatPauseInterval>();
-
-            return new TicketTatMeasurement
-            {
-                AssignmentStart = assignmentStart,
-                ClosedOn = closedOn,
-                ClosureBusinessHours = ComputeElapsedBusinessHours(
-                    assignmentStart, closedOn, closurePauses, calendar),
-                ProcessingStart = processingStart,
-                ResolvedOn = cycleResolvedOn,
-                ResolutionBusinessHours = ComputeElapsedBusinessHours(
-                    processingStart, cycleResolvedOn, resolutionPauses, calendar)
-            };
-        }
-
-        /// <summary>
-        /// True when a stopped clock must remain untouched by TAT display logic.
-        /// </summary>
-        public static bool MustPreserveStoppedClock(DateTime? stoppedAt, string stopReason)
-        {
-            return stoppedAt.HasValue;
-        }
-
-        private static List<Tuple<DateTime, DateTime>> BuildActiveSegments(
-            DateTime start,
-            DateTime end,
-            IEnumerable<TatPauseInterval> pauses)
-        {
-            var segments = new List<Tuple<DateTime, DateTime>>();
-            var cursor = start;
-            foreach (var pause in (pauses ?? Enumerable.Empty<TatPauseInterval>())
-                .Where(p => p.ResumedAt.HasValue && p.ResumedAt.Value > p.PausedAt)
-                .OrderBy(p => p.PausedAt))
-            {
-                var pauseStart = pause.PausedAt < start ? start : pause.PausedAt;
-                var pauseEnd = pause.ResumedAt.Value > end ? end : pause.ResumedAt.Value;
-                if (pauseEnd <= start || pauseStart >= end)
-                {
-                    continue;
-                }
-
-                if (pauseStart > cursor)
-                {
-                    segments.Add(Tuple.Create(cursor, pauseStart));
-                }
-
-                if (pauseEnd > cursor)
-                {
-                    cursor = pauseEnd;
-                }
-            }
-
-            if (cursor < end)
-            {
-                segments.Add(Tuple.Create(cursor, end));
-            }
-
-            return segments;
-        }
-    }
-}
-
-
-==== UNTRACKED FILE: AnmolDristi/ITSM/BLL/TicketTatService.cs ====
-
-// ========================================================================
-// When: 2026-12-03
-// What: Load audit + calendar inputs and compute Closure/Resolution TAT
-//       via TicketTatRules. Read-only; does not mutate TicketSlaClock.
-// Why:  Product TAT windows need assignment / In Progress starts that are
-//       not Ticket.CreatedOn. Company-scoped reads only; EF6 AsNoTracking
-//       Select DTO projections (no Include-then-map graphs).
-// ========================================================================
-
-using System;
-using System.Collections.Generic;
-using System.Data.Entity;
-using System.Linq;
-using AnmolDristi.ITSM.DAL;
-using AnmolDristi.ITSM.DAL.Entities;
-
-namespace AnmolDristi.ITSM.BLL
-{
-    public class TicketTatService
-    {
-        /// <summary>
-        /// Company-scoped TAT measurement. Returns null when ticket is missing
-        /// or company does not match. Missing / cross-company calendar or
-        /// policy yields unavailable hour metrics (null hours) while still
-        /// returning resolved timestamps when known from audits.
-        /// </summary>
-        public TicketTatMeasurement MeasureForTicket(int ticketId, int companyId)
-        {
-            if (ticketId <= 0 || companyId <= 0)
-            {
-                return null;
-            }
-
-            using (var context = new ItsmDbContext())
-            {
-                var ticket = context.Tickets.AsNoTracking()
-                    .Where(t => t.Id == ticketId && t.CompanyId == companyId)
-                    .Select(t => new
-                    {
-                        t.CreatedOn,
-                        t.AssigneeCode,
-                        t.ResolvedOn,
-                        t.ClosedOn
-                    })
-                    .FirstOrDefault();
-                if (ticket == null)
-                {
-                    return null;
-                }
-
-                var audits = context.TicketAuditLogs.AsNoTracking()
-                    .Where(a => a.TicketId == ticketId && a.CompanyId == companyId)
-                    .OrderBy(a => a.ActionedOn)
-                    .Select(a => new TatAuditEvent
-                    {
-                        ActionType = a.ActionType,
-                        OldValue = a.OldValue,
-                        NewValue = a.NewValue,
-                        ActionedOn = a.ActionedOn
-                    })
-                    .ToList();
-
-                // No AssignedOn column: create-time individual dispatch writes
-                // AssigneeCode with only a Created audit. A later Unassigned→
-                // assignee claim means the ticket started unassigned.
-                var claimedFromUnassigned = audits.Any(a =>
-                    string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(a.OldValue, TicketTatRules.UnassignedValue, StringComparison.OrdinalIgnoreCase));
-                var createdWithAssignee = !claimedFromUnassigned
-                    && (!string.IsNullOrWhiteSpace(ticket.AssigneeCode)
-                        || audits.Any(a =>
-                            string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
-                            && !string.IsNullOrWhiteSpace(a.NewValue)));
-
-                var pauseNames = LoadPauseStatusNames(context, ticketId, companyId);
-                var calendar = LoadCalendarForTicket(context, ticketId, companyId);
-
-                return TicketTatRules.Measure(
-                    ticket.CreatedOn,
-                    createdWithAssignee,
-                    ticket.ResolvedOn,
-                    ticket.ClosedOn,
-                    audits,
-                    pauseNames,
-                    calendar);
-            }
-        }
-
-        /// <summary>
-        /// Pause names from the ticket's company-scoped clock → company-owned
-        /// snapshot → company-owned policy. Cross-company references yield
-        /// an empty list (no pause exclusion; hours still require calendar).
-        /// </summary>
-        private static List<string> LoadPauseStatusNames(
-            ItsmDbContext context,
-            int ticketId,
-            int companyId)
-        {
-            var clockRef = context.TicketSlaClocks.AsNoTracking()
-                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
-                .Select(c => new
-                {
-                    c.PolicyId,
-                    c.SnapshotId
-                })
-                .FirstOrDefault();
-            if (clockRef == null)
-            {
-                return new List<string>();
-            }
-
-            var snapshotCompanyId = context.SlaPolicySnapshots.AsNoTracking()
-                .Where(s => s.Id == clockRef.SnapshotId)
-                .Select(s => (int?)s.CompanyId)
-                .FirstOrDefault();
-            if (!snapshotCompanyId.HasValue
-                || !TicketTatRules.AcceptsCompanyScopedReference(companyId, snapshotCompanyId.Value))
-            {
-                return new List<string>();
-            }
-
-            var policyCompanyId = context.SlaPolicies.AsNoTracking()
-                .Where(p => p.Id == clockRef.PolicyId)
-                .Select(p => (int?)p.CompanyId)
-                .FirstOrDefault();
-            if (!policyCompanyId.HasValue
-                || !TicketTatRules.AcceptsCompanyScopedReference(companyId, policyCompanyId.Value))
-            {
-                return new List<string>();
-            }
-
-            return context.SlaPolicyPauseStatuses.AsNoTracking()
-                .Where(ps => ps.PolicyId == clockRef.PolicyId)
-                .Select(ps => ps.StatusName)
-                .ToList();
-        }
-
-        /// <summary>
-        /// Calendar DTO projected via Select (hours + holidays + timezone).
-        /// Requires TicketSlaClock company match and SlaCalendar parent
-        /// company ownership of the calendar version. Cross-company or
-        /// missing configuration → null (unavailable hour metrics).
-        /// </summary>
-        private static SlaCalendarVersionDto LoadCalendarForTicket(
-            ItsmDbContext context,
-            int ticketId,
-            int companyId)
-        {
-            var versionId = context.TicketSlaClocks.AsNoTracking()
-                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
-                .Select(c => (int?)c.CalendarVersionId)
-                .FirstOrDefault();
-            if (!versionId.HasValue)
-            {
-                return null;
-            }
-
-            var projected = context.SlaCalendarVersions.AsNoTracking()
-                .Where(v => v.Id == versionId.Value
-                    && v.Calendar != null
-                    && v.Calendar.CompanyId == companyId)
-                .Select(v => new
-                {
-                    v.Id,
-                    CalendarCompanyId = v.Calendar.CompanyId,
-                    TimeZoneId = v.Calendar.TimeZoneId,
-                    Hours = v.BusinessHours.Select(h => new
-                    {
-                        h.DayOfWeek,
-                        h.OpenTime,
-                        h.CloseTime
-                    }),
-                    Holidays = v.Holidays.Select(h => h.HolidayDate)
-                })
-                .FirstOrDefault();
-
-            if (projected == null
-                || !TicketTatRules.AcceptsCompanyScopedReference(
-                    companyId, projected.CalendarCompanyId))
-            {
-                return null;
-            }
-
-            var tz = !string.IsNullOrWhiteSpace(projected.TimeZoneId)
-                ? projected.TimeZoneId
-                : "India Standard Time";
-
-            return new SlaCalendarVersionDto
-            {
-                Id = projected.Id,
-                TimeZoneId = tz,
-                Hours = projected.Hours
-                    .Select(h => new SlaHoursWindow
-                    {
-                        DayOfWeek = h.DayOfWeek,
-                        OpenTime = h.OpenTime,
-                        CloseTime = h.CloseTime
-                    })
-                    .ToList(),
-                Holidays = projected.Holidays
-                    .Select(d => d.Date)
-                    .ToList()
-            };
-        }
-    }
-}
-
-
-==== UNTRACKED FILE: docs/itsm-r7-tat-metrics-completion.md ====
-
-# ITSM R7 — Closure / Resolution TAT completion note
-
-| | |
-| :--- | :--- |
-| **When** | 3 December 2026 |
-| **Branch** | `cursor/itsm-r6-final-approval-status-22da` @ `677a87c` |
-| **Disposition** | Uncommitted. No migration applied. No deploy. |
-
-## Approved windows
-
-| Product label | Window | Implementation |
-| :--- | :--- | :--- |
-| Closure TAT | Assigned → Closed | Calculated: first assignment timestamp → `Tickets.ClosedOn` |
-| Resolution TAT | In Progress → Resolved | Calculated: processing start (audit) → `Tickets.ResolvedOn` |
-
-Pause intervals use configured `MST_SlaPolicyPauseStatus` names and
-`SlaBusinessTimeCalculator.BusinessHoursBetween` (same engine as SLA clocks).
-`TicketSlaClock` rows are **not** rewritten.
-
-## Timestamp sources (inspected)
-
-| Event | Source | Notes |
-| :--- | :--- | :--- |
-| Assignment start | Create-time `AssigneeCode` → `CreatedOn`; else first `TicketAuditLog` Reassignment `Unassigned` → assignee | **No `Tickets.AssignedOn` column** |
-| Reassignment | Later Reassignment audits | Do **not** move Closure start |
-| Processing start | First StatusChange → `In Progress`; after reopen, latest `Resolved` → `In Progress` | Not SLA Resolution `ClockStart` (create-time) |
-| Resolved | `Tickets.ResolvedOn` | Set on resolve; kept on reopen |
-| Closed | `Tickets.ClosedOn` | Set on Closed |
-
-## Schema / policy gaps (no migration in this change)
-
-| Missing capability | Why it matters | Minimal future migration (proposed only) |
-| :--- | :--- | :--- |
-| `itsm.Tickets.AssignedOn` `datetime NULL` | Durable first-assignment time without audit reconstruction; create-time assignee today has no Reassignment row | `ALTER TABLE itsm.Tickets ADD AssignedOn datetime NULL;` set once on first assign / create-with-assignee; never on reassignment |
-| Optional `MST_SlaMetricDefinition` code `Closure` + policy targets | Only if Closure must be a polled due/breach SLA clock like Response/Resolution | Seed metric + bind clock; **not** required for calculated TAT display |
-| Resolution SLA `ClockStart` at create vs In Progress | Product Resolution TAT ≠ existing Resolution SLA clock start | Do **not** overwrite live `ClockStart` without owner sign-off; keep calculated TAT separate |
-
-## Before / after display
-
-| Surface | Before | After |
-| :--- | :--- | :--- |
-| Ticket Detail meta | Labels “Response TAT” / “Resolution TAT” showing SLA clock due/stop text | Labels **Closure TAT** / **Resolution TAT** showing calculated business hours + window; SLA clock state appended as secondary “SLA …” lines |
-
-## Files
-
-- `AnmolDristi/ITSM/BLL/TicketTatRules.cs` (new)
-- `AnmolDristi/ITSM/BLL/TicketTatService.cs` (new)
-- `AnmolDristi/ITSM/UI/TicketDetail.aspx(.cs)`
-- `AnmolDristi/AnmolDristi.csproj`
-- `tests/ITSM.SlaTests/*` (TAT-1…8)
-
+# ---- Untracked source files ----
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs
+index e69de29..6ed65d6 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs
+@@ -0,0 +1,48 @@
++// ========================================================================
++// When: 2026-12-02
++// What: Pure final-approval lifecycle status after all pending approvals
++//       clear. Assigned tickets become In Progress; unassigned (null /
++//       empty / whitespace AssigneeCode) become New.
++// Why: R6 leaves group-routed tickets unassigned until someone takes
++//      ownership. Final approval must not invent an assignee or force
++//      In Progress on an empty AssigneeCode.
++// ========================================================================
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public static class FinalApprovalStatusRules
++    {
++        public const string AssignedReadyStatus = "In Progress";
++
++        public const string UnassignedReadyStatus = "New";
++
++        /// <summary>
++        /// True when the ticket already has a person assignee. Whitespace-only
++        /// codes are treated as unassigned.
++        /// </summary>
++        public static bool IsAssigneePopulated(string assigneeCode)
++        {
++            return !string.IsNullOrWhiteSpace(assigneeCode);
++        }
++
++        /// <summary>
++        /// Lifecycle status name to apply when the last pending approval is
++        /// cleared. Does not assign anyone and does not change SupportGroupId.
++        /// </summary>
++        public static string ResolvePostApprovalStatusName(string assigneeCode)
++        {
++            return IsAssigneePopulated(assigneeCode)
++                ? AssignedReadyStatus
++                : UnassignedReadyStatus;
++        }
++
++        /// <summary>
++        /// Final lifecycle transition runs only when no approval rows remain
++        /// Pending. Partial approval leaves status at Pending Approval.
++        /// </summary>
++        public static bool ShouldApplyFinalLifecycleStatus(bool anyApprovalsStillPending)
++        {
++            return !anyApprovalsStillPending;
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/SlaApprovalCompletionRules.cs
+index e69de29..92f5662 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/SlaApprovalCompletionRules.cs
+@@ -0,0 +1,198 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure final-approval SLA completion decisions used by
++//       SlaClockService.OnApprovalCompleted (and tests without EF6).
++// Why: Final approval leaves Pending Approval (often a configured pause)
++//      for New / In Progress. Clocks that were paused must resume, but
++//      approval completion must never stop the Response clock the way
++//      OnStatusChanged does for a qualifying In Progress transition.
++//      Resume requires a same-company calendar; otherwise the approval
++//      transaction must fail closed.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    /// <summary>
++    /// Mutable clock fields exercised by approval-completion pure apply.
++    /// Mirrors TicketSlaClock columns touched by OnApprovalCompleted resume.
++    /// </summary>
++    public sealed class ApprovalCompletionClockState
++    {
++        public DateTime ClockStart { get; set; }
++
++        public DateTime TargetDue { get; set; }
++
++        public DateTime? WarningDue { get; set; }
++
++        public DateTime? PausedAt { get; set; }
++
++        public int AccumulatedPauseMinutes { get; set; }
++
++        public DateTime? StoppedAt { get; set; }
++
++        public string StopReason { get; set; }
++
++        public int CompanyId { get; set; }
++    }
++
++    public static class SlaApprovalCompletionRules
++    {
++        public const string PendingApprovalStatus = "Pending Approval";
++
++        /// <summary>
++        /// Final approval SLA hook runs only when no approvals remain Pending
++        /// and the ticket was still at Pending Approval.
++        /// </summary>
++        public static bool ShouldApplyApprovalCompletion(
++            bool anyApprovalsStillPending,
++            string previousStatusName)
++        {
++            return FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(anyApprovalsStillPending)
++                && string.Equals(
++                    previousStatusName,
++                    PendingApprovalStatus,
++                    StringComparison.OrdinalIgnoreCase);
++        }
++
++        /// <summary>
++        /// Approval completion must never stop Response (or Resolution).
++        /// Qualifying support responses remain the Response-stop path.
++        /// </summary>
++        public static bool ShouldStopResponseClock()
++        {
++            return false;
++        }
++
++        public static bool ShouldStopResolutionClock()
++        {
++            return false;
++        }
++
++        /// <summary>
++        /// Resume a still-running clock that was paused under a configured
++        /// pause status when the new status is not a pause status.
++        /// Already-stopped clocks are left untouched.
++        /// </summary>
++        public static bool ShouldResumePausedClock(
++            DateTime? stoppedAt,
++            DateTime? pausedAt,
++            bool previousWasConfiguredPause,
++            bool newIsConfiguredPause)
++        {
++            if (stoppedAt.HasValue || !pausedAt.HasValue)
++            {
++                return false;
++            }
++
++            return previousWasConfiguredPause && !newIsConfiguredPause;
++        }
++
++        /// <summary>
++        /// Production-shaped resume apply (no stop). Requires a same-company
++        /// calendar. On calendar failure the clock is not mutated (PausedAt
++        /// retained; TargetDue/WarningDue stay frozen) and returns false so
++        /// ApproveTicket can roll back. Preserves ClockStart.
++        /// </summary>
++        public static bool TryApplyApprovalResume(
++            ApprovalCompletionClockState clock,
++            DateTime resumedAt,
++            bool previousWasConfiguredPause,
++            bool newIsConfiguredPause,
++            int? calendarCompanyId,
++            SlaCalendarVersionDto calendarOrNull)
++        {
++            if (clock == null
++                || !ShouldResumePausedClock(
++                    clock.StoppedAt,
++                    clock.PausedAt,
++                    previousWasConfiguredPause,
++                    newIsConfiguredPause))
++            {
++                return false;
++            }
++
++            var clockStartBefore = clock.ClockStart;
++            var targetDue = clock.TargetDue;
++            var warningDue = clock.WarningDue;
++            var pausedAt = clock.PausedAt;
++            var accumulated = clock.AccumulatedPauseMinutes;
++
++            var outcome = SlaClockResumeRules.TryResume(
++                ref targetDue,
++                ref warningDue,
++                ref pausedAt,
++                ref accumulated,
++                resumedAt,
++                clock.CompanyId,
++                calendarCompanyId,
++                calendarOrNull);
++
++            if (outcome != SlaClockResumeRules.ResumeOutcome.Resumed)
++            {
++                // CalendarUnavailable (or unexpected): leave clock untouched.
++                return false;
++            }
++
++            clock.TargetDue = targetDue;
++            clock.WarningDue = warningDue;
++            clock.PausedAt = pausedAt;
++            clock.AccumulatedPauseMinutes = accumulated;
++            clock.ClockStart = clockStartBefore;
++            return true;
++        }
++
++        /// <summary>
++        /// Convenience overload: treats a non-null calendar as owned by
++        /// <paramref name="clock"/>.CompanyId (test helper for same-company).
++        /// Clocks with unset CompanyId default to tenant 1.
++        /// </summary>
++        public static bool TryApplyApprovalResume(
++            ApprovalCompletionClockState clock,
++            DateTime resumedAt,
++            bool previousWasConfiguredPause,
++            bool newIsConfiguredPause,
++            SlaCalendarVersionDto calendarOrNull)
++        {
++            if (clock != null && clock.CompanyId <= 0)
++            {
++                clock.CompanyId = 1;
++            }
++
++            int? calendarCompanyId = calendarOrNull == null || clock == null
++                ? (int?)null
++                : clock.CompanyId;
++
++            return TryApplyApprovalResume(
++                clock,
++                resumedAt,
++                previousWasConfiguredPause,
++                newIsConfiguredPause,
++                calendarCompanyId,
++                calendarOrNull);
++        }
++
++        /// <summary>
++        /// True when approval completion attempted a resume that must abort
++        /// the ambient ApproveTicket transaction.
++        /// </summary>
++        public static bool MustAbortApprovalOnResumeFailure(
++            bool attemptedResume,
++            bool resumeSucceeded)
++        {
++            return attemptedResume && !resumeSucceeded;
++        }
++
++        /// <summary>
++        /// After approval resume, only running (unpaused, unstopped) clocks
++        /// remain eligible for warning/breach evaluation.
++        /// </summary>
++        public static bool IsEligibleForMonitorWarningOrBreach(
++            DateTime? stoppedAt,
++            DateTime? pausedAt)
++        {
++            return !stoppedAt.HasValue && !pausedAt.HasValue;
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/SlaClockResumeRules.cs
+index e69de29..b7154d1 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/SlaClockResumeRules.cs
+@@ -0,0 +1,121 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure tenant-safe SLA clock resume decisions shared by
++//       SlaClockService.ResumeClock, approval completion, and rejection stop.
++// Why:  Resuming from a cross-company or missing calendar must not clear
++//       PausedAt while leaving stale TargetDue/WarningDue. Approval
++//       transactions fail closed; rejection still stops at the reject time.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public static class SlaClockResumeRules
++    {
++        public const string CalendarUnavailableMessage =
++            "Cannot resume SLA clock: calendar is missing or not owned by the ticket company.";
++
++        public enum ResumeOutcome
++        {
++            NotPaused = 0,
++            Resumed = 1,
++            CalendarUnavailable = 2
++        }
++
++        /// <summary>
++        /// Calendar version is usable only when its parent SlaCalendar.CompanyId
++        /// matches the clock's CompanyId.
++        /// </summary>
++        public static bool AcceptsCalendarForClock(
++            int clockCompanyId,
++            int? calendarCompanyId)
++        {
++            return clockCompanyId > 0
++                && calendarCompanyId.HasValue
++                && calendarCompanyId.Value == clockCompanyId;
++        }
++
++        /// <summary>
++        /// Returns <paramref name="calendar"/> only when ownership matches;
++        /// otherwise null (do not calculate due dates from it).
++        /// </summary>
++        public static SlaCalendarVersionDto SelectOwnedCalendar(
++            int clockCompanyId,
++            int? calendarCompanyId,
++            SlaCalendarVersionDto calendar)
++        {
++            if (calendar == null
++                || !AcceptsCalendarForClock(clockCompanyId, calendarCompanyId))
++            {
++                return null;
++            }
++
++            return calendar;
++        }
++
++        /// <summary>
++        /// Pure resume apply. On <see cref="ResumeOutcome.CalendarUnavailable"/>
++        /// the clock fields are left unchanged (PausedAt stays set;
++        /// TargetDue/WarningDue stay frozen).
++        /// </summary>
++        public static ResumeOutcome TryResume(
++            ref DateTime targetDue,
++            ref DateTime? warningDue,
++            ref DateTime? pausedAt,
++            ref int accumulatedPauseMinutes,
++            DateTime now,
++            int clockCompanyId,
++            int? calendarCompanyId,
++            SlaCalendarVersionDto calendar)
++        {
++            if (!pausedAt.HasValue)
++            {
++                return ResumeOutcome.NotPaused;
++            }
++
++            var usable = SelectOwnedCalendar(clockCompanyId, calendarCompanyId, calendar);
++            if (usable == null)
++            {
++                return ResumeOutcome.CalendarUnavailable;
++            }
++
++            var paused = pausedAt.Value;
++            accumulatedPauseMinutes += (int)Math.Max(0, (now - paused).TotalMinutes);
++            SlaBusinessTimeCalculator.ResumeDueDates(
++                paused, now, ref targetDue, ref warningDue, usable);
++            pausedAt = null;
++            return ResumeOutcome.Resumed;
++        }
++
++        /// <summary>
++        /// Wall-clock pause finalisation without due-date adjustment.
++        /// Used by rejection / Response / Resolution stop when the calendar
++        /// is missing or cross-company — clock must still stop, but dues
++        /// must not be computed from a foreign calendar.
++        /// </summary>
++        public static void FinalizePauseWithoutDueAdjustment(
++            ref DateTime? pausedAt,
++            ref int accumulatedPauseMinutes,
++            DateTime now)
++        {
++            if (!pausedAt.HasValue)
++            {
++                return;
++            }
++
++            accumulatedPauseMinutes += (int)Math.Max(
++                0, (now - pausedAt.Value).TotalMinutes);
++            pausedAt = null;
++        }
++
++        /// <summary>
++        /// ApproveTicket must roll back status/audit/approval writes when a
++        /// paused clock cannot safely resume.
++        /// </summary>
++        public static bool ShouldFailApprovalTransaction(ResumeOutcome outcome)
++        {
++            return outcome == ResumeOutcome.CalendarUnavailable;
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs
+index e69de29..7805957 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs
+@@ -0,0 +1,181 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure rejection SLA-clock stop decisions + in-memory apply used by
++//       SlaClockService.OnTicketRejected (and tests without EF6).
++// Why: RejectTicket must stop every still-running clock at the rejection
++//      timestamp with StopReason = selected terminal status (Rejected or
++//      Cancelled), finalise any active pause first, and never overwrite a
++//      clock that already stopped. Cross-company calendars are never used
++//      for due-date adjustment; the clock still stops at rejection time.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    /// <summary>
++    /// Mutable clock fields exercised by rejection-stop pure apply.
++    /// Mirrors TicketSlaClock columns touched by OnTicketRejected.
++    /// </summary>
++    public sealed class RejectionClockState
++    {
++        public DateTime ClockStart { get; set; }
++
++        public DateTime TargetDue { get; set; }
++
++        public DateTime? WarningDue { get; set; }
++
++        public DateTime? PausedAt { get; set; }
++
++        public int AccumulatedPauseMinutes { get; set; }
++
++        public DateTime? StoppedAt { get; set; }
++
++        public string StopReason { get; set; }
++
++        public int CompanyId { get; set; }
++    }
++
++    public static class SlaRejectionClockRules
++    {
++        /// <summary>
++        /// StopReason equals the terminal lifecycle status already chosen by
++        /// <see cref="RejectionStatusRules.ResolveTerminalStatusName"/> —
++        /// Prefer Rejected; fallback Cancelled. Does not invent a third value.
++        /// </summary>
++        public static string ResolveStopReason(string terminalStatusName)
++        {
++            if (string.IsNullOrWhiteSpace(terminalStatusName))
++            {
++                return null;
++            }
++
++            var name = terminalStatusName.Trim();
++            if (string.Equals(name, RejectionStatusRules.PreferredStatus, StringComparison.Ordinal)
++                || string.Equals(name, RejectionStatusRules.FallbackStatus, StringComparison.Ordinal))
++            {
++                return name;
++            }
++
++            // Caller already resolved via RejectionStatusRules; accept exact name.
++            return name;
++        }
++
++        /// <summary>
++        /// Already-stopped clocks are left untouched.
++        /// </summary>
++        public static bool ShouldStopClock(DateTime? stoppedAt)
++        {
++            return !stoppedAt.HasValue;
++        }
++
++        public static bool MustFinalizePauseBeforeStop(DateTime? pausedAt)
++        {
++            return pausedAt.HasValue;
++        }
++
++        /// <summary>
++        /// Production-shaped apply: skip if already stopped; finalise pause
++        /// with a same-company calendar when available; otherwise wall-clock
++        /// finalise without due adjustment (never use a cross-company
++        /// calendar); set StoppedAt/StopReason; preserve ClockStart.
++        /// Returns true when this call stopped the clock.
++        /// </summary>
++        public static bool TryApplyRejectionStop(
++            RejectionClockState clock,
++            DateTime rejectionAt,
++            string terminalStatusName,
++            int? calendarCompanyId,
++            SlaCalendarVersionDto calendarOrNull)
++        {
++            if (clock == null || !ShouldStopClock(clock.StoppedAt))
++            {
++                return false;
++            }
++
++            var stopReason = ResolveStopReason(terminalStatusName);
++            if (stopReason == null)
++            {
++                return false;
++            }
++
++            var clockStartBefore = clock.ClockStart;
++
++            if (clock.PausedAt.HasValue)
++            {
++                var targetDue = clock.TargetDue;
++                var warningDue = clock.WarningDue;
++                var pausedAt = clock.PausedAt;
++                var accumulated = clock.AccumulatedPauseMinutes;
++
++                var outcome = SlaClockResumeRules.TryResume(
++                    ref targetDue,
++                    ref warningDue,
++                    ref pausedAt,
++                    ref accumulated,
++                    rejectionAt,
++                    clock.CompanyId,
++                    calendarCompanyId,
++                    calendarOrNull);
++
++                if (outcome == SlaClockResumeRules.ResumeOutcome.Resumed)
++                {
++                    clock.TargetDue = targetDue;
++                    clock.WarningDue = warningDue;
++                    clock.PausedAt = pausedAt;
++                    clock.AccumulatedPauseMinutes = accumulated;
++                }
++                else
++                {
++                    // Missing / cross-company calendar: still stop; do not
++                    // compute dues from a foreign calendar.
++                    SlaClockResumeRules.FinalizePauseWithoutDueAdjustment(
++                        ref pausedAt, ref accumulated, rejectionAt);
++                    clock.PausedAt = pausedAt;
++                    clock.AccumulatedPauseMinutes = accumulated;
++                }
++            }
++
++            clock.StoppedAt = rejectionAt;
++            clock.StopReason = stopReason;
++
++            // Guard: ClockStart must never move.
++            clock.ClockStart = clockStartBefore;
++            return true;
++        }
++
++        /// <summary>
++        /// Convenience overload: treats a non-null calendar as owned by
++        /// <paramref name="clock"/>.CompanyId (same-company test helper).
++        /// Clocks with unset CompanyId default to tenant 1.
++        /// </summary>
++        public static bool TryApplyRejectionStop(
++            RejectionClockState clock,
++            DateTime rejectionAt,
++            string terminalStatusName,
++            SlaCalendarVersionDto calendarOrNull)
++        {
++            if (clock != null && clock.CompanyId <= 0)
++            {
++                clock.CompanyId = 1;
++            }
++
++            int? calendarCompanyId = calendarOrNull == null || clock == null
++                ? (int?)null
++                : clock.CompanyId;
++
++            return TryApplyRejectionStop(
++                clock, rejectionAt, terminalStatusName, calendarCompanyId, calendarOrNull);
++        }
++
++        /// <summary>
++        /// Stopped clocks are excluded from further warning/breach evaluation.
++        /// </summary>
++        public static bool IsEligibleForMonitorWarningOrBreach(
++            DateTime? stoppedAt,
++            DateTime? pausedAt)
++        {
++            return !stoppedAt.HasValue && !pausedAt.HasValue;
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/TicketTatRules.cs
+index e69de29..664fd48 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/TicketTatRules.cs
+@@ -0,0 +1,499 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure Closure TAT (Assigned → Closed) and Resolution TAT
++//       (In Progress → Resolved) measurement using fixed timestamps and
++//       SlaBusinessTimeCalculator. Does not mutate TicketSlaClock rows.
++// Why:  Product TAT windows differ from SLA Response/Resolution clock
++//       starts (create-time). No AssignedOn column exists; assignment
++//       start is derived from create vs first Unassigned→assignee audit.
++// ========================================================================
++
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public sealed class TatAuditEvent
++    {
++        public string ActionType { get; set; }
++
++        public string OldValue { get; set; }
++
++        public string NewValue { get; set; }
++
++        public DateTime ActionedOn { get; set; }
++    }
++
++    public sealed class TatPauseInterval
++    {
++        public DateTime PausedAt { get; set; }
++
++        public DateTime? ResumedAt { get; set; }
++    }
++
++    public sealed class TicketTatMeasurement
++    {
++        public DateTime? AssignmentStart { get; set; }
++
++        public DateTime? ClosedOn { get; set; }
++
++        public double? ClosureBusinessHours { get; set; }
++
++        public DateTime? ProcessingStart { get; set; }
++
++        public DateTime? ResolvedOn { get; set; }
++
++        public double? ResolutionBusinessHours { get; set; }
++    }
++
++    /// <summary>
++    /// Pause-status load result. Distinguishes "valid policy with zero
++    /// configured pauses" from "missing / cross-company / inconsistent
++    /// policy references" so TAT cannot silently ignore pause periods.
++    /// </summary>
++    public sealed class TatPauseConfiguration
++    {
++        private TatPauseConfiguration(bool isConfigurationValid, List<string> pauseStatusNames)
++        {
++            IsConfigurationValid = isConfigurationValid;
++            PauseStatusNames = pauseStatusNames ?? new List<string>();
++        }
++
++        /// <summary>
++        /// False when clock→snapshot→policy is missing or tenant-inconsistent.
++        /// Callers must treat Closure/Resolution hour metrics as unavailable.
++        /// </summary>
++        public bool IsConfigurationValid { get; private set; }
++
++        public List<string> PauseStatusNames { get; private set; }
++
++        /// <summary>Valid policy/snapshot chain; pause list may be empty.</summary>
++        public static TatPauseConfiguration Valid(IEnumerable<string> pauseStatusNames)
++        {
++            return new TatPauseConfiguration(
++                true,
++                (pauseStatusNames ?? Enumerable.Empty<string>())
++                    .Where(s => !string.IsNullOrWhiteSpace(s))
++                    .Select(s => s.Trim())
++                    .ToList());
++        }
++
++        /// <summary>
++        /// No TicketSlaClock row — nothing to pause-exclude; hour metrics
++        /// still require a valid company-owned calendar.
++        /// </summary>
++        public static TatPauseConfiguration NoClockBound()
++        {
++            return Valid(Enumerable.Empty<string>());
++        }
++
++        /// <summary>
++        /// Missing or cross-company / PolicyId-mismatched configuration.
++        /// </summary>
++        public static TatPauseConfiguration Invalid()
++        {
++            return new TatPauseConfiguration(false, new List<string>());
++        }
++    }
++
++    /// <summary>
++    /// Production calculation helpers for the two approved TAT windows.
++    /// </summary>
++    public static class TicketTatRules
++    {
++        public const string StatusInProgress = "In Progress";
++
++        public const string StatusResolved = "Resolved";
++
++        public const string ActionStatusChange = "StatusChange";
++
++        public const string ActionReassignment = "Reassignment";
++
++        public const string UnassignedValue = "Unassigned";
++
++        /// <summary>
++        /// First assignment timestamp. Create-time assignee → <paramref name="createdOn"/>.
++        /// Otherwise earliest Reassignment from Unassigned. Later reassignment
++        /// does not move the start. Null when never assigned.
++        /// </summary>
++        public static DateTime? ResolveAssignmentStart(
++            DateTime createdOn,
++            bool createdWithAssignee,
++            IEnumerable<TatAuditEvent> audits)
++        {
++            var firstClaim = (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(a.OldValue, UnassignedValue, StringComparison.OrdinalIgnoreCase)
++                    && !string.IsNullOrWhiteSpace(a.NewValue)
++                    && !string.Equals(a.NewValue, UnassignedValue, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn)
++                .Select(a => (DateTime?)a.ActionedOn)
++                .FirstOrDefault();
++
++            if (firstClaim.HasValue)
++            {
++                // Claim after create-unassigned (or after an explicit unassign path).
++                // If create also had an assignee, the earlier CreatedOn still wins.
++                if (createdWithAssignee && createdOn <= firstClaim.Value)
++                {
++                    return createdOn;
++                }
++
++                return firstClaim;
++            }
++
++            return createdWithAssignee ? (DateTime?)createdOn : null;
++        }
++
++        /// <summary>
++        /// Processing start for Resolution TAT. After a reopen
++        /// (Resolved → In Progress), use the latest such In Progress.
++        /// Otherwise the first entry to In Progress.
++        /// </summary>
++        public static DateTime? ResolveProcessingStart(IEnumerable<TatAuditEvent> audits)
++        {
++            var statusChanges = (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn)
++                .ToList();
++
++            DateTime? latestReopenInProgress = null;
++            foreach (var change in statusChanges)
++            {
++                if (string.Equals(change.OldValue, StatusResolved, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(change.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
++                {
++                    latestReopenInProgress = change.ActionedOn;
++                }
++            }
++
++            if (latestReopenInProgress.HasValue)
++            {
++                return latestReopenInProgress;
++            }
++
++            return statusChanges
++                .Where(a => string.Equals(a.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
++                .Select(a => (DateTime?)a.ActionedOn)
++                .FirstOrDefault();
++        }
++
++        /// <summary>
++        /// Current-cycle resolution end. A historical Ticket.ResolvedOn that
++        /// predates the current processing start (typical after reopen, where
++        /// ResolvedOn is retained) is rejected. Prefer the latest
++        /// StatusChange into Resolved at/after processing start; otherwise
++        /// accept ticketResolvedOn only when it is chronologically valid.
++        /// </summary>
++        public static DateTime? ResolveCurrentCycleResolvedOn(
++            IEnumerable<TatAuditEvent> audits,
++            DateTime? processingStart,
++            DateTime? ticketResolvedOn)
++        {
++            if (!processingStart.HasValue)
++            {
++                return null;
++            }
++
++            DateTime? latestResolvedAfterStart = null;
++            foreach (var change in (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn))
++            {
++                if (string.Equals(change.NewValue, StatusResolved, StringComparison.OrdinalIgnoreCase)
++                    && change.ActionedOn >= processingStart.Value)
++                {
++                    latestResolvedAfterStart = change.ActionedOn;
++                }
++            }
++
++            if (latestResolvedAfterStart.HasValue)
++            {
++                return latestResolvedAfterStart;
++            }
++
++            if (ticketResolvedOn.HasValue && ticketResolvedOn.Value >= processingStart.Value)
++            {
++                return ticketResolvedOn;
++            }
++
++            return null;
++        }
++
++        /// <summary>
++        /// Tenant gate for SLA policy / calendar ownership. Cross-company
++        /// references are rejected by callers (unavailable metrics).
++        /// </summary>
++        public static bool AcceptsCompanyScopedReference(
++            int ticketCompanyId,
++            int referenceCompanyId)
++        {
++            return ticketCompanyId > 0 && referenceCompanyId == ticketCompanyId;
++        }
++
++        /// <summary>
++        /// Fail-closed validation of TicketSlaClock.PolicyId against the
++        /// company-owned snapshot and policy. Requires:
++        /// snapshot present + snapshot.CompanyId == ticket company,
++        /// snapshot.PolicyId == clock.PolicyId,
++        /// policy present + policy.CompanyId == ticket company.
++        /// </summary>
++        public static bool TryValidateClockPolicyReferences(
++            int ticketCompanyId,
++            int clockPolicyId,
++            int? snapshotCompanyId,
++            int? snapshotPolicyId,
++            int? policyCompanyId)
++        {
++            if (ticketCompanyId <= 0 || clockPolicyId <= 0)
++            {
++                return false;
++            }
++
++            if (!snapshotCompanyId.HasValue
++                || !AcceptsCompanyScopedReference(ticketCompanyId, snapshotCompanyId.Value))
++            {
++                return false;
++            }
++
++            if (!snapshotPolicyId.HasValue || snapshotPolicyId.Value != clockPolicyId)
++            {
++                return false;
++            }
++
++            if (!policyCompanyId.HasValue
++                || !AcceptsCompanyScopedReference(ticketCompanyId, policyCompanyId.Value))
++            {
++                return false;
++            }
++
++            return true;
++        }
++
++        /// <summary>
++        /// Build pause intervals inside [windowStart, windowEnd] from status
++        /// transitions into/out of configured pause status names.
++        /// Open-ended pause (still paused at end) closes at windowEnd.
++        /// </summary>
++        public static List<TatPauseInterval> BuildPauseIntervals(
++            IEnumerable<TatAuditEvent> audits,
++            IEnumerable<string> configuredPauseStatuses,
++            DateTime windowStart,
++            DateTime windowEnd)
++        {
++            var result = new List<TatPauseInterval>();
++            if (windowEnd <= windowStart)
++            {
++                return result;
++            }
++
++            var pauseSet = new HashSet<string>(
++                (configuredPauseStatuses ?? Enumerable.Empty<string>())
++                    .Where(s => !string.IsNullOrWhiteSpace(s))
++                    .Select(s => s.Trim()),
++                StringComparer.OrdinalIgnoreCase);
++
++            if (pauseSet.Count == 0)
++            {
++                return result;
++            }
++
++            DateTime? pausedAt = null;
++            foreach (var change in (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn))
++            {
++                var enteringPause = !string.IsNullOrWhiteSpace(change.NewValue)
++                    && pauseSet.Contains(change.NewValue.Trim());
++                var leavingPause = pausedAt.HasValue
++                    && !string.IsNullOrWhiteSpace(change.OldValue)
++                    && pauseSet.Contains(change.OldValue.Trim())
++                    && !enteringPause;
++
++                if (!pausedAt.HasValue && enteringPause && change.ActionedOn < windowEnd)
++                {
++                    pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
++                }
++                else if (leavingPause)
++                {
++                    var resumeAt = change.ActionedOn > windowEnd ? windowEnd : change.ActionedOn;
++                    if (resumeAt > pausedAt.Value)
++                    {
++                        result.Add(new TatPauseInterval
++                        {
++                            PausedAt = pausedAt.Value,
++                            ResumedAt = resumeAt
++                        });
++                    }
++
++                    pausedAt = null;
++                    if (enteringPause && change.ActionedOn < windowEnd)
++                    {
++                        pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
++                    }
++                }
++            }
++
++            if (pausedAt.HasValue && windowEnd > pausedAt.Value)
++            {
++                result.Add(new TatPauseInterval
++                {
++                    PausedAt = pausedAt.Value,
++                    ResumedAt = windowEnd
++                });
++            }
++
++            return result;
++        }
++
++        /// <summary>
++        /// Elapsed business hours on the calendar between start and end,
++        /// excluding configured pause intervals. Uses production
++        /// <see cref="SlaBusinessTimeCalculator.BusinessHoursBetween"/>.
++        /// Missing or chronologically invalid ends yield null (never a
++        /// completed zero-hour metric).
++        /// </summary>
++        public static double? ComputeElapsedBusinessHours(
++            DateTime? start,
++            DateTime? end,
++            IEnumerable<TatPauseInterval> pauses,
++            SlaCalendarVersionDto calendar)
++        {
++            if (!start.HasValue || !end.HasValue || calendar == null)
++            {
++                return null;
++            }
++
++            if (end.Value <= start.Value)
++            {
++                return null;
++            }
++
++            var segments = BuildActiveSegments(start.Value, end.Value, pauses);
++            double total = 0;
++            foreach (var segment in segments)
++            {
++                total += SlaBusinessTimeCalculator.BusinessHoursBetween(
++                    segment.Item1, segment.Item2, calendar);
++            }
++
++            return total;
++        }
++
++        public static TicketTatMeasurement Measure(
++            DateTime createdOn,
++            bool createdWithAssignee,
++            DateTime? resolvedOn,
++            DateTime? closedOn,
++            IEnumerable<TatAuditEvent> audits,
++            IEnumerable<string> configuredPauseStatuses,
++            SlaCalendarVersionDto calendar)
++        {
++            return Measure(
++                createdOn,
++                createdWithAssignee,
++                resolvedOn,
++                closedOn,
++                audits,
++                TatPauseConfiguration.Valid(configuredPauseStatuses),
++                calendar);
++        }
++
++        /// <summary>
++        /// Measure Closure/Resolution TAT. When
++        /// <paramref name="pauseConfiguration"/> is invalid (missing or
++        /// cross-company policy/snapshot), hour metrics are unavailable even
++        /// if <paramref name="calendar"/> is otherwise valid — fail closed
++        /// rather than silently ignoring configured pause periods.
++        /// </summary>
++        public static TicketTatMeasurement Measure(
++            DateTime createdOn,
++            bool createdWithAssignee,
++            DateTime? resolvedOn,
++            DateTime? closedOn,
++            IEnumerable<TatAuditEvent> audits,
++            TatPauseConfiguration pauseConfiguration,
++            SlaCalendarVersionDto calendar)
++        {
++            var pauseConfig = pauseConfiguration ?? TatPauseConfiguration.Invalid();
++            var effectiveCalendar = pauseConfig.IsConfigurationValid ? calendar : null;
++            var pauseNames = pauseConfig.IsConfigurationValid
++                ? (IEnumerable<string>)pauseConfig.PauseStatusNames
++                : Enumerable.Empty<string>();
++
++            var auditList = (audits ?? Enumerable.Empty<TatAuditEvent>()).ToList();
++            var assignmentStart = ResolveAssignmentStart(createdOn, createdWithAssignee, auditList);
++            var processingStart = ResolveProcessingStart(auditList);
++            var cycleResolvedOn = ResolveCurrentCycleResolvedOn(
++                auditList, processingStart, resolvedOn);
++
++            var closurePauses = assignmentStart.HasValue && closedOn.HasValue
++                ? BuildPauseIntervals(
++                    auditList, pauseNames, assignmentStart.Value, closedOn.Value)
++                : new List<TatPauseInterval>();
++
++            var resolutionPauses = processingStart.HasValue && cycleResolvedOn.HasValue
++                ? BuildPauseIntervals(
++                    auditList, pauseNames, processingStart.Value, cycleResolvedOn.Value)
++                : new List<TatPauseInterval>();
++
++            return new TicketTatMeasurement
++            {
++                AssignmentStart = assignmentStart,
++                ClosedOn = closedOn,
++                ClosureBusinessHours = ComputeElapsedBusinessHours(
++                    assignmentStart, closedOn, closurePauses, effectiveCalendar),
++                ProcessingStart = processingStart,
++                ResolvedOn = cycleResolvedOn,
++                ResolutionBusinessHours = ComputeElapsedBusinessHours(
++                    processingStart, cycleResolvedOn, resolutionPauses, effectiveCalendar)
++            };
++        }
++
++        /// <summary>
++        /// True when a stopped clock must remain untouched by TAT display logic.
++        /// </summary>
++        public static bool MustPreserveStoppedClock(DateTime? stoppedAt, string stopReason)
++        {
++            return stoppedAt.HasValue;
++        }
++
++        private static List<Tuple<DateTime, DateTime>> BuildActiveSegments(
++            DateTime start,
++            DateTime end,
++            IEnumerable<TatPauseInterval> pauses)
++        {
++            var segments = new List<Tuple<DateTime, DateTime>>();
++            var cursor = start;
++            foreach (var pause in (pauses ?? Enumerable.Empty<TatPauseInterval>())
++                .Where(p => p.ResumedAt.HasValue && p.ResumedAt.Value > p.PausedAt)
++                .OrderBy(p => p.PausedAt))
++            {
++                var pauseStart = pause.PausedAt < start ? start : pause.PausedAt;
++                var pauseEnd = pause.ResumedAt.Value > end ? end : pause.ResumedAt.Value;
++                if (pauseEnd <= start || pauseStart >= end)
++                {
++                    continue;
++                }
++
++                if (pauseStart > cursor)
++                {
++                    segments.Add(Tuple.Create(cursor, pauseStart));
++                }
++
++                if (pauseEnd > cursor)
++                {
++                    cursor = pauseEnd;
++                }
++            }
++
++            if (cursor < end)
++            {
++                segments.Add(Tuple.Create(cursor, end));
++            }
++
++            return segments;
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/AnmolDristi/ITSM/BLL/TicketTatService.cs
+index e69de29..a0ac792 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/AnmolDristi/ITSM/BLL/TicketTatService.cs
+@@ -0,0 +1,216 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Load audit + calendar inputs and compute Closure/Resolution TAT
++//       via TicketTatRules. Read-only; does not mutate TicketSlaClock.
++// Why:  Product TAT windows need assignment / In Progress starts that are
++//       not Ticket.CreatedOn. Company-scoped reads only; EF6 AsNoTracking
++//       Select DTO projections (no Include-then-map graphs).
++//       Policy/snapshot validation fails closed — invalid pause config
++//       makes hour metrics unavailable even when the calendar is valid.
++// ========================================================================
++
++using System;
++using System.Collections.Generic;
++using System.Data.Entity;
++using System.Linq;
++using AnmolDristi.ITSM.DAL;
++using AnmolDristi.ITSM.DAL.Entities;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public class TicketTatService
++    {
++        /// <summary>
++        /// Company-scoped TAT measurement. Returns null when ticket is missing
++        /// or company does not match. Missing / cross-company calendar or
++        /// invalid policy/snapshot yields unavailable hour metrics (null hours)
++        /// while still returning resolved timestamps when known from audits.
++        /// </summary>
++        public TicketTatMeasurement MeasureForTicket(int ticketId, int companyId)
++        {
++            if (ticketId <= 0 || companyId <= 0)
++            {
++                return null;
++            }
++
++            using (var context = new ItsmDbContext())
++            {
++                var ticket = context.Tickets.AsNoTracking()
++                    .Where(t => t.Id == ticketId && t.CompanyId == companyId)
++                    .Select(t => new
++                    {
++                        t.CreatedOn,
++                        t.AssigneeCode,
++                        t.ResolvedOn,
++                        t.ClosedOn
++                    })
++                    .FirstOrDefault();
++                if (ticket == null)
++                {
++                    return null;
++                }
++
++                var audits = context.TicketAuditLogs.AsNoTracking()
++                    .Where(a => a.TicketId == ticketId && a.CompanyId == companyId)
++                    .OrderBy(a => a.ActionedOn)
++                    .Select(a => new TatAuditEvent
++                    {
++                        ActionType = a.ActionType,
++                        OldValue = a.OldValue,
++                        NewValue = a.NewValue,
++                        ActionedOn = a.ActionedOn
++                    })
++                    .ToList();
++
++                // No AssignedOn column: create-time individual dispatch writes
++                // AssigneeCode with only a Created audit. A later Unassigned→
++                // assignee claim means the ticket started unassigned.
++                var claimedFromUnassigned = audits.Any(a =>
++                    string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(a.OldValue, TicketTatRules.UnassignedValue, StringComparison.OrdinalIgnoreCase));
++                var createdWithAssignee = !claimedFromUnassigned
++                    && (!string.IsNullOrWhiteSpace(ticket.AssigneeCode)
++                        || audits.Any(a =>
++                            string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                            && !string.IsNullOrWhiteSpace(a.NewValue)));
++
++                var pauseConfiguration = LoadPauseConfiguration(context, ticketId, companyId);
++                var calendar = LoadCalendarForTicket(context, ticketId, companyId);
++
++                return TicketTatRules.Measure(
++                    ticket.CreatedOn,
++                    createdWithAssignee,
++                    ticket.ResolvedOn,
++                    ticket.ClosedOn,
++                    audits,
++                    pauseConfiguration,
++                    calendar);
++            }
++        }
++
++        /// <summary>
++        /// Pause names from the ticket's company-scoped clock → company-owned
++        /// snapshot → company-owned policy. Validates clock.PolicyId against
++        /// snapshot.PolicyId and both ownership against the ticket company.
++        /// Cross-company or inconsistent references →
++        /// <see cref="TatPauseConfiguration.Invalid"/> (hour metrics unavailable).
++        /// A valid policy with zero pause rows → Valid(empty) (no exclusion).
++        /// </summary>
++        private static TatPauseConfiguration LoadPauseConfiguration(
++            ItsmDbContext context,
++            int ticketId,
++            int companyId)
++        {
++            var clockRef = context.TicketSlaClocks.AsNoTracking()
++                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
++                .Select(c => new
++                {
++                    c.PolicyId,
++                    c.SnapshotId
++                })
++                .FirstOrDefault();
++            if (clockRef == null)
++            {
++                return TatPauseConfiguration.NoClockBound();
++            }
++
++            var snapshot = context.SlaPolicySnapshots.AsNoTracking()
++                .Where(s => s.Id == clockRef.SnapshotId)
++                .Select(s => new
++                {
++                    s.CompanyId,
++                    s.PolicyId
++                })
++                .FirstOrDefault();
++
++            var policyCompanyId = context.SlaPolicies.AsNoTracking()
++                .Where(p => p.Id == clockRef.PolicyId)
++                .Select(p => (int?)p.CompanyId)
++                .FirstOrDefault();
++
++            if (!TicketTatRules.TryValidateClockPolicyReferences(
++                companyId,
++                clockRef.PolicyId,
++                snapshot == null ? (int?)null : snapshot.CompanyId,
++                snapshot == null ? (int?)null : snapshot.PolicyId,
++                policyCompanyId))
++            {
++                return TatPauseConfiguration.Invalid();
++            }
++
++            var names = context.SlaPolicyPauseStatuses.AsNoTracking()
++                .Where(ps => ps.PolicyId == clockRef.PolicyId)
++                .Select(ps => ps.StatusName)
++                .ToList();
++            return TatPauseConfiguration.Valid(names);
++        }
++
++        /// <summary>
++        /// Calendar DTO projected via Select (hours + holidays + timezone).
++        /// Requires TicketSlaClock company match and SlaCalendar parent
++        /// company ownership of the calendar version. Cross-company or
++        /// missing configuration → null (unavailable hour metrics).
++        /// </summary>
++        private static SlaCalendarVersionDto LoadCalendarForTicket(
++            ItsmDbContext context,
++            int ticketId,
++            int companyId)
++        {
++            var versionId = context.TicketSlaClocks.AsNoTracking()
++                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
++                .Select(c => (int?)c.CalendarVersionId)
++                .FirstOrDefault();
++            if (!versionId.HasValue)
++            {
++                return null;
++            }
++
++            var projected = context.SlaCalendarVersions.AsNoTracking()
++                .Where(v => v.Id == versionId.Value
++                    && v.Calendar != null
++                    && v.Calendar.CompanyId == companyId)
++                .Select(v => new
++                {
++                    v.Id,
++                    CalendarCompanyId = v.Calendar.CompanyId,
++                    TimeZoneId = v.Calendar.TimeZoneId,
++                    Hours = v.BusinessHours.Select(h => new
++                    {
++                        h.DayOfWeek,
++                        h.OpenTime,
++                        h.CloseTime
++                    }),
++                    Holidays = v.Holidays.Select(h => h.HolidayDate)
++                })
++                .FirstOrDefault();
++
++            if (projected == null
++                || !TicketTatRules.AcceptsCompanyScopedReference(
++                    companyId, projected.CalendarCompanyId))
++            {
++                return null;
++            }
++
++            var tz = !string.IsNullOrWhiteSpace(projected.TimeZoneId)
++                ? projected.TimeZoneId
++                : "India Standard Time";
++
++            return new SlaCalendarVersionDto
++            {
++                Id = projected.Id,
++                TimeZoneId = tz,
++                Hours = projected.Hours
++                    .Select(h => new SlaHoursWindow
++                    {
++                        DayOfWeek = h.DayOfWeek,
++                        OpenTime = h.OpenTime,
++                        CloseTime = h.CloseTime
++                    })
++                    .ToList(),
++                Holidays = projected.Holidays
++                    .Select(d => d.Date)
++                    .ToList()
++            };
++        }
++    }
++}
+
+diff --git "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt" b/docs/itsm-r7-tat-metrics-completion.md
+index e69de29..0abdb4b 100644
+--- "a/C:\\Users\\ANMOL\\AppData\\Local\\Temp\\empty_for_diff2.txt"
++++ b/docs/itsm-r7-tat-metrics-completion.md
+@@ -0,0 +1,50 @@
++# ITSM R7 — Closure / Resolution TAT completion note
++
++| | |
++| :--- | :--- |
++| **When** | 3 December 2026 |
++| **Branch** | `cursor/itsm-r6-final-approval-status-22da` @ `677a87c` |
++| **Disposition** | Uncommitted. No migration applied. No deploy. |
++
++## Approved windows
++
++| Product label | Window | Implementation |
++| :--- | :--- | :--- |
++| Closure TAT | Assigned → Closed | Calculated: first assignment timestamp → `Tickets.ClosedOn` |
++| Resolution TAT | In Progress → Resolved | Calculated: processing start (audit) → `Tickets.ResolvedOn` |
++
++Pause intervals use configured `MST_SlaPolicyPauseStatus` names and
++`SlaBusinessTimeCalculator.BusinessHoursBetween` (same engine as SLA clocks).
++`TicketSlaClock` rows are **not** rewritten.
++
++## Timestamp sources (inspected)
++
++| Event | Source | Notes |
++| :--- | :--- | :--- |
++| Assignment start | Create-time `AssigneeCode` → `CreatedOn`; else first `TicketAuditLog` Reassignment `Unassigned` → assignee | **No `Tickets.AssignedOn` column** |
++| Reassignment | Later Reassignment audits | Do **not** move Closure start |
++| Processing start | First StatusChange → `In Progress`; after reopen, latest `Resolved` → `In Progress` | Not SLA Resolution `ClockStart` (create-time) |
++| Resolved | `Tickets.ResolvedOn` | Set on resolve; kept on reopen |
++| Closed | `Tickets.ClosedOn` | Set on Closed |
++
++## Schema / policy gaps (no migration in this change)
++
++| Missing capability | Why it matters | Minimal future migration (proposed only) |
++| :--- | :--- | :--- |
++| `itsm.Tickets.AssignedOn` `datetime NULL` | Durable first-assignment time without audit reconstruction; create-time assignee today has no Reassignment row | `ALTER TABLE itsm.Tickets ADD AssignedOn datetime NULL;` set once on first assign / create-with-assignee; never on reassignment |
++| Optional `MST_SlaMetricDefinition` code `Closure` + policy targets | Only if Closure must be a polled due/breach SLA clock like Response/Resolution | Seed metric + bind clock; **not** required for calculated TAT display |
++| Resolution SLA `ClockStart` at create vs In Progress | Product Resolution TAT ≠ existing Resolution SLA clock start | Do **not** overwrite live `ClockStart` without owner sign-off; keep calculated TAT separate |
++
++## Before / after display
++
++| Surface | Before | After |
++| :--- | :--- | :--- |
++| Ticket Detail meta | Labels “Response TAT” / “Resolution TAT” showing SLA clock due/stop text | Labels **Closure TAT** / **Resolution TAT** showing calculated business hours + window; SLA clock state appended as secondary “SLA …” lines |
++
++## Files
++
++- `AnmolDristi/ITSM/BLL/TicketTatRules.cs` (new)
++- `AnmolDristi/ITSM/BLL/TicketTatService.cs` (new)
++- `AnmolDristi/ITSM/UI/TicketDetail.aspx(.cs)`
++- `AnmolDristi/AnmolDristi.csproj`
++- `tests/ITSM.SlaTests/*` (TAT-1…8)

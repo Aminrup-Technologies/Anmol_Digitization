@@ -1,4 +1,4 @@
-# ITSM Phase 1B – Targeted R6/R7/TAT Corrections
+# ITSM Phase 1B – Final Review Corrections
 
 ## Tip recorded
 
@@ -11,10 +11,10 @@
 
 Artifacts:
 
-- `itsm-phase1b-r6-r7-tat-corrections.diff` (tracked diff + source untracked BLL/docs; excludes this folder’s prior review blobs)
+- `itsm-phase1b-r6-r7-tat-corrections.diff` (tracked diff + untracked BLL/docs; excludes regenerating this folder’s self-reference loop)
 - `itsm-phase1b-r6-r7-tat-corrections-verify.log`
 
-## 1. Changed-file list
+## 1. Changed-file inventory
 
 ### Modified (vs HEAD)
 
@@ -35,65 +35,140 @@ Artifacts:
 ### Untracked (source)
 
 - `AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs`
-- `AnmolDristi/ITSM/BLL/SlaApprovalCompletionRules.cs` *(new this pass)*
+- `AnmolDristi/ITSM/BLL/SlaApprovalCompletionRules.cs`
+- `AnmolDristi/ITSM/BLL/SlaClockResumeRules.cs` *(new this pass)*
 - `AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs`
 - `AnmolDristi/ITSM/BLL/TicketTatRules.cs`
 - `AnmolDristi/ITSM/BLL/TicketTatService.cs`
 - `docs/itsm-r7-tat-metrics-completion.md`
 
-## 2. Approval pause handling (updated)
+## 2. Finding A – Fail-closed TAT policy validation
 
-1. **Partial approval** — Approval audit only (`Approved (partial)`); status stays `Pending Approval`; no StatusChange; no SLA hook.
-2. **Final approval** — same EF6 transaction:
-   - Approval audit (`Approved`)
-   - Separate **StatusChange** audit: `Pending Approval` → `In Progress` (assignee populated) or `New` (unassigned)
-   - `SlaClockService.OnApprovalCompleted` resumes clocks paused under configured pause statuses (typically Pending Approval)
-   - Notifications enqueued
-3. **Why not `OnStatusChanged`** — that hook stops Response on qualifying `In Progress`. Approvers are not requesters, so a blind reuse would stop Response at approval. `OnApprovalCompleted` resumes only; Response/Resolution stops are omitted.
-4. **Rejection** — still `OnTicketRejected` (stop all running clocks).
-5. **TAT** — StatusChange into/out of Pending Approval is visible to `TicketTatRules.BuildPauseIntervals`.
+### Problem
 
-## 3. Reopen-aware Resolution TAT (updated)
+`LoadPauseStatusNames` returned an empty pause list on cross-company / missing
+policy or snapshot failure. Combined with a valid company calendar,
+`TicketTatRules.Measure` still produced Closure/Resolution hours — silently
+ignoring configured pause periods.
 
-1. Processing start = latest `Resolved → In Progress`, else first entry to `In Progress`.
-2. Current-cycle end = `ResolveCurrentCycleResolvedOn`: latest StatusChange to `Resolved` at/after processing start; else `Ticket.ResolvedOn` only if `≥` processing start.
-3. Reopen retains `Ticket.ResolvedOn` in schema/UI path; Measure rejects that stale end → `ResolvedOn` null → UI “awaiting Resolved”.
-4. `end ≤ start` → null hours (never completed 0h).
-5. Multiple reopen cycles use the latest processing start.
-6. Control IDs `lblSlaResponse` / `lblSlaResolution` unchanged.
+### Correction
 
-## 4. Tenant scope + DTO projection
+1. `TatPauseConfiguration` distinguishes:
+   - **Valid** (including zero configured pause names)
+   - **NoClockBound** (no TicketSlaClock; hours still gated by calendar)
+   - **Invalid** (missing / cross-company / PolicyId mismatch)
+2. `TicketTatRules.TryValidateClockPolicyReferences` requires:
+   - snapshot present and `snapshot.CompanyId == ticket company`
+   - `snapshot.PolicyId == TicketSlaClock.PolicyId`
+   - policy present and `policy.CompanyId == ticket company`
+3. `TicketTatService.LoadPauseConfiguration` uses EF6 `AsNoTracking().Select()`
+   projections for clock, snapshot, policy, and pause names.
+4. `TicketTatRules.Measure(..., TatPauseConfiguration, calendar)` forces
+   `effectiveCalendar = null` when configuration is invalid → hour metrics
+   unavailable even if the calendar DTO is otherwise valid.
+5. Timestamps (assignment / processing / resolved / closed) remain populated
+   from audits when known.
 
-`TicketTatService` reads:
+### Tests (pure rules)
 
-| Source | Scope |
-|--------|--------|
-| Ticket / TicketAuditLog | `CompanyId == companyId` |
-| TicketSlaClock | `CompanyId == companyId` |
-| SlaPolicySnapshot | snapshot `CompanyId` must match |
-| SlaPolicy (+ pause statuses) | policy `CompanyId` must match |
-| SlaCalendarVersion | via parent `SlaCalendar.CompanyId` |
+- TAT-P1 / P1b same-company valid policy + snapshot → hours with pauses excluded
+- TAT-P2 cross-company snapshot rejected
+- TAT-P3 cross-company policy rejected
+- TAT-P4 mismatched clock/snapshot PolicyId rejected
+- TAT-P5 missing policy/snapshot invalid; empty pause list remains valid
+- TAT-P6 valid calendar + invalid policy → unavailable TAT hours
 
-Uses `.AsNoTracking().Select(...)` DTO projections (hours, holidays, timezone). No Include-then-map. Cross-company / missing config → null calendar / empty pauses → unavailable hour metrics.
+## 3. Finding B – Tenant-safe ResumeClock
+
+### Problem
+
+`ResumeClock` loaded any calendar version by id (Include graph), and on missing
+version cleared `PausedAt` while leaving stale `TargetDue` / `WarningDue`.
+
+### Correction
+
+1. `SlaClockResumeRules` — pure tenant gate + resume/finalize helpers.
+2. `SlaClockService.ResumeClock` returns `ResumeOutcome`; loads calendar via
+   EF6 `AsNoTracking().Select()` DTO projection filtered by
+   `SlaCalendar.CompanyId == clock.CompanyId`.
+3. On missing / cross-company calendar: **does not** clear `PausedAt` or mutate dues;
+   returns `CalendarUnavailable`.
+4. Callers:
+   - **OnApprovalCompleted / OnStatusChanged** → `RequireResumeClock` throws
+     `InvalidOperationException` with an explicit message.
+   - **ApproveTicket** catches that exception, rolls back the ambient transaction,
+     returns `TicketUpdateResult.Fail` (approval/status/audit not committed).
+   - **OnTicketRejected / StopResponse / StopResolution** →
+     `ResumeOrFinalizePauseForStop`: tenant gate still blocks foreign due calc;
+     wall-clock pause finalisation then stop at the event timestamp (rejection
+     stop semantics preserved).
+5. Rejection with a foreign calendar still sets `StoppedAt` / `StopReason` and
+   clears `PausedAt` without adjusting dues.
+
+### Tests (pure rules)
+
+- RC-1 same-company resume; ClockStart preserved; dues adjusted
+- RC-2 cross-company calendar rejected; clock untouched
+- RC-3 missing calendar → CalendarUnavailable; fields unchanged
+- RC-4 remaining-BH due-date adjustment (wraps past close)
+- RC-5 approval transaction abort when resume fails
+- RC-6 rejection still stops without cross-company due adjustment
+
+## 4. Regression preserved
+
+- Partial approval does not change ticket status
+- Final approval writes StatusChange audit and resumes configured pauses
+- Approval does not stop Response or Resolution
+- Rejection stops all running clocks
+- Reopened Resolution TAT uses the latest cycle
+- Multiple pause/reopen cycles remain correct
+- No automatic group assignment; no new permission keys or roles
 
 ## 5. Validation (observed)
 
-| Command | Exit |
-|---------|------|
-| MSBuild 14 ApprovalRulesTests Release + run | 0 (23 PASS) |
-| MSBuild 14 SupportGroupTests Release + run | 0 (42 PASS) |
-| MSBuild 14 SlaTests Release + run | 0 (85 PASS) |
-| MSBuild 14 AnmolDristi.csproj Release | 0 |
-| `git diff --check HEAD` | 0 |
+Exact commands (MSBuild 14.0.25420.1, Configuration=Release, Platform=AnyCPU):
+
+```text
+"C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" tests\ITSM.ApprovalRulesTests\ItsmApprovalRulesTests.csproj /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+tests\ITSM.ApprovalRulesTests\bin\Release\ItsmApprovalRulesTests.exe
+→ EXIT=0 ; PASS count=23
+
+"C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" tests\ITSM.SupportGroupTests\ItsmSupportGroupTests.csproj /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+tests\ITSM.SupportGroupTests\bin\Release\ItsmSupportGroupTests.exe
+→ EXIT=0 ; PASS count=42
+
+"C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" tests\ITSM.SlaTests\ItsmSlaTests.csproj /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+tests\ITSM.SlaTests\bin\Release\ItsmSlaTests.exe
+→ EXIT=0 ; PASS count=98
+
+"C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" AnmolDristi\AnmolDristi.csproj /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
+→ EXIT=0
+
+git diff --check HEAD
+→ EXIT=0
+```
+
+| Suite | Exit | PASS count |
+|-------|------|------------|
+| ApprovalRulesTests | 0 | 23 |
+| SupportGroupTests | 0 | 42 |
+| SlaTests | 0 | 98 |
+| AnmolDristi Release | 0 | (build) |
+| `git diff --check HEAD` | 0 | (clean) |
+
+Full console capture: `itsm-phase1b-r6-r7-tat-corrections-verify.log`.
 
 ## 6. Gaps / limitations
 
-- No EF6 integration tests for ApproveTicket transaction rollback under a live DbContext.
-- `OnStatusChanged` (manual ChangeStatus) still stops Response on qualifying In Progress — intentional; only approval uses the dedicated path.
-- Admin/Manager RoleKey claim gap unchanged (documented in SupportGroup tests).
+- No live EF6 DbContext integration test for ApproveTicket rollback (pure-rule
+  abort contract + production catch/rollback path covered).
+- `OnStatusChanged` still stops Response on qualifying In Progress — intentional;
+  approval uses `OnApprovalCompleted` only.
+- Admin/Manager RoleKey claim gap unchanged.
 - `Tickets.AssignedOn` not introduced.
-- Hour metrics unavailable when calendar/policy ownership fails (by design).
 
 ## 7. Confirmation
 
 No database mutation, migration, commit, push, merge, or deployment was performed.
+Working tree remains on `cursor/itsm-r6-final-approval-status-22da` at
+`677a87c51098bfe0386686bb191fe31570a86f30` with all prior modifications preserved.

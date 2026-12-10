@@ -1,15 +1,20 @@
-ITSM Phase 1B – Targeted R6/R7/TAT Corrections verify log
+ITSM Phase 1B – Final Review Corrections verify log
 Worktree: D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval
 Branch: cursor/itsm-r6-final-approval-status-22da
 HEAD: 677a87c51098bfe0386686bb191fe31570a86f30
 Date: 2026-12-03
 No commit / push / merge / deploy / SQL / migration.
 
-==== ApprovalRulesTests build+run ====
+==== ApprovalRulesTests build ====
+COMMAND: & "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "tests\ITSM.ApprovalRulesTests\ItsmApprovalRulesTests.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
 Microsoft (R) Build Engine version 14.0.25420.1
 Copyright (C) Microsoft Corporation. All rights reserved.
 
   ItsmApprovalRulesTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.ApprovalRulesTests\bin\Release\ItsmApprovalRulesTests.exe
+EXIT=0
+
+==== ApprovalRulesTests run ====
+COMMAND: & "tests\ITSM.ApprovalRulesTests\bin\Release\ItsmApprovalRulesTests.exe"
 PASS ITSM_Manager does not grant approval
 PASS Agent and Admin roles do not gain a new approval grant
 PASS the requester cannot approve the requester's own ticket
@@ -36,11 +41,16 @@ PASS final approval StatusChange targets In Progress/New; partial skips StatusCh
 All ITSM approval-rule tests passed.
 EXIT=0
 
-==== SupportGroupTests build+run ====
+==== SupportGroupTests build ====
+COMMAND: & "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "tests\ITSM.SupportGroupTests\ItsmSupportGroupTests.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
 Microsoft (R) Build Engine version 14.0.25420.1
 Copyright (C) Microsoft Corporation. All rights reserved.
 
   ItsmSupportGroupTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.SupportGroupTests\bin\Release\ItsmSupportGroupTests.exe
+EXIT=0
+
+==== SupportGroupTests run ====
+COMMAND: & "tests\ITSM.SupportGroupTests\bin\Release\ItsmSupportGroupTests.exe"
 PASS  1 Category group beats Parent Category group
 PASS  1 Category group leaves assignee null
 PASS  2 Parent Category group wins when Category has none
@@ -86,11 +96,16 @@ PASS  24 Admin/Manager role alone does not grant group claim (permission gap doc
 All ITSM R6 support-group tests passed.
 EXIT=0
 
-==== SlaTests build+run ====
+==== SlaTests build ====
+COMMAND: & "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "tests\ITSM.SlaTests\ItsmSlaTests.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
 Microsoft (R) Build Engine version 14.0.25420.1
 Copyright (C) Microsoft Corporation. All rights reserved.
 
   ItsmSlaTests -> D:\PersonalRnD\AminrupWorks\Anmol_ITSM_R6_FinalApproval\tests\ITSM.SlaTests\bin\Release\ItsmSlaTests.exe
+EXIT=0
+
+==== SlaTests run ====
+COMMAND: & "tests\ITSM.SlaTests\bin\Release\ItsmSlaTests.exe"
 PASS 1 item specificity beats category
 PASS 2 company-wide wildcard matches
 PASS 3 equal specificity across policies is ambiguous
@@ -176,10 +191,24 @@ PASS TAT-R5 missing processing-start history yields unavailable Resolution TAT
 PASS TAT-R6 invalid chronology / stale ResolvedOn before processing start → null
 PASS TAT-R7 company-scoped reference accepts same company only
 PASS TAT-R8 missing calendar yields unavailable hour metrics (timestamps retained)
+PASS TAT-P1 same-company valid policy and snapshot accepted
+PASS TAT-P1b valid pause config produces Closure/Resolution hours with pauses excluded
+PASS TAT-P2 cross-company snapshot rejected
+PASS TAT-P3 cross-company policy rejected
+PASS TAT-P4 mismatched clock PolicyId and snapshot PolicyId rejected
+PASS TAT-P5 missing policy/snapshot invalid; empty pause list remains valid
+PASS TAT-P6 valid calendar with invalid policy yields unavailable TAT hours
+PASS RC-1 same-company resume succeeds; ClockStart preserved; dues adjusted
+PASS RC-2 cross-company calendar rejected; PausedAt and dues unchanged
+PASS RC-3 missing calendar → CalendarUnavailable; clock fields unchanged
+PASS RC-4 due-date adjustment uses remaining business hours (TargetDue Wed 11:00, WarningDue 16:00)
+PASS RC-5 approval transaction must abort when paused-clock resume fails
+PASS RC-6 rejection stops at reject time without cross-company due adjustment
 All ITSM R7 SLA / WHO-1 tests passed.
 EXIT=0
 
 ==== AnmolDristi Release build ====
+COMMAND: & "C:\Program Files (x86)\MSBuild\14.0\Bin\MSBuild.exe" "AnmolDristi\AnmolDristi.csproj" /p:Configuration=Release /p:Platform=AnyCPU /v:minimal
 Microsoft (R) Build Engine version 14.0.25420.1
 Copyright (C) Microsoft Corporation. All rights reserved.
 
@@ -187,9 +216,10 @@ Copyright (C) Microsoft Corporation. All rights reserved.
   Microsoft.ApplicationInsights.Web: Copying ApplicationInsights.config to bin\
 EXIT=0
 
-==== git diff --check ====
-(empty output above means clean)
+==== git diff --check HEAD ====
+COMMAND: git diff --check HEAD
+
 EXIT=0
 
-PASS_COUNTS Approval=23 SupportGroup=42 Sla=85
-SUMMARY exits: Approval=0 SupportGroup=0 Sla=0 App=0 DiffCheck=0
+PASS_COUNTS Approval=23 SupportGroup=42 Sla=98
+SUMMARY exits: ApprovalBuild=0 ApprovalRun=0 SupportBuild=0 SupportRun=0 SlaBuild=0 SlaRun=0 App=0 DiffCheck=0
