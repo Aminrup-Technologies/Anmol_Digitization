@@ -1,0 +1,32 @@
+Section name type_name is_nullable
+------- ---- --------- -----------
+columns BranchId int 1
+columns CompanyId int 1
+columns CreatedByCode nvarchar 1
+columns ModifiedByCode nvarchar 1
+Section name is_unique has_filter filter_definition
+------- ---- --------- ---------- -----------------
+indexes IX_BranchId 0 0 NULL
+indexes IX_CategoryId 0 0 NULL
+indexes IX_ItemId 0 0 NULL
+indexes IX_MST_SupportMapping_Company 0 0 NULL
+indexes IX_SubCategoryId 0 0 NULL
+indexes IX_SupportAgentCode 0 0 NULL
+indexes PK_itsm.MST_SupportMapping 1 0 NULL
+indexes UIX_MST_SupportMapping_ActiveCategory 1 1 ([IsActive]=(1) AND [SubCategoryId] IS NOT NULL AND [ItemId] IS NULL)
+indexes UIX_MST_SupportMapping_ActiveItem 1 1 ([IsActive]=(1) AND [ItemId] IS NOT NULL)
+indexes UIX_MST_SupportMapping_ActiveParent 1 1 ([IsActive]=(1) AND [SubCategoryId] IS NULL AND [ItemId] IS NULL AND [CategoryId] IS NOT NULL)
+Section name is_disabled is_not_trusted
+------- ---- ----------- --------------
+fks FK_itsm.MST_SupportMapping_itsm.MST_Item_ItemId 0 0
+fks FK_itsm.MST_SupportMapping_itsm.MST_SubCategory_SubCategoryId 0 0
+fks FK_itsm.MST_SupportMapping_itsm.MST_Category_CategoryId 0 0
+fks FK_itsm.MST_SupportMapping_dbo.MST_UserMaster_SupportAgentCode 0 0
+fks FK_MST_SupportMapping_Branch 0 0
+ServerName DatabaseName
+---------- ------------
+MUMANMOAPP01\SQLEXPRESS AnmolDristi_ITSM_Validation
+name database_id state_desc
+---- ----------- ----------
+AnmolDristi 5 ONLINE
+AnmolDristi_ITSM_Validation 15 ONLINE

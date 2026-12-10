@@ -1,0 +1,13 @@
+MigrationId ContextKey ProductVersion ModelBytes
+----------- ---------- -------------- ----------
+ReadinessClass Result FailCount
+-------------- ------ ---------
+STRUCTURAL FAIL 7
+OPERATIONAL BLOCKED 5
+TicketStatusRows CategoryRows ActiveSlaPolicies_1094 SupportGroups_1094 AgentMaps_1094 GlobalMetricDefs ActiveItsmAgentAssignments_1094 ItsmRequiredPermissionCount AgentGrantCount AdminGrantCount
+---------------- ------------ ---------------------- ------------------ -------------- ---------------- ------------------------------- --------------------------- --------------- ---------------
+0 0 0 0 0 2 0 0 0 0
+RoleKey
+-------
+Msg 50000, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 210
+POSTFLIGHT STRUCTURAL FAIL: 7 required structural check(s) failed - not schema-ready
