@@ -189,13 +189,27 @@ namespace Ef6SnapshotRefresh
                 return 5;
             }
 
+            // Phase E migration must capture post-Phase-E shape (N-02).
+            if (string.Equals(migrationId, "202612041200000_CompanyWideCategoryRouting", StringComparison.Ordinal)
+                && (!text.Contains("IsCompanyDefault") || !text.Contains("MST_SupportMapping")))
+            {
+                Console.Error.WriteLine("BLOCKER: Phase E EDMX missing IsCompanyDefault / MST_SupportMapping markers.");
+                return 5;
+            }
+
             var target = CompressTargetBytes(edmx);
             WriteDataValue(resx, "Target", target);
             var roundTrip = DecompressTarget(ReadDataValue(resx, "Target"));
             Console.WriteLine("Wrote Target for " + migrationId);
             Console.WriteLine("Round-trip contains AttachmentPurpose? " + roundTrip.Contains("AttachmentPurpose"));
+            Console.WriteLine("Round-trip contains IsCompanyDefault? " + roundTrip.Contains("IsCompanyDefault"));
             Console.WriteLine("Target SHA256: " + Sha256(target));
-            return roundTrip.Contains("AttachmentPurpose") ? 0 : 5;
+            var ok = roundTrip.Contains("AttachmentPurpose");
+            if (string.Equals(migrationId, "202612041200000_CompanyWideCategoryRouting", StringComparison.Ordinal))
+            {
+                ok = ok && roundTrip.Contains("IsCompanyDefault");
+            }
+            return ok ? 0 : 5;
         }
 
         private static byte[] WriteCurrentModelEdmxUtf8WithBom()

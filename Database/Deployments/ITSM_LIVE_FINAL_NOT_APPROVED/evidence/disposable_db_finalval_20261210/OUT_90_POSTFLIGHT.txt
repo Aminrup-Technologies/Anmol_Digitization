@@ -1,0 +1,23 @@
+MigrationId                                                                                                                                            ContextKey                                                                                                                                                                                                                                                                                                   ProductVersion                   ModelBytes          
+------------------------------------------------------------------------------------------------------------------------------------------------------ ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ -------------------------------- --------------------
+202611261430000_AddSupportGroups                                                                                                                       AnmolDristi.ITSM.DAL.Migrations.Configuration                                                                                                                                                                                                                                                                6.4.4                                           10627
+202611262145000_AddSlaTatMonitoring                                                                                                                    AnmolDristi.ITSM.DAL.Migrations.Configuration                                                                                                                                                                                                                                                                6.4.4                                           14132
+202611271610000_AddResolutionAttachmentPurpose                                                                                                         AnmolDristi.ITSM.DAL.Migrations.Configuration                                                                                                                                                                                                                                                                6.4.4                                           14169
+202612041200000_CompanyWideCategoryRouting                                                                                                             AnmolDristi.ITSM.DAL.Migrations.Configuration                                                                                                                                                                                                                                                                6.4.4                                           14364
+TenantInventory      RowCnt     
+-------------------- -----------
+SupportGroup_non1094           0
+SlaPolicy_non1094              0
+ReadinessClass Result  FailCount  
+-------------- ------- -----------
+STRUCTURAL     PASS              0
+OPERATIONAL    BLOCKED           5
+TicketStatusRows CategoryRows ActiveSlaPolicies_1094 SupportGroups_1094 AgentMaps_1094 GlobalMetricDefs ActiveItsmAgentAssignments_1094 ItsmRequiredPermissionCount AgentGrantCount AdminGrantCount
+---------------- ------------ ---------------------- ------------------ -------------- ---------------- ------------------------------- --------------------------- --------------- ---------------
+               0            0                      0                  0              0                2                               0                          12               5              12
+RoleKey                                                                                             
+----------------------------------------------------------------------------------------------------
+ITSM_Agent                                                                                          
+ITSMAdmin                                                                                           
+Msg 50000, Level 16, State 1, Server MUMANMOAPP01\SQLEXPRESS, Line 390
+POSTFLIGHT: STRUCTURAL PASS; OPERATIONAL BLOCKED (5 gaps). Database is NOT application-ready. Owner seeds/agents required (20_/21-27/10).

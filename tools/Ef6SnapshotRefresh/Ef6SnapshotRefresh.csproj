@@ -28,7 +28,7 @@
       <HintPath>..\..\packages\EntityFramework.6.4.4\lib\net45\EntityFramework.SqlServer.dll</HintPath>
     </Reference>
     <Reference Include="AnmolDristi">
-      <HintPath>..\..\_agent_build_out_r7\AnmolDristi.dll</HintPath>
+      <HintPath>..\..\AnmolDristi\bin\AnmolDristi.dll</HintPath>
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />

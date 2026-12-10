@@ -1,0 +1,114 @@
+/* =============================================================================
+   NOT APPROVED FOR EXECUTION
+   Package: ITSM_LIVE_FINAL_NOT_APPROVED
+   07_RBAC_CreateRoles_FINAL.sql
+
+   Verified LIVE contract (read-only reconciliation 2026-12-09):
+   - dbo.usp_CreateRole(@RoleKey,@RoleName,@IsSystem,@CreatedBy,@OutRoleId OUTPUT)
+   - dbo.Role.CreatedBy present; UQ_Role_RoleKey present
+
+   Creates only ITSM_Agent and ITSMAdmin. Does not hardcode RoleId.
+   Does not create UserRole assignments.
+   ITSM_Manager remains OFF (@CreateManager = 0) - WHO-1 Option A:
+   Manager must not receive blanket approval authority via this package.
+   ============================================================================= */
+SET NOCOUNT ON;
+SET XACT_ABORT ON;
+GO
+
+DECLARE @ExpectedServer sysname = N'MUMANMOAPP01\SQLEXPRESS';
+DECLARE @ExpectedDatabase sysname = N'AnmolDristi_ITSM_Validation';
+DECLARE @ConfirmApply bit = 1;
+DECLARE @CreatedBy nvarchar(200) = N'ITSM_LIVE_FINAL_NOT_APPROVED';
+DECLARE @OutId int;
+DECLARE @CreateManager bit = 0; -- WHO-1 Option A: do not create by default
+
+IF @@SERVERNAME <> @ExpectedServer OR DB_NAME() <> @ExpectedDatabase
+BEGIN RAISERROR(N'RBAC-Role-FINAL REFUSE: wrong server/database', 16, 1); RETURN; END;
+IF @ConfirmApply <> 1
+BEGIN RAISERROR(N'RBAC-Role-FINAL REFUSE: set @ConfirmApply = 1 after authorization', 16, 1); RETURN; END;
+
+IF OBJECT_ID(N'dbo.usp_CreateRole', N'P') IS NULL
+BEGIN RAISERROR(N'RBAC-Role-FINAL REFUSE: dbo.usp_CreateRole missing', 16, 1); RETURN; END;
+IF COL_LENGTH(N'dbo.Role', N'CreatedBy') IS NULL
+BEGIN RAISERROR(N'RBAC-Role-FINAL REFUSE: dbo.Role.CreatedBy column missing', 16, 1); RETURN; END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_CreateRole') AND name = N'@RoleKey')
+   OR NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_CreateRole') AND name = N'@RoleName')
+   OR NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_CreateRole') AND name = N'@IsSystem')
+   OR NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_CreateRole') AND name = N'@CreatedBy')
+   OR NOT EXISTS (SELECT 1 FROM sys.parameters WHERE object_id = OBJECT_ID(N'dbo.usp_CreateRole') AND name = N'@OutRoleId')
+BEGIN
+    RAISERROR(N'RBAC-Role-FINAL REFUSE: dbo.usp_CreateRole signature mismatch', 16, 1);
+    RETURN;
+END;
+
+BEGIN TRAN;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSM_Agent')
+BEGIN
+    SET @OutId = NULL;
+    EXEC dbo.usp_CreateRole
+        @RoleKey = N'ITSM_Agent',
+        @RoleName = N'ITSM Agent',
+        @IsSystem = 0,
+        @CreatedBy = @CreatedBy,
+        @OutRoleId = @OutId OUTPUT;
+    IF @OutId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSM_Agent')
+    BEGIN
+        ROLLBACK TRAN;
+        RAISERROR(N'RBAC-Role-FINAL FAIL: ITSM_Agent was not created', 16, 1);
+        RETURN;
+    END;
+END;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSMAdmin')
+BEGIN
+    SET @OutId = NULL;
+    EXEC dbo.usp_CreateRole
+        @RoleKey = N'ITSMAdmin',
+        @RoleName = N'ITSM Admin',
+        @IsSystem = 0,
+        @CreatedBy = @CreatedBy,
+        @OutRoleId = @OutId OUTPUT;
+    IF @OutId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSMAdmin')
+    BEGIN
+        ROLLBACK TRAN;
+        RAISERROR(N'RBAC-Role-FINAL FAIL: ITSMAdmin was not created', 16, 1);
+        RETURN;
+    END;
+END;
+
+IF @CreateManager = 1 AND NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSM_Manager')
+BEGIN
+    SET @OutId = NULL;
+    EXEC dbo.usp_CreateRole
+        @RoleKey = N'ITSM_Manager',
+        @RoleName = N'ITSM Manager',
+        @IsSystem = 0,
+        @CreatedBy = @CreatedBy,
+        @OutRoleId = @OutId OUTPUT;
+    IF @OutId IS NULL OR NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSM_Manager')
+    BEGIN
+        ROLLBACK TRAN;
+        RAISERROR(N'RBAC-Role-FINAL FAIL: ITSM_Manager was not created', 16, 1);
+        RETURN;
+    END;
+END;
+
+COMMIT TRAN;
+
+IF NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSM_Agent')
+   OR NOT EXISTS (SELECT 1 FROM dbo.Role WHERE RoleKey = N'ITSMAdmin')
+BEGIN
+    RAISERROR(N'RBAC-Role-FINAL FAIL: required RoleKeys missing after apply', 16, 1);
+    RETURN;
+END;
+
+SELECT RoleId, RoleKey, RoleName, IsSystem, CreatedBy, CreatedAtUTC
+FROM dbo.Role
+WHERE RoleKey IN (N'ITSM_Agent', N'ITSMAdmin', N'ITSM_Manager')
+ORDER BY RoleKey;
+
+PRINT N'RBAC roles post-check PASS (WHO-1 Option A: ITSM_Manager not required)';
+GO
