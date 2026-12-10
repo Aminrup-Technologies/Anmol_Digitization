@@ -246,14 +246,17 @@ namespace AnmolDristi.ITSM.BLL
                         dto.SubCategoryId,
                         dto.ItemId,
                         actorCode);
-                var isGroupTl = isUnassigned
+                // R6: active group members (incl. Team Leader) may claim/assign
+                // an unassigned group-queue ticket. Config Admin / ITSMAdmin /
+                // ITSM_Manager roles alone do not grant these flags.
+                var isGroupMember = isUnassigned
                     && dto.CompanyId.HasValue
                     && dto.SupportGroupId.HasValue
-                    && ItsmTicketAccess.IsActiveTeamLeader(
+                    && ItsmTicketAccess.IsActiveGroupMember(
                         context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
 
-                dto.CanTakeOwnership = isMappedAgent || isGroupTl;
-                dto.CanGroupAssign = isGroupTl;
+                dto.CanTakeOwnership = isMappedAgent || isGroupMember;
+                dto.CanGroupAssign = isGroupMember;
 
                 var commentsQuery = context.TicketComments
                     .AsNoTracking()

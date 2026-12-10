@@ -511,7 +511,7 @@
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Response TAT</div>
+                                <div class="meta-label">Closure TAT</div>
                                 <div class="meta-value">
                                     <asp:Label ID="lblSlaResponse" runat="server" Text="—" CssClass="sla-analysis" />
                                 </div>

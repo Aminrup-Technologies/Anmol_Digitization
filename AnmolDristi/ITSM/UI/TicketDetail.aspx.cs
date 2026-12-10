@@ -587,25 +587,104 @@ namespace AnmolDristi.ITSM.UI
             // Page-load monitor pass (background scheduler still deferred).
             new SlaMonitorService().RunMonitorPass(companyId.Value);
 
+            // Product TAT: Closure = Assigned→Closed; Resolution = In Progress→Resolved.
+            // Calculated via TicketTatRules; does not overwrite TicketSlaClock history.
+            var tat = new TicketTatService().MeasureForTicket(ticketId, companyId.Value);
+            var closureText = FormatClosureTat(tat);
+            var resolutionText = FormatResolutionTat(tat);
+
+            // Append live SLA clock state (due / pause / stop). Stopped clocks
+            // are displayed but never rewritten by TAT measurement.
             var clocks = new SlaClockService().GetClocksForTicket(ticketId, companyId.Value);
             foreach (var clock in clocks)
             {
-                var text = FormatSlaClock(clock);
+                var suffix = FormatSlaClock(clock);
+                if (string.IsNullOrWhiteSpace(suffix))
+                {
+                    continue;
+                }
+
                 if (string.Equals(clock.MetricCode, "Response", StringComparison.OrdinalIgnoreCase))
                 {
-                    lblSlaResponse.Text = Enc(text);
+                    closureText = closureText + "\nSLA " + suffix;
                 }
                 else if (string.Equals(clock.MetricCode, "Resolution", StringComparison.OrdinalIgnoreCase))
                 {
-                    lblSlaResolution.Text = Enc(text);
+                    resolutionText = resolutionText + "\nSLA " + suffix;
                 }
             }
 
-            if (clocks.Count == 0)
+            lblSlaResponse.Text = Enc(closureText);
+            lblSlaResolution.Text = Enc(resolutionText);
+
+            if (clocks.Count == 0 && (tat == null || !tat.AssignmentStart.HasValue))
             {
-                lblSlaResponse.Text = Enc("No SLA policy was in force when this ticket was opened.");
-                lblSlaResolution.Text = Enc("No SLA policy was in force when this ticket was opened.");
+                if (closureText == "—" || closureText == "Not assigned yet")
+                {
+                    lblSlaResponse.Text = Enc(
+                        closureText == "Not assigned yet"
+                            ? closureText
+                            : "No SLA policy was in force when this ticket was opened.");
+                }
             }
+        }
+
+        private static string FormatClosureTat(TicketTatMeasurement tat)
+        {
+            if (tat == null)
+            {
+                return "—";
+            }
+
+            if (!tat.AssignmentStart.HasValue)
+            {
+                return "Not assigned yet";
+            }
+
+            if (!tat.ClosedOn.HasValue)
+            {
+                return "Assigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                    + " · awaiting Closed";
+            }
+
+            if (!tat.ClosureBusinessHours.HasValue)
+            {
+                return "Assigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                    + " → Closed " + tat.ClosedOn.Value.ToString("dd-MMM-yyyy HH:mm");
+            }
+
+            return FormatBusinessHours(tat.ClosureBusinessHours.Value) + " business hours"
+                + "\nAssigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                + " → Closed " + tat.ClosedOn.Value.ToString("dd-MMM-yyyy HH:mm");
+        }
+
+        private static string FormatResolutionTat(TicketTatMeasurement tat)
+        {
+            if (tat == null)
+            {
+                return "—";
+            }
+
+            if (!tat.ProcessingStart.HasValue)
+            {
+                return "Processing not started";
+            }
+
+            if (!tat.ResolvedOn.HasValue)
+            {
+                return "In Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                    + " · awaiting Resolved";
+            }
+
+            if (!tat.ResolutionBusinessHours.HasValue)
+            {
+                return "In Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                    + " → Resolved " + tat.ResolvedOn.Value.ToString("dd-MMM-yyyy HH:mm");
+            }
+
+            return FormatBusinessHours(tat.ResolutionBusinessHours.Value) + " business hours"
+                + "\nIn Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
+                + " → Resolved " + tat.ResolvedOn.Value.ToString("dd-MMM-yyyy HH:mm");
         }
 
         private static string FormatSlaClock(TicketSlaClockDto clock)

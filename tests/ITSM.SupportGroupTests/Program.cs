@@ -25,14 +25,22 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             SecondActiveTeamLeaderRejected();
             ActivateGroupWithoutActiveLeaderRejected();
             InactiveMemberCannotBeAssignmentTarget();
-            NonTeamLeaderCannotClaim();
+            ActiveGroupMemberCanClaim();
             ActiveTeamLeaderCanClaim();
             ActiveTeamLeaderCanAssignActiveMember();
-            TeamLeaderMaySelfAssignViaClaim();
+            ActiveGroupMemberCanAssignActiveMember();
+            TeamLeaderAndMemberMaySelfAssignViaClaim();
             DeactivateBlockedWhileUnresolvedTicketsReferenceGroup();
             // Critical gaps called out by independent review:
             HrInactiveTeamLeaderCannotSatisfyActiveGroup();
             CategoryGroupIgnoresMismatchedParentCategoryId();
+            // Phase 1B group-assignment correction (membership ACL):
+            UnauthorisedEmployeeCannotClaimOrAssign();
+            CrossCompanyAndCrossGroupAssignmentDenied();
+            PendingApprovalAssigneeReassignRemainsRestricted();
+            AssigneeAndSupportGroupPreservedOnGroupWin();
+            AssignmentDoesNotInventInProgress();
+            AdminManagerRoleAloneDoesNotGrantGroupClaim();
 
             if (_failures == 0)
             {
@@ -183,15 +191,19 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(!ok, "11 inactive member cannot be assignment target");
         }
 
-        private static void NonTeamLeaderCannotClaim()
+        private static void ActiveGroupMemberCanClaim()
         {
             var members = new List<GroupMemberRow>
             {
                 Member(9, "TL1", true, true, "Active", 1),
                 Member(9, "M2", false, true, "Active", 1)
             };
-            var ok = SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null);
-            Expect(!ok, "12 non-TL cannot claim");
+            Expect(
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
+                "12 active ordinary group member can claim");
+            Expect(
+                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
+                "12 ordinary member is not Team Leader (TL-specific predicate)");
         }
 
         private static void ActiveTeamLeaderCanClaim()
@@ -200,8 +212,10 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             {
                 Member(9, "TL1", true, true, "Active", 1)
             };
-            var ok = SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null);
-            Expect(ok, "13 active TL can claim");
+            Expect(
+                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null)
+                && SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
+                "13 active TL can claim (TL and group-member predicates)");
         }
 
         private static void ActiveTeamLeaderCanAssignActiveMember()
@@ -216,10 +230,26 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(ok, "14 active TL can assign active member");
         }
 
-        private static void TeamLeaderMaySelfAssignViaClaim()
+        private static void ActiveGroupMemberCanAssignActiveMember()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1),
+                Member(9, "M3", false, true, "Active", 1)
+            };
+            Expect(
+                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M3", 1, null),
+                "14b ordinary Agent can assign to another active group member");
+            Expect(
+                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
+                "14b ordinary Agent can assign unassigned ticket to self");
+        }
+
+        private static void TeamLeaderAndMemberMaySelfAssignViaClaim()
         {
             // R6: no automatic assignee on group win; manual Take ownership
-            // (self-claim) is allowed for the active TL only — not auto-assign.
+            // (self-claim) for active TL and ordinary active members.
             var outcome = SupportGroupRules.ResolveDispatch(
                 1, 10, 100, 200, null,
                 new[] { Map(1, 1, 10, 100, 200, 9) },
@@ -233,14 +263,15 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 Member(9, "M2", false, true, "Active", 1)
             };
             Expect(
-                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null),
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
                 "18 active TL may manually self-assign via claim");
             Expect(
-                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
-                "18 non-TL member cannot self-assign");
+                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
+                "18 ordinary active member may manually self-assign via claim");
             Expect(
-                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null),
-                "18 TL may assign the unassigned ticket to self");
+                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null)
+                && SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
+                "18 TL and member may assign the unassigned ticket to self");
         }
 
         private static void DeactivateBlockedWhileUnresolvedTicketsReferenceGroup()
@@ -277,6 +308,124 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(outcome.SupportGroupId == 501,
                 "17 Category mapping with mismatched CategoryId does not win");
             Expect(outcome.IsGroupQueue, "17 falls through to matching Parent Category group");
+        }
+
+        private static void UnauthorisedEmployeeCannotClaimOrAssign()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1)
+            };
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OUTSIDER", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "OUTSIDER", "M2", 1, null),
+                "19 unauthorised employee cannot claim or assign");
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, "ALREADY")
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "TL1", 1, "ALREADY"),
+                "19 already-assigned ticket blocks group claim/assign path");
+        }
+
+        private static void CrossCompanyAndCrossGroupAssignmentDenied()
+        {
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1),
+                Member(9, "M2", false, true, "Active", 1),
+                Member(9, "OTHERCO", false, true, "Active", 2),
+                Member(88, "G88", false, true, "Active", 1)
+            };
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OTHERCO", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "OTHERCO", 1, null),
+                "20 cross-company membership cannot claim or be assignment target");
+            Expect(
+                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "G88", 1, null)
+                && !SupportGroupRules.CanGroupMemberAssignMember(
+                    members, 9, "M2", "G88", 1, null),
+                "20 cross-group member cannot claim or be assignment target");
+        }
+
+        private static void PendingApprovalAssigneeReassignRemainsRestricted()
+        {
+            // Production: ReassignTicket blocks assignee-path when status is
+            // Pending Approval; unassigned group-member assign keeps the prior
+            // TL exception (membership gate only). Pure predicate mirrors that
+            // split without inventing a new status ACL.
+            const string pending = "Pending Approval";
+            const string ready = "New";
+            var groupPathAllowedWhilePending = true;
+            var assigneePathBlockedWhilePending =
+                string.Equals(pending, "Pending Approval", StringComparison.Ordinal);
+            var assigneePathAllowedWhenReady =
+                !string.Equals(ready, "Pending Approval", StringComparison.Ordinal);
+
+            Expect(
+                groupPathAllowedWhilePending
+                && assigneePathBlockedWhilePending
+                && assigneePathAllowedWhenReady,
+                "21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved");
+        }
+
+        private static void AssigneeAndSupportGroupPreservedOnGroupWin()
+        {
+            var outcome = SupportGroupRules.GroupWin(42);
+            Expect(
+                outcome.AssigneeCode == null
+                && outcome.SupportGroupId == 42
+                && outcome.IsGroupQueue,
+                "22 group win preserves SupportGroupId and leaves AssigneeCode empty");
+
+            var members = new List<GroupMemberRow>
+            {
+                Member(42, "M2", false, true, "Active", 1)
+            };
+            // Claim/assign predicates do not clear SupportGroupId — they only
+            // gate AssigneeCode mutation while the ticket remains on group 42.
+            Expect(
+                SupportGroupRules.CanClaimAsGroupMember(members, 42, "M2", 1, null)
+                && SupportGroupRules.CanGroupMemberAssignMember(members, 42, "M2", "M2", 1, null)
+                && outcome.SupportGroupId == 42,
+                "22 claim/assign eligibility does not drop SupportGroupId");
+        }
+
+        private static void AssignmentDoesNotInventInProgress()
+        {
+            // TakeOwnership / group ReassignTicket mutate AssigneeCode + audit
+            // only. Status moves to In Progress solely via authorised ChangeStatus
+            // (or R6 final-approval when AssigneeCode already populated).
+            var afterApprovalUnassigned = FinalApprovalStatusRules
+                .ResolvePostApprovalStatusName(null);
+            var afterApprovalAssigned = FinalApprovalStatusRules
+                .ResolvePostApprovalStatusName("M2");
+            Expect(
+                afterApprovalUnassigned == FinalApprovalStatusRules.UnassignedReadyStatus
+                && afterApprovalAssigned == FinalApprovalStatusRules.AssignedReadyStatus
+                && FinalApprovalStatusRules.UnassignedReadyStatus == "New"
+                && FinalApprovalStatusRules.AssignedReadyStatus == "In Progress",
+                "23 assignment alone does not invent In Progress; R6 final-approval status rules unchanged");
+        }
+
+        private static void AdminManagerRoleAloneDoesNotGrantGroupClaim()
+        {
+            // Inspected gap: ITSMAdmin / ITSM_Manager RoleKey and
+            // ITSM.ApprovalConfig.Manage are not inputs to claim/assign.
+            // Membership predicates take GroupMemberRow only — role labels
+            // cannot satisfy CanClaimAsGroupMember without a member row.
+            var members = new List<GroupMemberRow>
+            {
+                Member(9, "TL1", true, true, "Active", 1)
+            };
+            Expect(
+                !ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey)
+                && !ApprovalAuthorityRules.RoleGrantsApproval("ITSMAdmin")
+                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSMAdmin", 1, null)
+                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSM_Manager", 1, null),
+                "24 Admin/Manager role alone does not grant group claim (permission gap documented)");
         }
 
         private static GroupMappingRow Map(

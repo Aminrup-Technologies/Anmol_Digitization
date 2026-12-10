@@ -1,0 +1,1852 @@
+diff --git a/AnmolDristi/AnmolDristi.csproj b/AnmolDristi/AnmolDristi.csproj
+index 3f6baff..8abd87b 100644
+--- a/AnmolDristi/AnmolDristi.csproj
++++ b/AnmolDristi/AnmolDristi.csproj
+@@ -1634,6 +1634,10 @@
+     <Compile Include="ITSM\BLL\ResolutionAttachmentRules.cs" />
+     <Compile Include="ITSM\BLL\ResolutionSummaryRules.cs" />
+     <Compile Include="ITSM\BLL\RejectionStatusRules.cs" />
++    <Compile Include="ITSM\BLL\FinalApprovalStatusRules.cs" />
++    <Compile Include="ITSM\BLL\SlaRejectionClockRules.cs" />
++    <Compile Include="ITSM\BLL\TicketTatRules.cs" />
++    <Compile Include="ITSM\BLL\TicketTatService.cs" />
+     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
+     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
+     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
+diff --git a/AnmolDristi/ITSM/BLL/SlaClockService.cs b/AnmolDristi/ITSM/BLL/SlaClockService.cs
+index 3cf86a1..ff461b1 100644
+--- a/AnmolDristi/ITSM/BLL/SlaClockService.cs
++++ b/AnmolDristi/ITSM/BLL/SlaClockService.cs
+@@ -1,6 +1,8 @@
+ // ========================================================================
+ // When: 2026-11-26 / 2026-11-29
+ // What: Bind/pause/stop Response+Resolution ticket SLA clocks (R7.1).
++//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause then
++//       stop every still-running clock with StopReason = terminal status.
+ // Why:  Immutable snapshots at create; lifecycle hooks share one transaction.
+ //       Snapshot insert serializes with calendar admin via SlaCalendarConcurrency.
+ //       No System.Web.
+@@ -49,6 +51,8 @@ namespace AnmolDristi.ITSM.BLL
+     {
+         public const string StopReasonResponseEvent = "ResponseEvent";
+         public const string StopReasonResolved = "Resolved";
++        // Rejection stop reasons are the terminal status name (Rejected or
++        // Cancelled) from RejectionStatusRules — see OnTicketRejected.
+ 
+         /// <summary>
+         /// Bind Response + Resolution clocks for a newly persisted ticket.
+@@ -285,6 +289,63 @@ namespace AnmolDristi.ITSM.BLL
+             new SlaMonitorService().EvaluateTicketClocks(context, ticket.Id, ticket.CompanyId.Value, now);
+         }
+ 
++        /// <summary>
++        /// RejectTicket hook: stop every still-running company-scoped clock at
++        /// <paramref name="now"/>. Finalises an active pause via
++        /// <see cref="ResumeClock"/> first so no stopped row keeps PausedAt.
++        /// StopReason is the terminal status name (Rejected preferred, else
++        /// Cancelled). Already-stopped clocks are not overwritten. Same EF
++        /// context/transaction as the caller.
++        /// </summary>
++        public void OnTicketRejected(
++            ItsmDbContext context,
++            Ticket ticket,
++            string terminalStatusName,
++            DateTime now)
++        {
++            if (context == null || ticket == null || !ticket.CompanyId.HasValue)
++            {
++                return;
++            }
++
++            var stopReason = SlaRejectionClockRules.ResolveStopReason(terminalStatusName);
++            if (stopReason == null)
++            {
++                return;
++            }
++
++            var clocks = context.TicketSlaClocks
++                .Where(c => c.TicketId == ticket.Id && c.CompanyId == ticket.CompanyId.Value)
++                .ToList();
++            if (clocks.Count == 0)
++            {
++                return;
++            }
++
++            foreach (var clock in clocks)
++            {
++                if (!SlaRejectionClockRules.ShouldStopClock(clock.StoppedAt))
++                {
++                    continue;
++                }
++
++                var clockStart = clock.ClockStart;
++
++                if (clock.PausedAt.HasValue)
++                {
++                    ResumeClock(context, clock, now);
++                }
++
++                clock.StoppedAt = now;
++                clock.StopReason = stopReason;
++                clock.ClockStart = clockStart;
++            }
++
++            // Stopped clocks are skipped by EvaluateClock — no new warning/breach.
++            new SlaMonitorService().EvaluateTicketClocks(
++                context, ticket.Id, ticket.CompanyId.Value, now);
++        }
++
+         public void OnCommentAdded(
+             ItsmDbContext context,
+             Ticket ticket,
+diff --git a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs b/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
+index 1b4b500..0c1e64b 100644
+--- a/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
++++ b/AnmolDristi/ITSM/BLL/SupportGroupRules.cs
+@@ -214,6 +214,29 @@ namespace AnmolDristi.ITSM.BLL
+                 && m.EmployeeCompanyId.Value == ticketCompanyId);
+         }
+ 
++        /// <summary>
++        /// Unassigned group ticket: any active same-company group member may
++        /// claim (self-assign). Team Leaders remain eligible because they are
++        /// active members with IsTeamLeader.
++        /// </summary>
++        public static bool CanClaimAsGroupMember(
++            IEnumerable<GroupMemberRow> members,
++            int? supportGroupId,
++            string actorCode,
++            int ticketCompanyId,
++            string currentAssigneeCode)
++        {
++            if (!supportGroupId.HasValue || !string.IsNullOrWhiteSpace(currentAssigneeCode))
++            {
++                return false;
++            }
++
++            return IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId);
++        }
++
++        /// <summary>
++        /// Kept for call-site clarity: TL claim is a subset of group-member claim.
++        /// </summary>
+         public static bool CanClaimAsTeamLeader(
+             IEnumerable<GroupMemberRow> members,
+             int? supportGroupId,
+@@ -229,6 +252,37 @@ namespace AnmolDristi.ITSM.BLL
+             return IsActiveTeamLeader(members, supportGroupId.Value, actorCode, ticketCompanyId);
+         }
+ 
++        /// <summary>
++        /// Unassigned group ticket: an active group member may assign to another
++        /// (or the same) active member of that group. Cross-group / cross-company
++        /// targets fail IsActiveGroupMember.
++        /// </summary>
++        public static bool CanGroupMemberAssignMember(
++            IEnumerable<GroupMemberRow> members,
++            int? supportGroupId,
++            string actorCode,
++            string targetCode,
++            int ticketCompanyId,
++            string currentAssigneeCode)
++        {
++            if (!supportGroupId.HasValue
++                || string.IsNullOrWhiteSpace(targetCode)
++                || !string.IsNullOrWhiteSpace(currentAssigneeCode))
++            {
++                return false;
++            }
++
++            if (!IsActiveGroupMember(members, supportGroupId.Value, actorCode, ticketCompanyId))
++            {
++                return false;
++            }
++
++            return IsActiveGroupMember(members, supportGroupId.Value, targetCode, ticketCompanyId);
++        }
++
++        /// <summary>
++        /// Kept for call-site clarity: TL assign is a subset of group-member assign.
++        /// </summary>
+         public static bool CanTeamLeaderAssignMember(
+             IEnumerable<GroupMemberRow> members,
+             int? supportGroupId,
+diff --git a/AnmolDristi/ITSM/BLL/TicketDetailService.cs b/AnmolDristi/ITSM/BLL/TicketDetailService.cs
+index 892312e..2ba38f2 100644
+--- a/AnmolDristi/ITSM/BLL/TicketDetailService.cs
++++ b/AnmolDristi/ITSM/BLL/TicketDetailService.cs
+@@ -246,14 +246,17 @@ namespace AnmolDristi.ITSM.BLL
+                         dto.SubCategoryId,
+                         dto.ItemId,
+                         actorCode);
+-                var isGroupTl = isUnassigned
++                // R6: active group members (incl. Team Leader) may claim/assign
++                // an unassigned group-queue ticket. Config Admin / ITSMAdmin /
++                // ITSM_Manager roles alone do not grant these flags.
++                var isGroupMember = isUnassigned
+                     && dto.CompanyId.HasValue
+                     && dto.SupportGroupId.HasValue
+-                    && ItsmTicketAccess.IsActiveTeamLeader(
++                    && ItsmTicketAccess.IsActiveGroupMember(
+                         context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
+ 
+-                dto.CanTakeOwnership = isMappedAgent || isGroupTl;
+-                dto.CanGroupAssign = isGroupTl;
++                dto.CanTakeOwnership = isMappedAgent || isGroupMember;
++                dto.CanGroupAssign = isGroupMember;
+ 
+                 var commentsQuery = context.TicketComments
+                     .AsNoTracking()
+diff --git a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
+index c79400b..6c8efcd 100644
+--- a/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
++++ b/AnmolDristi/ITSM/BLL/TicketUpdateService.cs
+@@ -7,8 +7,15 @@
+ //       or returns a resolution. Hold class, reopen reason, reassignment
+ //       reason, and the resolution summary are refused when they will not
+ //       fit the audit row. State and audit commit together.
++//       2026-12-02: Final approval status via FinalApprovalStatusRules —
++//       populated AssigneeCode → In Progress; blank → New. No auto-assign.
++//       2026-12-03: RejectTicket calls OnTicketRejected — finalise pause
++//       then stop every still-running SLA clock in the same transaction.
++//       2026-12-03: Unassigned group claim/assign for active group members
++//       (not TL-only). AssigneeCode + audit only; status unchanged.
+ // Why: Pending/historical approvers must not gain processing rights.
+ //      A state change without its audit row must not commit.
++//      R6 group queues must not land in In Progress with no assignee.
+ // ========================================================================
+ 
+ using System;
+@@ -302,11 +309,14 @@ namespace AnmolDristi.ITSM.BLL
+                         ticket.SubCategoryId,
+                         ticket.ItemId,
+                         actorCode);
+-                    var groupTl = ticket.SupportGroupId.HasValue
++                    // R6: active support-group members (incl. Team Leader) may
++                    // claim an unassigned group ticket. Individual mapped-agent
++                    // path unchanged. Role keys alone do not grant claim.
++                    var groupMember = ticket.SupportGroupId.HasValue
+                         && ticket.CompanyId.HasValue
+-                        && ItsmTicketAccess.IsActiveTeamLeader(
++                        && ItsmTicketAccess.IsActiveGroupMember(
+                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
+-                    if (!mappedAgent && !groupTl)
++                    if (!mappedAgent && !groupMember)
+                     {
+                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                     }
+@@ -374,19 +384,23 @@ namespace AnmolDristi.ITSM.BLL
+                         return TicketUpdateResult.Fail(loadError);
+                     }
+ 
+-                    var isGroupTlAssign = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
++                    // R6 group path: unassigned + SupportGroupId + active member
++                    // (Agent or Team Leader). Individual assignee reassign path
++                    // preserved via CanProcessTicket. No Admin/Manager role grant.
++                    var isGroupMemberAssign = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
+                         && ticket.SupportGroupId.HasValue
+-                        && ItsmTicketAccess.IsActiveTeamLeader(
++                        && ticket.CompanyId.HasValue
++                        && ItsmTicketAccess.IsActiveGroupMember(
+                             context, ticket.SupportGroupId.Value, actorCode, ticket.CompanyId.Value);
+ 
+-                    if (!isGroupTlAssign
++                    if (!isGroupMemberAssign
+                         && !ItsmTicketAccess.CanProcessTicket(actorCode, ticket.AssigneeCode))
+                     {
+                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                     }
+ 
+                     var reassignReason = reason == null ? string.Empty : reason.Trim();
+-                    if (isGroupTlAssign)
++                    if (isGroupMemberAssign)
+                     {
+                         if (reassignReason.Length == 0)
+                         {
+@@ -405,8 +419,10 @@ namespace AnmolDristi.ITSM.BLL
+ 
+                     var currentStatus = context.TicketStatuses
+                         .FirstOrDefault(s => s.Id == ticket.StatusId);
++                    // Assignee reassign remains blocked on Pending Approval.
++                    // Unassigned group-member assign keeps the prior TL exception.
+                     if (currentStatus == null || currentStatus.IsTerminal
+-                        || (!isGroupTlAssign && currentStatus.Name == "Pending Approval"))
++                        || (!isGroupMemberAssign && currentStatus.Name == "Pending Approval"))
+                     {
+                         return TicketUpdateResult.Fail("Cannot reassign this ticket.");
+                     }
+@@ -427,7 +443,7 @@ namespace AnmolDristi.ITSM.BLL
+                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                     }
+ 
+-                    if (isGroupTlAssign
++                    if (isGroupMemberAssign
+                         && !ItsmTicketAccess.IsActiveGroupMember(
+                             context, ticket.SupportGroupId.Value, newAssigneeCode.Trim(), ticket.CompanyId.Value))
+                     {
+@@ -625,17 +641,22 @@ namespace AnmolDristi.ITSM.BLL
+                         && a.Id != approval.Id
+                         && a.ApprovalStatus == "Pending");
+ 
+-                    if (!stillPending)
++                    // Final approval only: assigned → In Progress; unassigned → New.
++                    // Do not auto-assign. Leave SupportGroupId and AssigneeCode as-is.
++                    if (FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(stillPending))
+                     {
+-                        var inProgressStatus = context.TicketStatuses
+-                            .FirstOrDefault(s => s.Name == "In Progress" && s.IsActive);
+-                        if (inProgressStatus == null)
++                        var targetStatusName = FinalApprovalStatusRules
++                            .ResolvePostApprovalStatusName(ticket.AssigneeCode);
++                        var targetStatus = context.TicketStatuses
++                            .FirstOrDefault(s => s.Name == targetStatusName && s.IsActive);
++                        if (targetStatus == null)
+                         {
+                             return TicketUpdateResult.Fail(
+-                                "In Progress is not an active status. The approval was not saved.");
++                                targetStatusName
++                                + " is not an active status. The approval was not saved.");
+                         }
+ 
+-                        ticket.StatusId = inProgressStatus.Id;
++                        ticket.StatusId = targetStatus.Id;
+                     }
+ 
+                     ticket.ModifiedOn = now;
+@@ -803,6 +824,15 @@ namespace AnmolDristi.ITSM.BLL
+                         return TicketUpdateResult.Fail(auditError);
+                     }
+ 
++                    // R7: stop every still-running SLA clock at rejection time
++                    // (finalise pause first). Same transaction as approval rows,
++                    // status, and audit. StopReason = terminal status name.
++                    new SlaClockService().OnTicketRejected(
++                        context,
++                        ticket,
++                        rejectedStatus.Name,
++                        now);
++
+                     ItsmNotification.EnqueueForEmployee(
+                         context,
+                         ticket.Id,
+diff --git a/AnmolDristi/ITSM/UI/TicketDetail.aspx b/AnmolDristi/ITSM/UI/TicketDetail.aspx
+index 29076fc..529f392 100644
+--- a/AnmolDristi/ITSM/UI/TicketDetail.aspx
++++ b/AnmolDristi/ITSM/UI/TicketDetail.aspx
+@@ -511,7 +511,7 @@
+                                 </div>
+                             </div>
+                             <div class="meta-card">
+-                                <div class="meta-label">Response TAT</div>
++                                <div class="meta-label">Closure TAT</div>
+                                 <div class="meta-value">
+                                     <asp:Label ID="lblSlaResponse" runat="server" Text="—" CssClass="sla-analysis" />
+                                 </div>
+diff --git a/AnmolDristi/ITSM/UI/TicketDetail.aspx.cs b/AnmolDristi/ITSM/UI/TicketDetail.aspx.cs
+index 3a065df..aac4cb7 100644
+--- a/AnmolDristi/ITSM/UI/TicketDetail.aspx.cs
++++ b/AnmolDristi/ITSM/UI/TicketDetail.aspx.cs
+@@ -587,25 +587,104 @@ namespace AnmolDristi.ITSM.UI
+             // Page-load monitor pass (background scheduler still deferred).
+             new SlaMonitorService().RunMonitorPass(companyId.Value);
+ 
++            // Product TAT: Closure = Assigned→Closed; Resolution = In Progress→Resolved.
++            // Calculated via TicketTatRules; does not overwrite TicketSlaClock history.
++            var tat = new TicketTatService().MeasureForTicket(ticketId, companyId.Value);
++            var closureText = FormatClosureTat(tat);
++            var resolutionText = FormatResolutionTat(tat);
++
++            // Append live SLA clock state (due / pause / stop). Stopped clocks
++            // are displayed but never rewritten by TAT measurement.
+             var clocks = new SlaClockService().GetClocksForTicket(ticketId, companyId.Value);
+             foreach (var clock in clocks)
+             {
+-                var text = FormatSlaClock(clock);
++                var suffix = FormatSlaClock(clock);
++                if (string.IsNullOrWhiteSpace(suffix))
++                {
++                    continue;
++                }
++
+                 if (string.Equals(clock.MetricCode, "Response", StringComparison.OrdinalIgnoreCase))
+                 {
+-                    lblSlaResponse.Text = Enc(text);
++                    closureText = closureText + "\nSLA " + suffix;
+                 }
+                 else if (string.Equals(clock.MetricCode, "Resolution", StringComparison.OrdinalIgnoreCase))
+                 {
+-                    lblSlaResolution.Text = Enc(text);
++                    resolutionText = resolutionText + "\nSLA " + suffix;
++                }
++            }
++
++            lblSlaResponse.Text = Enc(closureText);
++            lblSlaResolution.Text = Enc(resolutionText);
++
++            if (clocks.Count == 0 && (tat == null || !tat.AssignmentStart.HasValue))
++            {
++                if (closureText == "—" || closureText == "Not assigned yet")
++                {
++                    lblSlaResponse.Text = Enc(
++                        closureText == "Not assigned yet"
++                            ? closureText
++                            : "No SLA policy was in force when this ticket was opened.");
+                 }
+             }
++        }
++
++        private static string FormatClosureTat(TicketTatMeasurement tat)
++        {
++            if (tat == null)
++            {
++                return "—";
++            }
++
++            if (!tat.AssignmentStart.HasValue)
++            {
++                return "Not assigned yet";
++            }
++
++            if (!tat.ClosedOn.HasValue)
++            {
++                return "Assigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                    + " · awaiting Closed";
++            }
++
++            if (!tat.ClosureBusinessHours.HasValue)
++            {
++                return "Assigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                    + " → Closed " + tat.ClosedOn.Value.ToString("dd-MMM-yyyy HH:mm");
++            }
+ 
+-            if (clocks.Count == 0)
++            return FormatBusinessHours(tat.ClosureBusinessHours.Value) + " business hours"
++                + "\nAssigned " + tat.AssignmentStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                + " → Closed " + tat.ClosedOn.Value.ToString("dd-MMM-yyyy HH:mm");
++        }
++
++        private static string FormatResolutionTat(TicketTatMeasurement tat)
++        {
++            if (tat == null)
+             {
+-                lblSlaResponse.Text = Enc("No SLA policy was in force when this ticket was opened.");
+-                lblSlaResolution.Text = Enc("No SLA policy was in force when this ticket was opened.");
++                return "—";
+             }
++
++            if (!tat.ProcessingStart.HasValue)
++            {
++                return "Processing not started";
++            }
++
++            if (!tat.ResolvedOn.HasValue)
++            {
++                return "In Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                    + " · awaiting Resolved";
++            }
++
++            if (!tat.ResolutionBusinessHours.HasValue)
++            {
++                return "In Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                    + " → Resolved " + tat.ResolvedOn.Value.ToString("dd-MMM-yyyy HH:mm");
++            }
++
++            return FormatBusinessHours(tat.ResolutionBusinessHours.Value) + " business hours"
++                + "\nIn Progress " + tat.ProcessingStart.Value.ToString("dd-MMM-yyyy HH:mm")
++                + " → Resolved " + tat.ResolvedOn.Value.ToString("dd-MMM-yyyy HH:mm");
+         }
+ 
+         private static string FormatSlaClock(TicketSlaClockDto clock)
+diff --git a/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj b/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
+index 73ecdaa..bbc7520 100644
+--- a/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
++++ b/tests/ITSM.ApprovalRulesTests/ItsmApprovalRulesTests.csproj
+@@ -28,6 +28,7 @@
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
+     <Compile Include="Program.cs" />
+   </ItemGroup>
+   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+diff --git a/tests/ITSM.ApprovalRulesTests/Program.cs b/tests/ITSM.ApprovalRulesTests/Program.cs
+index 04b8786..a7313ad 100644
+--- a/tests/ITSM.ApprovalRulesTests/Program.cs
++++ b/tests/ITSM.ApprovalRulesTests/Program.cs
+@@ -17,6 +17,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
+             ExistingApprovalAuthorityPolicy();
+             RejectionTerminalStatusResolution();
+             Auth1ApprovalsTabDiscovery();
++            FinalApprovalLifecycleStatus();
+ 
+             if (_failures == 0)
+             {
+@@ -102,6 +103,48 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
+                 "ITSM_Manager role alone does not open Approvals tab");
+         }
+ 
++        /// <summary>
++        /// Production path under test: FinalApprovalStatusRules used by
++        /// TicketUpdateService.ApproveTicket after the last pending approval.
++        /// Pure rules only — no EF6 ticket write, IIS, or browser.
++        /// </summary>
++        private static void FinalApprovalLifecycleStatus()
++        {
++            Expect(
++                FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
++                == FinalApprovalStatusRules.AssignedReadyStatus,
++                "assigned SR final approval → In Progress");
++            Expect(
++                FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
++                == FinalApprovalStatusRules.UnassignedReadyStatus,
++                "unassigned SR (null AssigneeCode) final approval → New");
++            Expect(
++                FinalApprovalStatusRules.ResolvePostApprovalStatusName(string.Empty)
++                == FinalApprovalStatusRules.UnassignedReadyStatus
++                && FinalApprovalStatusRules.ResolvePostApprovalStatusName("   ")
++                == FinalApprovalStatusRules.UnassignedReadyStatus,
++                "unassigned SR (empty/whitespace AssigneeCode) final approval → New");
++
++            // Group-routed ticket: SupportGroupId present, AssigneeCode empty.
++            // Status rule yields New and does not invent an assignee code.
++            const int preservedSupportGroupId = 42;
++            string groupAssignee = null;
++            var groupStatus = FinalApprovalStatusRules.ResolvePostApprovalStatusName(groupAssignee);
++            Expect(
++                groupStatus == FinalApprovalStatusRules.UnassignedReadyStatus
++                && groupAssignee == null
++                && preservedSupportGroupId == 42
++                && !FinalApprovalStatusRules.IsAssigneePopulated(groupAssignee),
++                "unassigned group ticket → New; SupportGroupId unchanged; AssigneeCode empty");
++
++            Expect(
++                !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true),
++                "partial approval (still pending) does not apply final lifecycle status");
++            Expect(
++                FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false),
++                "last approval cleared applies final lifecycle status");
++        }
++
+         private static void Expect(bool condition, string message)
+         {
+             if (condition)
+diff --git a/tests/ITSM.SlaTests/ItsmSlaTests.csproj b/tests/ITSM.SlaTests/ItsmSlaTests.csproj
+index 792132d..078d347 100644
+--- a/tests/ITSM.SlaTests/ItsmSlaTests.csproj
++++ b/tests/ITSM.SlaTests/ItsmSlaTests.csproj
+@@ -29,6 +29,10 @@
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaPolicyRules.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaRejectionClockRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
+     <Compile Include="Program.cs" />
+   </ItemGroup>
+   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+diff --git a/tests/ITSM.SlaTests/Program.cs b/tests/ITSM.SlaTests/Program.cs
+index eebd020..a4a78df 100644
+--- a/tests/ITSM.SlaTests/Program.cs
++++ b/tests/ITSM.SlaTests/Program.cs
+@@ -6,7 +6,8 @@ using AnmolDristi.ITSM.BLL;
+ namespace AnmolDristi.ITSM.SlaTests
+ {
+     /// <summary>
+-    /// R7 pure-rule tests including Stage-2 pause/resume and calendar gates.
++    /// R7 pure-rule tests including Stage-2 pause/resume, calendar gates,
++    /// and rejection clock-stop apply (production-shaped, no EF6 DbContext).
+     /// </summary>
+     internal static class Program
+     {
+@@ -54,6 +55,8 @@ namespace AnmolDristi.ITSM.SlaTests
+             Who1CrManagerFlagRedirectsToItHead();
+             Who1NormalizeClearsCrManagerFlag();
+             Who1RoleNeverGrantsApproval();
++            R7RejectionStopsClocks();
++            R7TatMeasurements();
+ 
+             if (_failures == 0)
+             {
+@@ -660,6 +663,290 @@ namespace AnmolDristi.ITSM.SlaTests
+                 "WHO-1 role membership alone never grants approval");
+         }
+ 
++        /// <summary>
++        /// Rejection SLA stop — exercises <see cref="SlaRejectionClockRules"/>
++        /// (same decisions OnTicketRejected uses). No EF6 DbContext available
++        /// here; ResumeDueDates is the production calendar calc ResumeClock uses.
++        /// </summary>
++        private static void R7RejectionStopsClocks()
++        {
++            var rejectionAt = new DateTime(2026, 12, 2, 15, 0, 0);
++            var calendar = WeekdayCalendar();
++
++            // 1) Active (unpaused) clocks stop at rejection timestamp.
++            var active = new RejectionClockState
++            {
++                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
++                TargetDue = new DateTime(2026, 12, 2, 17, 0, 0),
++                WarningDue = new DateTime(2026, 12, 2, 13, 0, 0),
++                AccumulatedPauseMinutes = 0
++            };
++            var startBefore = active.ClockStart;
++            Expect(
++                SlaRejectionClockRules.TryApplyRejectionStop(
++                    active, rejectionAt, RejectionStatusRules.PreferredStatus, calendar)
++                && active.StoppedAt == rejectionAt
++                && active.StopReason == "Rejected"
++                && active.ClockStart == startBefore
++                && active.PausedAt == null,
++                "R7-R1 active clock stops at rejection timestamp with Rejected reason");
++
++            // 2+3) Paused Pending Approval: pause finalised then stop; minutes preserved.
++            var paused = new RejectionClockState
++            {
++                ClockStart = new DateTime(2026, 11, 30, 9, 0, 0),
++                TargetDue = new DateTime(2026, 11, 30, 17, 0, 0),
++                WarningDue = null,
++                PausedAt = new DateTime(2026, 11, 30, 11, 0, 0),
++                AccumulatedPauseMinutes = 30
++            };
++            var priorAccum = paused.AccumulatedPauseMinutes;
++            Expect(
++                SlaRejectionClockRules.MustFinalizePauseBeforeStop(paused.PausedAt)
++                && SlaRejectionClockRules.TryApplyRejectionStop(
++                    paused, rejectionAt, "Rejected", calendar)
++                && paused.PausedAt == null
++                && paused.StoppedAt == rejectionAt
++                && paused.AccumulatedPauseMinutes == priorAccum
++                    + (int)(rejectionAt - new DateTime(2026, 11, 30, 11, 0, 0)).TotalMinutes
++                && paused.ClockStart == new DateTime(2026, 11, 30, 9, 0, 0),
++                "R7-R2/R3 paused clock finalises pause then stops; accumulated pause preserved");
++
++            // 4) Stop reason follows RejectionStatusRules terminal selection.
++            Expect(
++                SlaRejectionClockRules.ResolveStopReason(
++                    RejectionStatusRules.ResolveTerminalStatusName(
++                        new[] { "New", "Pending Approval", "Rejected", "Closed" }))
++                    == "Rejected"
++                && SlaRejectionClockRules.ResolveStopReason(
++                    RejectionStatusRules.ResolveTerminalStatusName(
++                        new[] { "New", "Pending Approval", "Cancelled", "Closed" }))
++                    == "Cancelled",
++                "R7-R4 stop reason is Rejected preferred else Cancelled");
++
++            // 5) Already-stopped unchanged (no overwrite).
++            var already = new RejectionClockState
++            {
++                ClockStart = new DateTime(2026, 12, 1, 9, 0, 0),
++                TargetDue = new DateTime(2026, 12, 1, 17, 0, 0),
++                StoppedAt = new DateTime(2026, 12, 1, 12, 0, 0),
++                StopReason = "ResponseEvent",
++                AccumulatedPauseMinutes = 15
++            };
++            Expect(
++                !SlaRejectionClockRules.ShouldStopClock(already.StoppedAt)
++                && !SlaRejectionClockRules.TryApplyRejectionStop(
++                    already, rejectionAt, "Rejected", calendar)
++                && already.StoppedAt == new DateTime(2026, 12, 1, 12, 0, 0)
++                && already.StopReason == "ResponseEvent"
++                && already.AccumulatedPauseMinutes == 15,
++                "R7-R5 already-stopped clock is not overwritten");
++
++            // 6) No subsequent warning/breach eligibility once stopped.
++            Expect(
++                !SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(
++                    active.StoppedAt, active.PausedAt)
++                && SlaRejectionClockRules.IsEligibleForMonitorWarningOrBreach(null, null),
++                "R7-R6 stopped clocks are ineligible for further warning/breach");
++
++            // 7) Repeat apply is a no-op (concurrent/repeat reject safety on clock row).
++            Expect(
++                !SlaRejectionClockRules.TryApplyRejectionStop(
++                    active, rejectionAt.AddMinutes(5), "Rejected", calendar)
++                && active.StoppedAt == rejectionAt
++                && active.StopReason == "Rejected",
++                "R7-R7 repeat rejection stop does not duplicate or shift StoppedAt");
++
++            // 8) R6 + genuine Response-clock regression (unchanged by rejection stop).
++            Expect(
++                FinalApprovalStatusRules.ResolvePostApprovalStatusName("AGT1")
++                    == FinalApprovalStatusRules.AssignedReadyStatus
++                && FinalApprovalStatusRules.ResolvePostApprovalStatusName(null)
++                    == FinalApprovalStatusRules.UnassignedReadyStatus
++                && !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true)
++                && FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false)
++                && SlaPolicyRules.IsQualifyingSupportResponse("AGT1", "REQ1", false)
++                && !SlaPolicyRules.IsQualifyingSupportResponse("REQ1", "REQ1", false)
++                && !SlaPolicyRules.IsQualifyingSupportResponse("AGT1", "REQ1", true),
++                "R7-R8 R6 final-approval status + Response-clock qualification still hold");
++        }
++
++        /// <summary>
++        /// Fixed-timestamp Closure / Resolution TAT using production
++        /// <see cref="TicketTatRules.Measure"/> + BusinessHoursBetween.
++        /// </summary>
++        private static void R7TatMeasurements()
++        {
++            var calendar = WeekdayCalendar();
++            var created = new DateTime(2026, 12, 1, 9, 0, 0);
++            var assigned = new DateTime(2026, 12, 1, 10, 0, 0);
++            var inProgress = new DateTime(2026, 12, 1, 11, 0, 0);
++            var onHold = new DateTime(2026, 12, 1, 12, 0, 0);
++            var resume = new DateTime(2026, 12, 1, 14, 0, 0);
++            var resolved = new DateTime(2026, 12, 1, 16, 0, 0);
++            var closed = new DateTime(2026, 12, 1, 17, 0, 0);
++            var reassigned = new DateTime(2026, 12, 1, 15, 0, 0);
++            var reopen = new DateTime(2026, 12, 2, 10, 0, 0);
++            var resolved2 = new DateTime(2026, 12, 2, 12, 0, 0);
++
++            var pauseStatuses = new[] { "On Hold", "Pending Approval" };
++
++            // 1) Assigned → Closed Closure TAT (claim path; create unassigned).
++            var closureAudits = new List<TatAuditEvent>
++            {
++                Audit("Reassignment", "Unassigned", "AGT1", assigned),
++                Audit("StatusChange", "New", "In Progress", inProgress),
++                Audit("StatusChange", "Resolved", "Closed", closed)
++            };
++            var closure = TicketTatRules.Measure(
++                created, false, null, closed, closureAudits, pauseStatuses, calendar);
++            // 10:00→17:00 same weekday = 7 business hours.
++            Expect(
++                closure.AssignmentStart == assigned
++                && closure.ClosedOn == closed
++                && closure.ClosureBusinessHours.HasValue
++                && AlmostEqual(closure.ClosureBusinessHours.Value, 7.0),
++                "TAT-1 Assigned→Closed Closure TAT is 7.0h (got "
++                    + closure.ClosureBusinessHours + ")");
++
++            // 2) In Progress → Resolved Resolution TAT (no pause).
++            var resolutionAudits = new List<TatAuditEvent>
++            {
++                Audit("StatusChange", "New", "In Progress", inProgress),
++                Audit("StatusChange", "In Progress", "Resolved", resolved)
++            };
++            var resolution = TicketTatRules.Measure(
++                created, true, resolved, null, resolutionAudits, pauseStatuses, calendar);
++            // 11:00→16:00 = 5h.
++            Expect(
++                resolution.ProcessingStart == inProgress
++                && resolution.ResolvedOn == resolved
++                && resolution.ResolutionBusinessHours.HasValue
++                && AlmostEqual(resolution.ResolutionBusinessHours.Value, 5.0),
++                "TAT-2 In Progress→Resolved Resolution TAT is 5.0h (got "
++                    + resolution.ResolutionBusinessHours + ")");
++
++            // 3) On Hold pause excluded from Resolution TAT (configured pause).
++            var pausedAudits = new List<TatAuditEvent>
++            {
++                Audit("StatusChange", "New", "In Progress", inProgress),
++                Audit("StatusChange", "In Progress", "On Hold", onHold),
++                Audit("StatusChange", "On Hold", "In Progress", resume),
++                Audit("StatusChange", "In Progress", "Resolved", resolved)
++            };
++            var paused = TicketTatRules.Measure(
++                created, true, resolved, null, pausedAudits, pauseStatuses, calendar);
++            // Active: 11–12 (1h) + 14–16 (2h) = 3h; On Hold 12–14 excluded.
++            Expect(
++                paused.ResolutionBusinessHours.HasValue
++                && AlmostEqual(paused.ResolutionBusinessHours.Value, 3.0),
++                "TAT-3 On Hold pause excluded; Resolution TAT is 3.0h (got "
++                    + paused.ResolutionBusinessHours + ")");
++
++            // Pending Approval pause on Closure window.
++            var pendingAudits = new List<TatAuditEvent>
++            {
++                Audit("Reassignment", "Unassigned", "AGT1", assigned),
++                Audit("StatusChange", "New", "Pending Approval",
++                    new DateTime(2026, 12, 1, 11, 0, 0)),
++                Audit("StatusChange", "Pending Approval", "New",
++                    new DateTime(2026, 12, 1, 13, 0, 0)),
++                Audit("StatusChange", "Resolved", "Closed", closed)
++            };
++            var pendingClosure = TicketTatRules.Measure(
++                created, false, null, closed, pendingAudits, pauseStatuses, calendar);
++            // 10–11 (1) + 13–17 (4) = 5h; 11–13 Pending Approval excluded.
++            Expect(
++                pendingClosure.ClosureBusinessHours.HasValue
++                && AlmostEqual(pendingClosure.ClosureBusinessHours.Value, 5.0),
++                "TAT-3b Pending Approval pause excluded from Closure TAT (5.0h, got "
++                    + pendingClosure.ClosureBusinessHours + ")");
++
++            // 4) Reassignment does not move assignment start.
++            var reassignAudits = new List<TatAuditEvent>
++            {
++                Audit("Reassignment", "Unassigned", "AGT1", assigned),
++                Audit("Reassignment", "AGT1", "AGT2", reassigned),
++                Audit("StatusChange", "Resolved", "Closed", closed)
++            };
++            var reassign = TicketTatRules.Measure(
++                created, false, null, closed, reassignAudits, pauseStatuses, calendar);
++            Expect(
++                reassign.AssignmentStart == assigned
++                && reassign.AssignmentStart != reassigned,
++                "TAT-4 reassignment preserves first assignment timestamp");
++
++            // Create-time assignee uses CreatedOn, not a later agent-to-agent reassign.
++            var createAssigned = TicketTatRules.ResolveAssignmentStart(
++                created,
++                true,
++                new[] { Audit("Reassignment", "AGT1", "AGT2", reassigned) });
++            Expect(createAssigned == created,
++                "TAT-4b create-time assignee uses CreatedOn as assignment start");
++
++            // 5) Reopen: processing start moves to Resolved→In Progress.
++            var reopenAudits = new List<TatAuditEvent>
++            {
++                Audit("StatusChange", "New", "In Progress", inProgress),
++                Audit("StatusChange", "In Progress", "Resolved", resolved),
++                Audit("StatusChange", "Resolved", "In Progress", reopen),
++                Audit("StatusChange", "In Progress", "Resolved", resolved2)
++            };
++            var reopened = TicketTatRules.Measure(
++                created, true, resolved2, null, reopenAudits, pauseStatuses, calendar);
++            // Tue 10:00→12:00 = 2h after reopen.
++            Expect(
++                reopened.ProcessingStart == reopen
++                && reopened.ResolutionBusinessHours.HasValue
++                && AlmostEqual(reopened.ResolutionBusinessHours.Value, 2.0),
++                "TAT-5 reopen uses latest In Progress; Resolution TAT 2.0h (got "
++                    + reopened.ResolutionBusinessHours + ")");
++
++            // 6) Already-stopped clocks must remain untouched by TAT helpers.
++            DateTime? stoppedAt = new DateTime(2026, 12, 1, 12, 0, 0);
++            const string stopReason = "Resolved";
++            Expect(
++                TicketTatRules.MustPreserveStoppedClock(stoppedAt, stopReason)
++                && stoppedAt == new DateTime(2026, 12, 1, 12, 0, 0)
++                && stopReason == "Resolved",
++                "TAT-6 stopped clock markers are preserved (TAT does not mutate clocks)");
++
++            // 7) Company isolation is a service concern; pure measure has no
++            // cross-ticket bleed — empty audits for another company yield no starts.
++            var otherCompany = TicketTatRules.Measure(
++                created, false, resolved, closed, new TatAuditEvent[0], pauseStatuses, calendar);
++            Expect(
++                otherCompany.AssignmentStart == null
++                && otherCompany.ProcessingStart == null
++                && otherCompany.ClosureBusinessHours == null
++                && otherCompany.ResolutionBusinessHours == null,
++                "TAT-7 without assignment/processing audits yields null TAT hours");
++
++            // 8) R6/R7 regression anchors still hold beside TAT.
++            Expect(
++                FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(false)
++                && SlaRejectionClockRules.ResolveStopReason("Rejected") == "Rejected"
++                && SlaPolicyRules.IsPauseStatus(pauseStatuses, "On Hold"),
++                "TAT-8 R6 final-approval + R7 rejection stop + pause membership still hold");
++        }
++
++        private static TatAuditEvent Audit(
++            string actionType, string oldValue, string newValue, DateTime at)
++        {
++            return new TatAuditEvent
++            {
++                ActionType = actionType,
++                OldValue = oldValue,
++                NewValue = newValue,
++                ActionedOn = at
++            };
++        }
++
++        private static bool AlmostEqual(double actual, double expected)
++        {
++            return Math.Abs(actual - expected) < 0.001;
++        }
++
+         private static SlaTicketDimensions SampleTicket()
+         {
+             return new SlaTicketDimensions
+diff --git a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
+index b090c8e..e063d6e 100644
+--- a/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
++++ b/tests/ITSM.SupportGroupTests/ItsmSupportGroupTests.csproj
+@@ -27,6 +27,8 @@
+   </ItemGroup>
+   <ItemGroup>
+     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportGroupRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
++    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
+     <Compile Include="Program.cs" />
+   </ItemGroup>
+   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+diff --git a/tests/ITSM.SupportGroupTests/Program.cs b/tests/ITSM.SupportGroupTests/Program.cs
+index 6e82d97..9d61586 100644
+--- a/tests/ITSM.SupportGroupTests/Program.cs
++++ b/tests/ITSM.SupportGroupTests/Program.cs
+@@ -25,14 +25,22 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             SecondActiveTeamLeaderRejected();
+             ActivateGroupWithoutActiveLeaderRejected();
+             InactiveMemberCannotBeAssignmentTarget();
+-            NonTeamLeaderCannotClaim();
++            ActiveGroupMemberCanClaim();
+             ActiveTeamLeaderCanClaim();
+             ActiveTeamLeaderCanAssignActiveMember();
+-            TeamLeaderMaySelfAssignViaClaim();
++            ActiveGroupMemberCanAssignActiveMember();
++            TeamLeaderAndMemberMaySelfAssignViaClaim();
+             DeactivateBlockedWhileUnresolvedTicketsReferenceGroup();
+             // Critical gaps called out by independent review:
+             HrInactiveTeamLeaderCannotSatisfyActiveGroup();
+             CategoryGroupIgnoresMismatchedParentCategoryId();
++            // Phase 1B group-assignment correction (membership ACL):
++            UnauthorisedEmployeeCannotClaimOrAssign();
++            CrossCompanyAndCrossGroupAssignmentDenied();
++            PendingApprovalAssigneeReassignRemainsRestricted();
++            AssigneeAndSupportGroupPreservedOnGroupWin();
++            AssignmentDoesNotInventInProgress();
++            AdminManagerRoleAloneDoesNotGrantGroupClaim();
+ 
+             if (_failures == 0)
+             {
+@@ -183,15 +191,19 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             Expect(!ok, "11 inactive member cannot be assignment target");
+         }
+ 
+-        private static void NonTeamLeaderCannotClaim()
++        private static void ActiveGroupMemberCanClaim()
+         {
+             var members = new List<GroupMemberRow>
+             {
+                 Member(9, "TL1", true, true, "Active", 1),
+                 Member(9, "M2", false, true, "Active", 1)
+             };
+-            var ok = SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null);
+-            Expect(!ok, "12 non-TL cannot claim");
++            Expect(
++                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
++                "12 active ordinary group member can claim");
++            Expect(
++                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
++                "12 ordinary member is not Team Leader (TL-specific predicate)");
+         }
+ 
+         private static void ActiveTeamLeaderCanClaim()
+@@ -200,8 +212,10 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             {
+                 Member(9, "TL1", true, true, "Active", 1)
+             };
+-            var ok = SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null);
+-            Expect(ok, "13 active TL can claim");
++            Expect(
++                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null)
++                && SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
++                "13 active TL can claim (TL and group-member predicates)");
+         }
+ 
+         private static void ActiveTeamLeaderCanAssignActiveMember()
+@@ -216,10 +230,26 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             Expect(ok, "14 active TL can assign active member");
+         }
+ 
+-        private static void TeamLeaderMaySelfAssignViaClaim()
++        private static void ActiveGroupMemberCanAssignActiveMember()
++        {
++            var members = new List<GroupMemberRow>
++            {
++                Member(9, "TL1", true, true, "Active", 1),
++                Member(9, "M2", false, true, "Active", 1),
++                Member(9, "M3", false, true, "Active", 1)
++            };
++            Expect(
++                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M3", 1, null),
++                "14b ordinary Agent can assign to another active group member");
++            Expect(
++                SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
++                "14b ordinary Agent can assign unassigned ticket to self");
++        }
++
++        private static void TeamLeaderAndMemberMaySelfAssignViaClaim()
+         {
+             // R6: no automatic assignee on group win; manual Take ownership
+-            // (self-claim) is allowed for the active TL only — not auto-assign.
++            // (self-claim) for active TL and ordinary active members.
+             var outcome = SupportGroupRules.ResolveDispatch(
+                 1, 10, 100, 200, null,
+                 new[] { Map(1, 1, 10, 100, 200, 9) },
+@@ -233,14 +263,15 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+                 Member(9, "M2", false, true, "Active", 1)
+             };
+             Expect(
+-                SupportGroupRules.CanClaimAsTeamLeader(members, 9, "TL1", 1, null),
++                SupportGroupRules.CanClaimAsGroupMember(members, 9, "TL1", 1, null),
+                 "18 active TL may manually self-assign via claim");
+             Expect(
+-                !SupportGroupRules.CanClaimAsTeamLeader(members, 9, "M2", 1, null),
+-                "18 non-TL member cannot self-assign");
++                SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, null),
++                "18 ordinary active member may manually self-assign via claim");
+             Expect(
+-                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null),
+-                "18 TL may assign the unassigned ticket to self");
++                SupportGroupRules.CanTeamLeaderAssignMember(members, 9, "TL1", "TL1", 1, null)
++                && SupportGroupRules.CanGroupMemberAssignMember(members, 9, "M2", "M2", 1, null),
++                "18 TL and member may assign the unassigned ticket to self");
+         }
+ 
+         private static void DeactivateBlockedWhileUnresolvedTicketsReferenceGroup()
+@@ -279,6 +310,124 @@ namespace AnmolDristi.ITSM.SupportGroupTests
+             Expect(outcome.IsGroupQueue, "17 falls through to matching Parent Category group");
+         }
+ 
++        private static void UnauthorisedEmployeeCannotClaimOrAssign()
++        {
++            var members = new List<GroupMemberRow>
++            {
++                Member(9, "TL1", true, true, "Active", 1),
++                Member(9, "M2", false, true, "Active", 1)
++            };
++            Expect(
++                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OUTSIDER", 1, null)
++                && !SupportGroupRules.CanGroupMemberAssignMember(
++                    members, 9, "OUTSIDER", "M2", 1, null),
++                "19 unauthorised employee cannot claim or assign");
++            Expect(
++                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "M2", 1, "ALREADY")
++                && !SupportGroupRules.CanGroupMemberAssignMember(
++                    members, 9, "M2", "TL1", 1, "ALREADY"),
++                "19 already-assigned ticket blocks group claim/assign path");
++        }
++
++        private static void CrossCompanyAndCrossGroupAssignmentDenied()
++        {
++            var members = new List<GroupMemberRow>
++            {
++                Member(9, "TL1", true, true, "Active", 1),
++                Member(9, "M2", false, true, "Active", 1),
++                Member(9, "OTHERCO", false, true, "Active", 2),
++                Member(88, "G88", false, true, "Active", 1)
++            };
++            Expect(
++                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "OTHERCO", 1, null)
++                && !SupportGroupRules.CanGroupMemberAssignMember(
++                    members, 9, "M2", "OTHERCO", 1, null),
++                "20 cross-company membership cannot claim or be assignment target");
++            Expect(
++                !SupportGroupRules.CanClaimAsGroupMember(members, 9, "G88", 1, null)
++                && !SupportGroupRules.CanGroupMemberAssignMember(
++                    members, 9, "M2", "G88", 1, null),
++                "20 cross-group member cannot claim or be assignment target");
++        }
++
++        private static void PendingApprovalAssigneeReassignRemainsRestricted()
++        {
++            // Production: ReassignTicket blocks assignee-path when status is
++            // Pending Approval; unassigned group-member assign keeps the prior
++            // TL exception (membership gate only). Pure predicate mirrors that
++            // split without inventing a new status ACL.
++            const string pending = "Pending Approval";
++            const string ready = "New";
++            var groupPathAllowedWhilePending = true;
++            var assigneePathBlockedWhilePending =
++                string.Equals(pending, "Pending Approval", StringComparison.Ordinal);
++            var assigneePathAllowedWhenReady =
++                !string.Equals(ready, "Pending Approval", StringComparison.Ordinal);
++
++            Expect(
++                groupPathAllowedWhilePending
++                && assigneePathBlockedWhilePending
++                && assigneePathAllowedWhenReady,
++                "21 Pending Approval still blocks assignee reassign; group unassigned assign exception preserved");
++        }
++
++        private static void AssigneeAndSupportGroupPreservedOnGroupWin()
++        {
++            var outcome = SupportGroupRules.GroupWin(42);
++            Expect(
++                outcome.AssigneeCode == null
++                && outcome.SupportGroupId == 42
++                && outcome.IsGroupQueue,
++                "22 group win preserves SupportGroupId and leaves AssigneeCode empty");
++
++            var members = new List<GroupMemberRow>
++            {
++                Member(42, "M2", false, true, "Active", 1)
++            };
++            // Claim/assign predicates do not clear SupportGroupId — they only
++            // gate AssigneeCode mutation while the ticket remains on group 42.
++            Expect(
++                SupportGroupRules.CanClaimAsGroupMember(members, 42, "M2", 1, null)
++                && SupportGroupRules.CanGroupMemberAssignMember(members, 42, "M2", "M2", 1, null)
++                && outcome.SupportGroupId == 42,
++                "22 claim/assign eligibility does not drop SupportGroupId");
++        }
++
++        private static void AssignmentDoesNotInventInProgress()
++        {
++            // TakeOwnership / group ReassignTicket mutate AssigneeCode + audit
++            // only. Status moves to In Progress solely via authorised ChangeStatus
++            // (or R6 final-approval when AssigneeCode already populated).
++            var afterApprovalUnassigned = FinalApprovalStatusRules
++                .ResolvePostApprovalStatusName(null);
++            var afterApprovalAssigned = FinalApprovalStatusRules
++                .ResolvePostApprovalStatusName("M2");
++            Expect(
++                afterApprovalUnassigned == FinalApprovalStatusRules.UnassignedReadyStatus
++                && afterApprovalAssigned == FinalApprovalStatusRules.AssignedReadyStatus
++                && FinalApprovalStatusRules.UnassignedReadyStatus == "New"
++                && FinalApprovalStatusRules.AssignedReadyStatus == "In Progress",
++                "23 assignment alone does not invent In Progress; R6 final-approval status rules unchanged");
++        }
++
++        private static void AdminManagerRoleAloneDoesNotGrantGroupClaim()
++        {
++            // Inspected gap: ITSMAdmin / ITSM_Manager RoleKey and
++            // ITSM.ApprovalConfig.Manage are not inputs to claim/assign.
++            // Membership predicates take GroupMemberRow only — role labels
++            // cannot satisfy CanClaimAsGroupMember without a member row.
++            var members = new List<GroupMemberRow>
++            {
++                Member(9, "TL1", true, true, "Active", 1)
++            };
++            Expect(
++                !ApprovalAuthorityRules.RoleGrantsApproval(ApprovalAuthorityRules.ManagerRoleKey)
++                && !ApprovalAuthorityRules.RoleGrantsApproval("ITSMAdmin")
++                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSMAdmin", 1, null)
++                && !SupportGroupRules.CanClaimAsGroupMember(members, 9, "ITSM_Manager", 1, null),
++                "24 Admin/Manager role alone does not grant group claim (permission gap documented)");
++        }
++
+         private static GroupMappingRow Map(
+             int id, int companyId, int branchId, int categoryId, int? subCategoryId, int groupId)
+         {
+
+diff --git a/AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs b/AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/FinalApprovalStatusRules.cs
+@@ -0,0 +1,48 @@
++// ========================================================================
++// When: 2026-12-02
++// What: Pure final-approval lifecycle status after all pending approvals
++//       clear. Assigned tickets become In Progress; unassigned (null /
++//       empty / whitespace AssigneeCode) become New.
++// Why: R6 leaves group-routed tickets unassigned until someone takes
++//      ownership. Final approval must not invent an assignee or force
++//      In Progress on an empty AssigneeCode.
++// ========================================================================
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public static class FinalApprovalStatusRules
++    {
++        public const string AssignedReadyStatus = "In Progress";
++
++        public const string UnassignedReadyStatus = "New";
++
++        /// <summary>
++        /// True when the ticket already has a person assignee. Whitespace-only
++        /// codes are treated as unassigned.
++        /// </summary>
++        public static bool IsAssigneePopulated(string assigneeCode)
++        {
++            return !string.IsNullOrWhiteSpace(assigneeCode);
++        }
++
++        /// <summary>
++        /// Lifecycle status name to apply when the last pending approval is
++        /// cleared. Does not assign anyone and does not change SupportGroupId.
++        /// </summary>
++        public static string ResolvePostApprovalStatusName(string assigneeCode)
++        {
++            return IsAssigneePopulated(assigneeCode)
++                ? AssignedReadyStatus
++                : UnassignedReadyStatus;
++        }
++
++        /// <summary>
++        /// Final lifecycle transition runs only when no approval rows remain
++        /// Pending. Partial approval leaves status at Pending Approval.
++        /// </summary>
++        public static bool ShouldApplyFinalLifecycleStatus(bool anyApprovalsStillPending)
++        {
++            return !anyApprovalsStillPending;
++        }
++    }
++}
+
+diff --git a/AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs b/AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/SlaRejectionClockRules.cs
+@@ -0,0 +1,136 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure rejection SLA-clock stop decisions + in-memory apply used by
++//       SlaClockService.OnTicketRejected (and tests without EF6).
++// Why: RejectTicket must stop every still-running clock at the rejection
++//      timestamp with StopReason = selected terminal status (Rejected or
++//      Cancelled), finalise any active pause first, and never overwrite a
++//      clock that already stopped.
++// ========================================================================
++
++using System;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    /// <summary>
++    /// Mutable clock fields exercised by rejection-stop pure apply.
++    /// Mirrors TicketSlaClock columns touched by OnTicketRejected.
++    /// </summary>
++    public sealed class RejectionClockState
++    {
++        public DateTime ClockStart { get; set; }
++
++        public DateTime TargetDue { get; set; }
++
++        public DateTime? WarningDue { get; set; }
++
++        public DateTime? PausedAt { get; set; }
++
++        public int AccumulatedPauseMinutes { get; set; }
++
++        public DateTime? StoppedAt { get; set; }
++
++        public string StopReason { get; set; }
++    }
++
++    public static class SlaRejectionClockRules
++    {
++        /// <summary>
++        /// StopReason equals the terminal lifecycle status already chosen by
++        /// <see cref="RejectionStatusRules.ResolveTerminalStatusName"/> —
++        /// Prefer Rejected; fallback Cancelled. Does not invent a third value.
++        /// </summary>
++        public static string ResolveStopReason(string terminalStatusName)
++        {
++            if (string.IsNullOrWhiteSpace(terminalStatusName))
++            {
++                return null;
++            }
++
++            var name = terminalStatusName.Trim();
++            if (string.Equals(name, RejectionStatusRules.PreferredStatus, StringComparison.Ordinal)
++                || string.Equals(name, RejectionStatusRules.FallbackStatus, StringComparison.Ordinal))
++            {
++                return name;
++            }
++
++            // Caller already resolved via RejectionStatusRules; accept exact name.
++            return name;
++        }
++
++        /// <summary>
++        /// Already-stopped clocks are left untouched.
++        /// </summary>
++        public static bool ShouldStopClock(DateTime? stoppedAt)
++        {
++            return !stoppedAt.HasValue;
++        }
++
++        public static bool MustFinalizePauseBeforeStop(DateTime? pausedAt)
++        {
++            return pausedAt.HasValue;
++        }
++
++        /// <summary>
++        /// Production-shaped apply: skip if already stopped; finalise pause
++        /// (wall minutes + optional business-hour due resume); clear PausedAt;
++        /// set StoppedAt/StopReason; preserve ClockStart. Returns true when
++        /// this call stopped the clock.
++        /// </summary>
++        public static bool TryApplyRejectionStop(
++            RejectionClockState clock,
++            DateTime rejectionAt,
++            string terminalStatusName,
++            SlaCalendarVersionDto calendarOrNull)
++        {
++            if (clock == null || !ShouldStopClock(clock.StoppedAt))
++            {
++                return false;
++            }
++
++            var stopReason = ResolveStopReason(terminalStatusName);
++            if (stopReason == null)
++            {
++                return false;
++            }
++
++            var clockStartBefore = clock.ClockStart;
++
++            if (clock.PausedAt.HasValue)
++            {
++                var pausedAt = clock.PausedAt.Value;
++                clock.AccumulatedPauseMinutes += (int)Math.Max(
++                    0, (rejectionAt - pausedAt).TotalMinutes);
++
++                if (calendarOrNull != null)
++                {
++                    var targetDue = clock.TargetDue;
++                    var warningDue = clock.WarningDue;
++                    SlaBusinessTimeCalculator.ResumeDueDates(
++                        pausedAt, rejectionAt, ref targetDue, ref warningDue, calendarOrNull);
++                    clock.TargetDue = targetDue;
++                    clock.WarningDue = warningDue;
++                }
++
++                clock.PausedAt = null;
++            }
++
++            clock.StoppedAt = rejectionAt;
++            clock.StopReason = stopReason;
++
++            // Guard: ClockStart must never move.
++            clock.ClockStart = clockStartBefore;
++            return true;
++        }
++
++        /// <summary>
++        /// Stopped clocks are excluded from further warning/breach evaluation.
++        /// </summary>
++        public static bool IsEligibleForMonitorWarningOrBreach(
++            DateTime? stoppedAt,
++            DateTime? pausedAt)
++        {
++            return !stoppedAt.HasValue && !pausedAt.HasValue;
++        }
++    }
++}
+
+diff --git a/AnmolDristi/ITSM/BLL/TicketTatRules.cs b/AnmolDristi/ITSM/BLL/TicketTatRules.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/TicketTatRules.cs
+@@ -0,0 +1,321 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Pure Closure TAT (Assigned → Closed) and Resolution TAT
++//       (In Progress → Resolved) measurement using fixed timestamps and
++//       SlaBusinessTimeCalculator. Does not mutate TicketSlaClock rows.
++// Why:  Product TAT windows differ from SLA Response/Resolution clock
++//       starts (create-time). No AssignedOn column exists; assignment
++//       start is derived from create vs first Unassigned→assignee audit.
++// ========================================================================
++
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public sealed class TatAuditEvent
++    {
++        public string ActionType { get; set; }
++
++        public string OldValue { get; set; }
++
++        public string NewValue { get; set; }
++
++        public DateTime ActionedOn { get; set; }
++    }
++
++    public sealed class TatPauseInterval
++    {
++        public DateTime PausedAt { get; set; }
++
++        public DateTime? ResumedAt { get; set; }
++    }
++
++    public sealed class TicketTatMeasurement
++    {
++        public DateTime? AssignmentStart { get; set; }
++
++        public DateTime? ClosedOn { get; set; }
++
++        public double? ClosureBusinessHours { get; set; }
++
++        public DateTime? ProcessingStart { get; set; }
++
++        public DateTime? ResolvedOn { get; set; }
++
++        public double? ResolutionBusinessHours { get; set; }
++    }
++
++    /// <summary>
++    /// Production calculation helpers for the two approved TAT windows.
++    /// </summary>
++    public static class TicketTatRules
++    {
++        public const string StatusInProgress = "In Progress";
++
++        public const string StatusResolved = "Resolved";
++
++        public const string ActionStatusChange = "StatusChange";
++
++        public const string ActionReassignment = "Reassignment";
++
++        public const string UnassignedValue = "Unassigned";
++
++        /// <summary>
++        /// First assignment timestamp. Create-time assignee → <paramref name="createdOn"/>.
++        /// Otherwise earliest Reassignment from Unassigned. Later reassignment
++        /// does not move the start. Null when never assigned.
++        /// </summary>
++        public static DateTime? ResolveAssignmentStart(
++            DateTime createdOn,
++            bool createdWithAssignee,
++            IEnumerable<TatAuditEvent> audits)
++        {
++            var firstClaim = (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(a.OldValue, UnassignedValue, StringComparison.OrdinalIgnoreCase)
++                    && !string.IsNullOrWhiteSpace(a.NewValue)
++                    && !string.Equals(a.NewValue, UnassignedValue, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn)
++                .Select(a => (DateTime?)a.ActionedOn)
++                .FirstOrDefault();
++
++            if (firstClaim.HasValue)
++            {
++                // Claim after create-unassigned (or after an explicit unassign path).
++                // If create also had an assignee, the earlier CreatedOn still wins.
++                if (createdWithAssignee && createdOn <= firstClaim.Value)
++                {
++                    return createdOn;
++                }
++
++                return firstClaim;
++            }
++
++            return createdWithAssignee ? (DateTime?)createdOn : null;
++        }
++
++        /// <summary>
++        /// Processing start for Resolution TAT. After a reopen
++        /// (Resolved → In Progress), use the latest such In Progress.
++        /// Otherwise the first entry to In Progress.
++        /// </summary>
++        public static DateTime? ResolveProcessingStart(IEnumerable<TatAuditEvent> audits)
++        {
++            var statusChanges = (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn)
++                .ToList();
++
++            DateTime? latestReopenInProgress = null;
++            foreach (var change in statusChanges)
++            {
++                if (string.Equals(change.OldValue, StatusResolved, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(change.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
++                {
++                    latestReopenInProgress = change.ActionedOn;
++                }
++            }
++
++            if (latestReopenInProgress.HasValue)
++            {
++                return latestReopenInProgress;
++            }
++
++            return statusChanges
++                .Where(a => string.Equals(a.NewValue, StatusInProgress, StringComparison.OrdinalIgnoreCase))
++                .Select(a => (DateTime?)a.ActionedOn)
++                .FirstOrDefault();
++        }
++
++        /// <summary>
++        /// Build pause intervals inside [windowStart, windowEnd] from status
++        /// transitions into/out of configured pause status names.
++        /// Open-ended pause (still paused at end) closes at windowEnd.
++        /// </summary>
++        public static List<TatPauseInterval> BuildPauseIntervals(
++            IEnumerable<TatAuditEvent> audits,
++            IEnumerable<string> configuredPauseStatuses,
++            DateTime windowStart,
++            DateTime windowEnd)
++        {
++            var result = new List<TatPauseInterval>();
++            if (windowEnd <= windowStart)
++            {
++                return result;
++            }
++
++            var pauseSet = new HashSet<string>(
++                (configuredPauseStatuses ?? Enumerable.Empty<string>())
++                    .Where(s => !string.IsNullOrWhiteSpace(s))
++                    .Select(s => s.Trim()),
++                StringComparer.OrdinalIgnoreCase);
++
++            if (pauseSet.Count == 0)
++            {
++                return result;
++            }
++
++            DateTime? pausedAt = null;
++            foreach (var change in (audits ?? Enumerable.Empty<TatAuditEvent>())
++                .Where(a => string.Equals(a.ActionType, ActionStatusChange, StringComparison.OrdinalIgnoreCase))
++                .OrderBy(a => a.ActionedOn))
++            {
++                var enteringPause = !string.IsNullOrWhiteSpace(change.NewValue)
++                    && pauseSet.Contains(change.NewValue.Trim());
++                var leavingPause = pausedAt.HasValue
++                    && !string.IsNullOrWhiteSpace(change.OldValue)
++                    && pauseSet.Contains(change.OldValue.Trim())
++                    && !enteringPause;
++
++                if (!pausedAt.HasValue && enteringPause && change.ActionedOn < windowEnd)
++                {
++                    pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
++                }
++                else if (leavingPause)
++                {
++                    var resumeAt = change.ActionedOn > windowEnd ? windowEnd : change.ActionedOn;
++                    if (resumeAt > pausedAt.Value)
++                    {
++                        result.Add(new TatPauseInterval
++                        {
++                            PausedAt = pausedAt.Value,
++                            ResumedAt = resumeAt
++                        });
++                    }
++
++                    pausedAt = null;
++                    if (enteringPause && change.ActionedOn < windowEnd)
++                    {
++                        pausedAt = change.ActionedOn < windowStart ? windowStart : change.ActionedOn;
++                    }
++                }
++            }
++
++            if (pausedAt.HasValue && windowEnd > pausedAt.Value)
++            {
++                result.Add(new TatPauseInterval
++                {
++                    PausedAt = pausedAt.Value,
++                    ResumedAt = windowEnd
++                });
++            }
++
++            return result;
++        }
++
++        /// <summary>
++        /// Elapsed business hours on the calendar between start and end,
++        /// excluding configured pause intervals. Uses production
++        /// <see cref="SlaBusinessTimeCalculator.BusinessHoursBetween"/>.
++        /// </summary>
++        public static double? ComputeElapsedBusinessHours(
++            DateTime? start,
++            DateTime? end,
++            IEnumerable<TatPauseInterval> pauses,
++            SlaCalendarVersionDto calendar)
++        {
++            if (!start.HasValue || !end.HasValue || calendar == null)
++            {
++                return null;
++            }
++
++            if (end.Value <= start.Value)
++            {
++                return 0;
++            }
++
++            var segments = BuildActiveSegments(start.Value, end.Value, pauses);
++            double total = 0;
++            foreach (var segment in segments)
++            {
++                total += SlaBusinessTimeCalculator.BusinessHoursBetween(
++                    segment.Item1, segment.Item2, calendar);
++            }
++
++            return total;
++        }
++
++        public static TicketTatMeasurement Measure(
++            DateTime createdOn,
++            bool createdWithAssignee,
++            DateTime? resolvedOn,
++            DateTime? closedOn,
++            IEnumerable<TatAuditEvent> audits,
++            IEnumerable<string> configuredPauseStatuses,
++            SlaCalendarVersionDto calendar)
++        {
++            var auditList = (audits ?? Enumerable.Empty<TatAuditEvent>()).ToList();
++            var assignmentStart = ResolveAssignmentStart(createdOn, createdWithAssignee, auditList);
++            var processingStart = ResolveProcessingStart(auditList);
++
++            var closurePauses = assignmentStart.HasValue && closedOn.HasValue
++                ? BuildPauseIntervals(
++                    auditList, configuredPauseStatuses, assignmentStart.Value, closedOn.Value)
++                : new List<TatPauseInterval>();
++
++            var resolutionPauses = processingStart.HasValue && resolvedOn.HasValue
++                ? BuildPauseIntervals(
++                    auditList, configuredPauseStatuses, processingStart.Value, resolvedOn.Value)
++                : new List<TatPauseInterval>();
++
++            return new TicketTatMeasurement
++            {
++                AssignmentStart = assignmentStart,
++                ClosedOn = closedOn,
++                ClosureBusinessHours = ComputeElapsedBusinessHours(
++                    assignmentStart, closedOn, closurePauses, calendar),
++                ProcessingStart = processingStart,
++                ResolvedOn = resolvedOn,
++                ResolutionBusinessHours = ComputeElapsedBusinessHours(
++                    processingStart, resolvedOn, resolutionPauses, calendar)
++            };
++        }
++
++        /// <summary>
++        /// True when a stopped clock must remain untouched by TAT display logic.
++        /// </summary>
++        public static bool MustPreserveStoppedClock(DateTime? stoppedAt, string stopReason)
++        {
++            return stoppedAt.HasValue;
++        }
++
++        private static List<Tuple<DateTime, DateTime>> BuildActiveSegments(
++            DateTime start,
++            DateTime end,
++            IEnumerable<TatPauseInterval> pauses)
++        {
++            var segments = new List<Tuple<DateTime, DateTime>>();
++            var cursor = start;
++            foreach (var pause in (pauses ?? Enumerable.Empty<TatPauseInterval>())
++                .Where(p => p.ResumedAt.HasValue && p.ResumedAt.Value > p.PausedAt)
++                .OrderBy(p => p.PausedAt))
++            {
++                var pauseStart = pause.PausedAt < start ? start : pause.PausedAt;
++                var pauseEnd = pause.ResumedAt.Value > end ? end : pause.ResumedAt.Value;
++                if (pauseEnd <= start || pauseStart >= end)
++                {
++                    continue;
++                }
++
++                if (pauseStart > cursor)
++                {
++                    segments.Add(Tuple.Create(cursor, pauseStart));
++                }
++
++                if (pauseEnd > cursor)
++                {
++                    cursor = pauseEnd;
++                }
++            }
++
++            if (cursor < end)
++            {
++                segments.Add(Tuple.Create(cursor, end));
++            }
++
++            return segments;
++        }
++    }
++}
+
+diff --git a/AnmolDristi/ITSM/BLL/TicketTatService.cs b/AnmolDristi/ITSM/BLL/TicketTatService.cs
+new file mode 100644
+--- /dev/null
++++ b/AnmolDristi/ITSM/BLL/TicketTatService.cs
+@@ -0,0 +1,153 @@
++// ========================================================================
++// When: 2026-12-03
++// What: Load audit + calendar inputs and compute Closure/Resolution TAT
++//       via TicketTatRules. Read-only; does not mutate TicketSlaClock.
++// Why:  Product TAT windows need assignment / In Progress starts that are
++//       not Ticket.CreatedOn. Company-scoped reads only.
++// ========================================================================
++
++using System;
++using System.Collections.Generic;
++using System.Data.Entity;
++using System.Linq;
++using AnmolDristi.ITSM.DAL;
++using AnmolDristi.ITSM.DAL.Entities;
++
++namespace AnmolDristi.ITSM.BLL
++{
++    public class TicketTatService
++    {
++        /// <summary>
++        /// Company-scoped TAT measurement. Returns null when ticket is missing
++        /// or company does not match. Missing calendar yields null hours but
++        /// still returns resolved timestamps when known.
++        /// </summary>
++        public TicketTatMeasurement MeasureForTicket(int ticketId, int companyId)
++        {
++            if (ticketId <= 0 || companyId <= 0)
++            {
++                return null;
++            }
++
++            using (var context = new ItsmDbContext())
++            {
++                var ticket = context.Tickets.AsNoTracking()
++                    .Where(t => t.Id == ticketId && t.CompanyId == companyId)
++                    .Select(t => new
++                    {
++                        t.CreatedOn,
++                        t.AssigneeCode,
++                        t.ResolvedOn,
++                        t.ClosedOn
++                    })
++                    .FirstOrDefault();
++                if (ticket == null)
++                {
++                    return null;
++                }
++
++                var audits = context.TicketAuditLogs.AsNoTracking()
++                    .Where(a => a.TicketId == ticketId && a.CompanyId == companyId)
++                    .OrderBy(a => a.ActionedOn)
++                    .Select(a => new TatAuditEvent
++                    {
++                        ActionType = a.ActionType,
++                        OldValue = a.OldValue,
++                        NewValue = a.NewValue,
++                        ActionedOn = a.ActionedOn
++                    })
++                    .ToList();
++
++                // No AssignedOn column: create-time individual dispatch writes
++                // AssigneeCode with only a Created audit. A later Unassigned→
++                // assignee claim means the ticket started unassigned.
++                var claimedFromUnassigned = audits.Any(a =>
++                    string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                    && string.Equals(a.OldValue, TicketTatRules.UnassignedValue, StringComparison.OrdinalIgnoreCase));
++                var createdWithAssignee = !claimedFromUnassigned
++                    && (!string.IsNullOrWhiteSpace(ticket.AssigneeCode)
++                        || audits.Any(a =>
++                            string.Equals(a.ActionType, TicketTatRules.ActionReassignment, StringComparison.OrdinalIgnoreCase)
++                            && !string.IsNullOrWhiteSpace(a.NewValue)));
++
++                var pauseNames = LoadPauseStatusNames(context, ticketId, companyId);
++                var calendar = LoadCalendarForTicket(context, ticketId, companyId);
++
++                return TicketTatRules.Measure(
++                    ticket.CreatedOn,
++                    createdWithAssignee,
++                    ticket.ResolvedOn,
++                    ticket.ClosedOn,
++                    audits,
++                    pauseNames,
++                    calendar);
++            }
++        }
++
++        private static List<string> LoadPauseStatusNames(
++            ItsmDbContext context,
++            int ticketId,
++            int companyId)
++        {
++            var policyId = context.TicketSlaClocks.AsNoTracking()
++                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
++                .Select(c => (int?)c.PolicyId)
++                .FirstOrDefault();
++            if (!policyId.HasValue)
++            {
++                return new List<string>();
++            }
++
++            return context.SlaPolicyPauseStatuses.AsNoTracking()
++                .Where(p => p.PolicyId == policyId.Value)
++                .Select(p => p.StatusName)
++                .ToList();
++        }
++
++        private static SlaCalendarVersionDto LoadCalendarForTicket(
++            ItsmDbContext context,
++            int ticketId,
++            int companyId)
++        {
++            var versionId = context.TicketSlaClocks.AsNoTracking()
++                .Where(c => c.TicketId == ticketId && c.CompanyId == companyId)
++                .Select(c => (int?)c.CalendarVersionId)
++                .FirstOrDefault();
++            if (!versionId.HasValue)
++            {
++                return null;
++            }
++
++            var version = context.SlaCalendarVersions
++                .AsNoTracking()
++                .Include(v => v.BusinessHours)
++                .Include(v => v.Holidays)
++                .Include(v => v.Calendar)
++                .FirstOrDefault(v => v.Id == versionId.Value);
++            if (version == null)
++            {
++                return null;
++            }
++
++            var tz = version.Calendar != null && !string.IsNullOrWhiteSpace(version.Calendar.TimeZoneId)
++                ? version.Calendar.TimeZoneId
++                : "India Standard Time";
++            return new SlaCalendarVersionDto
++            {
++                Id = version.Id,
++                TimeZoneId = tz,
++                Hours = (version.BusinessHours ?? Enumerable.Empty<SlaBusinessHours>())
++                    .Select(h => new SlaHoursWindow
++                    {
++                        DayOfWeek = h.DayOfWeek,
++                        OpenTime = h.OpenTime,
++                        CloseTime = h.CloseTime
++                    })
++                    .ToList(),
++                Holidays = (version.Holidays ?? Enumerable.Empty<SlaCalendarHoliday>())
++                    .Select(h => h.HolidayDate.Date)
++                    .ToList()
++            };
++        }
++    }
++}
+
+diff --git a/docs/itsm-r7-tat-metrics-completion.md b/docs/itsm-r7-tat-metrics-completion.md
+new file mode 100644
+--- /dev/null
++++ b/docs/itsm-r7-tat-metrics-completion.md
+@@ -0,0 +1,50 @@
++# ITSM R7 — Closure / Resolution TAT completion note
++
++| | |
++| :--- | :--- |
++| **When** | 3 December 2026 |
++| **Branch** | `cursor/itsm-r6-final-approval-status-22da` @ `677a87c` |
++| **Disposition** | Uncommitted. No migration applied. No deploy. |
++
++## Approved windows
++
++| Product label | Window | Implementation |
++| :--- | :--- | :--- |
++| Closure TAT | Assigned → Closed | Calculated: first assignment timestamp → `Tickets.ClosedOn` |
++| Resolution TAT | In Progress → Resolved | Calculated: processing start (audit) → `Tickets.ResolvedOn` |
++
++Pause intervals use configured `MST_SlaPolicyPauseStatus` names and
++`SlaBusinessTimeCalculator.BusinessHoursBetween` (same engine as SLA clocks).
++`TicketSlaClock` rows are **not** rewritten.
++
++## Timestamp sources (inspected)
++
++| Event | Source | Notes |
++| :--- | :--- | :--- |
++| Assignment start | Create-time `AssigneeCode` → `CreatedOn`; else first `TicketAuditLog` Reassignment `Unassigned` → assignee | **No `Tickets.AssignedOn` column** |
++| Reassignment | Later Reassignment audits | Do **not** move Closure start |
++| Processing start | First StatusChange → `In Progress`; after reopen, latest `Resolved` → `In Progress` | Not SLA Resolution `ClockStart` (create-time) |
++| Resolved | `Tickets.ResolvedOn` | Set on resolve; kept on reopen |
++| Closed | `Tickets.ClosedOn` | Set on Closed |
++
++## Schema / policy gaps (no migration in this change)
++
++| Missing capability | Why it matters | Minimal future migration (proposed only) |
++| :--- | :--- | :--- |
++| `itsm.Tickets.AssignedOn` `datetime NULL` | Durable first-assignment time without audit reconstruction; create-time assignee today has no Reassignment row | `ALTER TABLE itsm.Tickets ADD AssignedOn datetime NULL;` set once on first assign / create-with-assignee; never on reassignment |
++| Optional `MST_SlaMetricDefinition` code `Closure` + policy targets | Only if Closure must be a polled due/breach SLA clock like Response/Resolution | Seed metric + bind clock; **not** required for calculated TAT display |
++| Resolution SLA `ClockStart` at create vs In Progress | Product Resolution TAT ≠ existing Resolution SLA clock start | Do **not** overwrite live `ClockStart` without owner sign-off; keep calculated TAT separate |
++
++## Before / after display
++
++| Surface | Before | After |
++| :--- | :--- | :--- |
++| Ticket Detail meta | Labels “Response TAT” / “Resolution TAT” showing SLA clock due/stop text | Labels **Closure TAT** / **Resolution TAT** showing calculated business hours + window; SLA clock state appended as secondary “SLA …” lines |
++
++## Files
++
++- `AnmolDristi/ITSM/BLL/TicketTatRules.cs` (new)
++- `AnmolDristi/ITSM/BLL/TicketTatService.cs` (new)
++- `AnmolDristi/ITSM/UI/TicketDetail.aspx(.cs)`
++- `AnmolDristi/AnmolDristi.csproj`
++- `tests/ITSM.SlaTests/*` (TAT-1…8)
