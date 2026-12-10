@@ -9,10 +9,23 @@
 // Why: Ticket.CompanyId is the tenant. Session CompanyID / actor company
 //      must not gate shared-service processing. The permission gate
 //      prevents cross-company access via ?id=.
+// When: 2026-11-09
+// What: HTML-encode plain-text ticket fields before they are written to
+//       labels. Comment and approval comment markup already encodes once.
+// Why:  Label.Text is written raw. A stored description, title, resolution,
+//       or feedback value could execute in the browser.
+// When: 2026-11-12
+// What: Map recognized ticket statuses to fixed CSS classes. Rejected uses
+//       badge-status badge-rejected. Any other status uses badge-status.
+//       The status text stays HTML-encoded.
+// Why:  The badge class was built from StatusName. An unexpected status
+//       could change the class. Recognized statuses keep the same classes.
 // ========================================================================
 
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Web;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -228,36 +241,38 @@ namespace AnmolDristi.ITSM.UI
             pnlTicketContent.Visible = true;
             pnlNotFound.Visible = false;
             pnlTenantBadge.Visible = true;
-            lblTenantBadge.Text = FormatTenantBadge(dto.CompanyName, dto.CompanyId);
+            lblTenantBadge.Text = HttpUtility.HtmlEncode(
+                FormatTenantBadge(dto.CompanyName, dto.CompanyId));
 
-            lblTicketNumber.Text = "#" + dto.TicketNumber;
-            lblTitle.Text = dto.Title;
-            lblRequestType.Text = dto.RequestTypeName;
-            lblRequester.Text = dto.RequesterName;
-            lblAssignee.Text = dto.AssigneeName;
-            lblCategory.Text = dto.CategoryName
+            lblTicketNumber.Text = HttpUtility.HtmlEncode("#" + dto.TicketNumber);
+            lblTitle.Text = HttpUtility.HtmlEncode(dto.Title);
+            lblRequestType.Text = HttpUtility.HtmlEncode(dto.RequestTypeName);
+            lblRequester.Text = HttpUtility.HtmlEncode(dto.RequesterName);
+            lblAssignee.Text = HttpUtility.HtmlEncode(dto.AssigneeName);
+            lblCategory.Text = HttpUtility.HtmlEncode(dto.CategoryName
                 + (string.IsNullOrEmpty(dto.SubCategoryName) ? "" : " > " + dto.SubCategoryName)
-                + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + dto.ItemName);
-            lblBranch.Text = dto.BranchName;
-            lblImpactUrgency.Text = dto.ImpactName + " / " + dto.UrgencyName;
+                + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + dto.ItemName));
+            lblBranch.Text = HttpUtility.HtmlEncode(dto.BranchName);
+            lblImpactUrgency.Text = HttpUtility.HtmlEncode(dto.ImpactName + " / " + dto.UrgencyName);
             lblCreatedOn.Text = dto.CreatedOn.ToString("dd-MMM-yyyy HH:mm");
             lblDescription.Text = string.IsNullOrEmpty(dto.Description)
                 ? "(No description provided)"
-                : dto.Description;
+                : HttpUtility.HtmlEncode(dto.Description);
 
             pnlResolution.Visible = !string.IsNullOrEmpty(dto.ResolutionText);
-            lblResolution.Text = dto.ResolutionText ?? string.Empty;
+            lblResolution.Text = HttpUtility.HtmlEncode(dto.ResolutionText ?? string.Empty);
 
-            lblStatusBadge.Text = dto.StatusName;
-            lblStatusBadge.CssClass = "badge-status badge-"
-                + dto.StatusName.ToLower().Replace(" ", "-");
-            lblPriorityBadge.Text = dto.PriorityName;
+            lblStatusBadge.Text = HttpUtility.HtmlEncode(dto.StatusName);
+            lblStatusBadge.CssClass = ResolveStatusBadgeClass(dto.StatusName);
+            lblPriorityBadge.Text = HttpUtility.HtmlEncode(dto.PriorityName);
 
             if (dto.CsatScore.HasValue)
             {
                 pnlCsat.Visible = true;
                 lblCsatScore.Text = dto.CsatScore.Value + " / 5";
-                lblCsatFeedback.Text = dto.CsatFeedback ?? "(No feedback)";
+                lblCsatFeedback.Text = string.IsNullOrEmpty(dto.CsatFeedback)
+                    ? "(No feedback)"
+                    : HttpUtility.HtmlEncode(dto.CsatFeedback);
             }
             else
             {
@@ -297,6 +312,31 @@ namespace AnmolDristi.ITSM.UI
             hfRowVersion.Value = dto.RowVersion != null
                 ? Convert.ToBase64String(dto.RowVersion)
                 : string.Empty;
+        }
+
+        private static readonly Dictionary<string, string> StatusBadgeClasses =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "New", "badge-status badge-new" },
+                { "Pending Approval", "badge-status badge-pending-approval" },
+                { "In Progress", "badge-status badge-in-progress" },
+                { "On Hold", "badge-status badge-on-hold" },
+                { "Resolved", "badge-status badge-resolved" },
+                { "Closed", "badge-status badge-closed" },
+                { "Cancelled", "badge-status badge-cancelled" },
+                { "Rejected", "badge-status badge-rejected" }
+            };
+
+        private static string ResolveStatusBadgeClass(string statusName)
+        {
+            string cssClass;
+            if (statusName != null
+                && StatusBadgeClasses.TryGetValue(statusName, out cssClass))
+            {
+                return cssClass;
+            }
+
+            return "badge-status";
         }
 
         private static string FormatTenantBadge(string companyName, int? companyId)
@@ -390,7 +430,7 @@ namespace AnmolDristi.ITSM.UI
 
         private void ShowMessage(string message, bool success)
         {
-            lblMessage.Text = message;
+            lblMessage.Text = HttpUtility.HtmlEncode(message ?? string.Empty);
             lblMessage.ForeColor = success ? Color.Green : Color.Red;
         }
     }

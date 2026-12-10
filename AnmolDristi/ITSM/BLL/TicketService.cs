@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.Data.Entity;
 using System.Data.SqlClient;
 using System.Globalization;
@@ -33,6 +34,23 @@ namespace AnmolDristi.ITSM.BLL
     ///      Manager/ITHead approval rows are created only when the request
     ///      type flags are enabled. Supports: Manager-only, ITHead-only,
     ///      both, or neither.
+    /// When: 2026-11-09
+    /// What: Allocate one request type's monthly ticket number under a
+    ///       transaction-owned exclusive application lock. A duplicate
+    ///       (RequestTypeId, TicketNumber) fails the create.
+    /// Why:  BeginTransaction() uses read committed. Two creates could read
+    ///       the same maximum and insert the same number. The lock is held
+    ///       until commit or rollback, including the first number of a month.
+    ///       The sequence parser accepts a 4-digit suffix after the actual
+    ///       prefix. The previous length check required 10 characters and
+    ///       ignored a 1-character prefix (9-character number).
+    /// When: 2026-11-12
+    /// What: Classify SQL errors 2601 and 2627 as a ticket-number collision
+    ///       only when the error names Ticket.TicketNumberUniqueIndexName.
+    /// Why:  A search for the substring TicketNumber also matched unrelated
+    ///       unique-key violations. The transaction is still rolled back
+    ///       before that collision is reported. Any other exception is
+    ///       rethrown unchanged. The index name is declared on Ticket.
     /// </summary>
     public class TicketService
     {
@@ -289,9 +307,16 @@ namespace AnmolDristi.ITSM.BLL
 
                         return ticket.Id;
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         transaction.Rollback();
+                        if (IsDuplicateTicketNumber(ex))
+                        {
+                            throw new InvalidOperationException(
+                                "A ticket with this number already exists. Create the ticket again.",
+                                ex);
+                        }
+
                         throw;
                     }
                 }
@@ -371,6 +396,8 @@ namespace AnmolDristi.ITSM.BLL
             var mm = createdOn.ToString("MM", CultureInfo.InvariantCulture);
             var numberPrefix = prefix + yy + mm; // e.g. CR2608
 
+            LockTicketNumberSeries(context, requestType.Id, numberPrefix);
+
             var maxExisting = context.Tickets
                 .AsNoTracking()
                 .Where(t =>
@@ -386,7 +413,8 @@ namespace AnmolDristi.ITSM.BLL
                     .Select(n =>
                     {
                         int seq;
-                        if (n != null && n.Length >= 10
+                        if (n != null
+                            && n.Length >= numberPrefix.Length + 4
                             && int.TryParse(n.Substring(n.Length - 4), out seq))
                         {
                             return seq;
@@ -398,7 +426,94 @@ namespace AnmolDristi.ITSM.BLL
                     .Max() + 1;
             }
 
+            if (nextSequence > 9999)
+            {
+                throw new InvalidOperationException(
+                    "Ticket number sequence for " + numberPrefix + " is exhausted.");
+            }
+
             return numberPrefix + nextSequence.ToString("D4", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Serializes allocation for one request type and monthly prefix.
+        /// The lock owner is the current transaction, so it covers the insert
+        /// and is released by commit or rollback. No schema object is added.
+        /// </summary>
+        private static void LockTicketNumberSeries(
+            ItsmDbContext context,
+            int requestTypeId,
+            string numberPrefix)
+        {
+            var current = context.Database.CurrentTransaction;
+            if (current == null)
+            {
+                throw new InvalidOperationException(
+                    "Ticket number allocation requires an open transaction.");
+            }
+
+            var resource = "ITSM.TicketNumber."
+                + requestTypeId.ToString(CultureInfo.InvariantCulture)
+                + "."
+                + numberPrefix;
+            var connection = context.Database.Connection;
+            if (connection.State != ConnectionState.Open)
+            {
+                connection.Open();
+            }
+
+            using (var command = connection.CreateCommand())
+            {
+                command.Transaction = current.UnderlyingTransaction;
+                command.CommandText =
+                    "DECLARE @result int; "
+                    + "EXEC @result = sp_getapplock "
+                    + "@Resource = @resource, @LockMode = 'Exclusive', "
+                    + "@LockOwner = 'Transaction', @LockTimeout = 10000; "
+                    + "SELECT @result;";
+                var parameter = command.CreateParameter();
+                parameter.ParameterName = "@resource";
+                parameter.Value = resource;
+                command.Parameters.Add(parameter);
+
+                var lockResult = Convert.ToInt32(
+                    command.ExecuteScalar(),
+                    CultureInfo.InvariantCulture);
+                if (lockResult < 0)
+                {
+                    throw new InvalidOperationException(
+                        "Ticket number allocation is busy. Create the ticket again.");
+                }
+            }
+        }
+
+        private static bool IsDuplicateTicketNumber(Exception exception)
+        {
+            for (var current = exception; current != null; current = current.InnerException)
+            {
+                var sqlException = current as SqlException;
+                if (sqlException == null)
+                {
+                    continue;
+                }
+
+                foreach (SqlError error in sqlException.Errors)
+                {
+                    if (error == null
+                        || (error.Number != 2601 && error.Number != 2627)
+                        || error.Message == null
+                        || error.Message.IndexOf(
+                            "'" + Ticket.TicketNumberUniqueIndexName + "'",
+                            StringComparison.Ordinal) < 0)
+                    {
+                        continue;
+                    }
+
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static int ResolveInitialStatusId(ItsmDbContext context, bool requiresApproval)

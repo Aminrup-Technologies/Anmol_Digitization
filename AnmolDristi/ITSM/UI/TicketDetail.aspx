@@ -6,6 +6,11 @@
               from Ticket.CompanyId. Session gate is WORKMAN + USERID + BRANCH.
      Why:    Actor CompanyId is not ticket tenant. Shared-service agents
               process authorized tickets across companies.
+     When:    2026-11-09
+     What:    Encode comment author, approver, approval level, and approval
+              status at the binding. Comment text and approval comments were
+              already encoded once and are left unchanged.
+     Why:     Those values are written into the page as HTML text.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Ticket Detail" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="TicketDetail.aspx.cs"
@@ -358,7 +363,7 @@
                                     <%# Eval("IsInternal").ToString() == "True" ? "#ffc107" : "#007bff" %>;
                                     padding: 10px; margin-bottom: 8px; border-radius: 2px;">
                                     <div style="font-size: 12px; color: #666;">
-                                        <strong><%# Eval("CreatedByName") %></strong>
+                                        <strong><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("CreatedByName"))) %></strong>
                                         on <%# Eval("CreatedOn", "{0:dd-MMM-yyyy HH:mm}") %>
                                         <%# Eval("IsInternal").ToString() == "True"
                                             ? " <span style='color:#856404;'>(Internal)</span>" : "" %>
@@ -378,12 +383,12 @@
                             <ItemTemplate>
                                 <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 2px;">
                                     <div style="font-size: 12px; color: #666;">
-                                        <strong><%# Eval("ApprovalLevel") %></strong> —
-                                        <%# Eval("ApproverName") %> —
+                                        <strong><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalLevel"))) %></strong> —
+                                        <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApproverName"))) %> —
                                         <span class="label label-<%# Eval("ApprovalStatus").ToString() == "Approved"
                                             ? "success" : Eval("ApprovalStatus").ToString() == "Rejected"
                                             ? "danger" : "warning" %>">
-                                            <%# Eval("ApprovalStatus") %>
+                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalStatus"))) %>
                                         </span>
                                         <%# Eval("ActionedOn") != null
                                             ? " on " + Eval("ActionedOn", "{0:dd-MMM-yyyy HH:mm}")

@@ -881,6 +881,10 @@
     <Compile Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.Designer.cs">
       <DependentUpon>202608240451107_AddApprovalConfiguration.cs</DependentUpon>
     </Compile>
+    <Compile Include="ITSM\DAL\Migrations\202611091203000_AddTicketNumberUniqueIndex.cs" />
+    <Compile Include="ITSM\DAL\Migrations\202611091203000_AddTicketNumberUniqueIndex.Designer.cs">
+      <DependentUpon>202611091203000_AddTicketNumberUniqueIndex.cs</DependentUpon>
+    </Compile>
     <Compile Include="ITSM\DAL\Migrations\Configuration.cs" />
     <Compile Include="LeakAndSlant_Detailed.aspx.cs">
       <DependentUpon>LeakAndSlant_Detailed.aspx</DependentUpon>
@@ -1816,6 +1820,10 @@
     </EmbeddedResource>
     <EmbeddedResource Include="ITSM\DAL\Migrations\202608240451107_AddApprovalConfiguration.resx">
       <DependentUpon>202608240451107_AddApprovalConfiguration.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="ITSM\DAL\Migrations\202611091203000_AddTicketNumberUniqueIndex.resx">
+      <DependentUpon>202611091203000_AddTicketNumberUniqueIndex.cs</DependentUpon>
+      <LogicalName>AnmolDristi.ITSM.DAL.Migrations.AddTicketNumberUniqueIndex.resources</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
   <PropertyGroup>
