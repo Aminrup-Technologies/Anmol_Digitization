@@ -1,0 +1,11 @@
+Scope DatabaseName DatabaseId state_desc
+----- ------------ ---------- ----------
+LIVE AnmolDristi 5 ONLINE
+CheckName St
+--------- --
+Tickets.SupportGroupId_FK MISSING
+AttachmentPurpose MISSING
+MetricDefRows 0
+SupportMapping.CompanyId MISSING
+MigrationId
+-----------

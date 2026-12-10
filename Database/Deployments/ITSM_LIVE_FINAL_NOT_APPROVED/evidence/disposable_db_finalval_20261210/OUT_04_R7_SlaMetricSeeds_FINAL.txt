@@ -1,0 +1,7 @@
+CompanyId   Code                                     Name                                                                                                 IsActive
+----------- ---------------------------------------- ---------------------------------------------------------------------------------------------------- --------
+       NULL Resolution                               Resolution                                                                                                  1
+       NULL Response                                 Response                                                                                                    1
+R7-FINAL metric seed post-check PASS
+OWNER BLOCKED: calendar/policy/target/business-hours seeds remain in templates 24_/25_.
+Structural R7 residual complete; operational SLA readiness is separate.

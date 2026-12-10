@@ -1,0 +1,11 @@
+ActiveItsmAgentAssignments_1094
+-------------------------------
+                              0
+ActiveItsmAdminWithoutAgent_1094
+--------------------------------
+                               0
+ActiveUsers_1094
+----------------
+            4305
+No UserRole grants applied. Owner must set @ConfirmUserRoleGrants=1 and supply named Active EmployeeCodes for CompanyId 1094.
+Operational readiness BLOCKED until agents are assigned.
