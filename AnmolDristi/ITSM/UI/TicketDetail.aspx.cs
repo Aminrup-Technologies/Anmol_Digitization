@@ -438,6 +438,7 @@ namespace AnmolDristi.ITSM.UI
             rptApprovals.Visible = approvals.Count > 0;
             rptApprovals.DataSource = approvals;
             rptApprovals.DataBind();
+            ApplyAuditGaps(dto.AuditHistory);
             gvAudit.DataSource = dto.AuditHistory;
             gvAudit.DataBind();
 
@@ -490,6 +491,66 @@ namespace AnmolDristi.ITSM.UI
             ddlReassignTo.DataTextField = "EmployeeName";
             ddlReassignTo.DataValueField = "EmployeeCode";
             ddlReassignTo.DataBind();
+            for (var i = 0; i < ddlReassignTo.Items.Count; i++)
+            {
+                var item = ddlReassignTo.Items[i];
+                if (string.IsNullOrWhiteSpace(item.Value))
+                {
+                    continue;
+                }
+
+                item.Text = AuditTrailDisplay.ActorLabel(item.Text, item.Value);
+            }
+        }
+
+        protected string ActingAsMarkup()
+        {
+            return AuditActorMarkup(CurrentEmployeeName, GetActorCode());
+        }
+
+        protected string AuditActorMarkup(object name, object code)
+        {
+            var actorName = (Convert.ToString(name) ?? string.Empty).Trim();
+            var actorCode = (Convert.ToString(code) ?? string.Empty).Trim();
+            if (actorName.Length == 0)
+            {
+                return "<span class=\"audit-code\">" + Enc(actorCode) + "</span>";
+            }
+
+            if (actorCode.Length == 0
+                || string.Equals(actorName, actorCode, StringComparison.OrdinalIgnoreCase))
+            {
+                return "<span class=\"acting-name\">" + Enc(actorName) + "</span>";
+            }
+
+            return "<span class=\"acting-name\">" + Enc(actorName) + "</span>"
+                + " <span class=\"audit-code\">" + Enc(actorCode) + "</span>";
+        }
+
+        protected string AuditGapMarkup(object gap)
+        {
+            var text = (Convert.ToString(gap) ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            return "<div class=\"audit-gap\">" + Enc(text) + " later</div>";
+        }
+
+        private static void ApplyAuditGaps(List<TicketAuditLogDto> history)
+        {
+            if (history == null)
+            {
+                return;
+            }
+
+            for (var i = 0; i < history.Count; i++)
+            {
+                history[i].GapText = i + 1 < history.Count
+                    ? AuditTrailDisplay.GapLabel(history[i].ActionedOn, history[i + 1].ActionedOn)
+                    : string.Empty;
+            }
         }
 
         private void BindPriorityDropdown()

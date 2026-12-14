@@ -137,6 +137,8 @@ namespace AnmolDristi.ITSM.BLL
         public string NewValue { get; set; }
         public string Detail { get; set; }
         public string ActorName { get; set; }
+        public string ActorCode { get; set; }
+        public string GapText { get; set; }
         public DateTime ActionedOn { get; set; }
     }
 
@@ -359,6 +361,7 @@ namespace AnmolDristi.ITSM.BLL
                                         NewValue = a.NewValue,
                                         Detail = a.Detail,
                                         ActorName = u != null ? u.EmployeeName : a.ActorCode,
+                                        ActorCode = a.ActorCode,
                                         ActionedOn = a.ActionedOn
                                     }).ToList();
 

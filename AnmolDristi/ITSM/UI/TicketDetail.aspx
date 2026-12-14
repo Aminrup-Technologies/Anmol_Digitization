@@ -335,6 +335,68 @@
             gap: 10px;
             align-items: flex-end;
         }
+        .acting-as {
+            margin: 0 0 12px;
+            font-size: 13px;
+            color: #475569;
+        }
+        .acting-name { font-weight: 700; color: #0f172a; }
+        .acting-code,
+        .audit-code {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: #e0e7ff;
+            color: #1e3a8a;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+        }
+        .action-stack { display: flex; flex-direction: column; gap: 12px; }
+        .action-card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            overflow: hidden;
+            border-left: 3px solid #6f42c1;
+        }
+        .action-card-head {
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 7px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            font-weight: 700;
+        }
+        .action-card-body { padding: 12px; }
+        .action-card .form-group { margin-bottom: 0; }
+        .audit-note {
+            margin: 0 0 10px;
+            font-size: 12px;
+            color: #64748b;
+        }
+        .audit-table th {
+            background: #f8fafc;
+            color: #64748b;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .audit-when { font-weight: 700; color: #0f172a; white-space: nowrap; }
+        .audit-gap {
+            display: inline-block;
+            margin-top: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
         /* --- Comments, approvals, audit --- */
         .section-title {
             font-size: 14px;
@@ -1035,104 +1097,115 @@
                             </asp:Panel>
                         </asp:Panel>
 
+                        <!-- Action Panel — Status Change -->
                         <asp:Panel ID="pnlActions" runat="server" Visible="true" CssClass="detail-section section-actions">
-                            <div class="action-panel">
-                                <h4><i class="fa fa-cog"></i> Actions</h4>
-                                <asp:Panel ID="pnlWorkActions" runat="server">
-                                <asp:Panel ID="pnlStatusAction" runat="server">
-                                <div class="action-row">
-                                    <div class="form-group">
-                                        <label>Status</label>
-                                        <asp:DropDownList ID="ddlTargetStatus" runat="server"
-                                            CssClass="form-control input-sm"
-                                            AppendDataBoundItems="true" Width="180px"
-                                            AutoPostBack="false"
-                                            onchange="return itsmStatusActionSelected(this);"
-                                            OnSelectedIndexChanged="ddlTargetStatus_SelectedIndexChanged">
-                                            <asp:ListItem Text="-- Select Action --" Value="" />
-                                        </asp:DropDownList>
+                            <div class="section-title">Actions</div>
+                            <div class="acting-as">Acting as <%= ActingAsMarkup() %></div>
+                            <asp:Panel ID="pnlWorkActions" runat="server" CssClass="action-stack">
+                                <asp:Panel ID="pnlStatusAction" runat="server" CssClass="action-card">
+                                    <div class="action-card-head">Status</div>
+                                    <div class="action-card-body">
+                                        <div class="action-row">
+                                            <div class="form-group">
+                                                <label>Status</label>
+                                                <asp:DropDownList ID="ddlTargetStatus" runat="server"
+                                                    CssClass="form-control input-sm"
+                                                    AppendDataBoundItems="true" Width="180px"
+                                                    AutoPostBack="false"
+                                                    onchange="return itsmStatusActionSelected(this);"
+                                                    OnSelectedIndexChanged="ddlTargetStatus_SelectedIndexChanged">
+                                                    <asp:ListItem Text="-- Select Action --" Value="" />
+                                                </asp:DropDownList>
+                                            </div>
+                                            <div class="form-group" id="divHoldClass" runat="server" visible="true" style="display: none;">
+                                                <label>Hold reason <span class="text-danger">*</span></label>
+                                                <asp:DropDownList ID="ddlHoldClass" runat="server"
+                                                    CssClass="form-control input-sm" Width="180px">
+                                                    <asp:ListItem Text="-- Select reason --" Value="" />
+                                                    <asp:ListItem Text="Requester" Value="Requester" />
+                                                    <asp:ListItem Text="Vendor" Value="Vendor" />
+                                                    <asp:ListItem Text="Internal" Value="Internal" />
+                                                </asp:DropDownList>
+                                            </div>
+                                            <div class="form-group" id="divResolution" runat="server" visible="true" style="display: none;">
+                                                <label><asp:Label ID="lblActionReason" runat="server" Text="Resolution summary" /> <span class="text-danger">*</span></label>
+                                                <asp:TextBox ID="txtResolution" runat="server" CssClass="form-control input-sm"
+                                                    TextMode="MultiLine" Rows="3" Width="350px" MaxLength="1000"
+                                                    placeholder="Required" />
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div class="form-group" id="divHoldClass" runat="server" visible="true" style="display: none;">
-                                        <label>Hold reason <span class="text-danger">*</span></label>
-                                        <asp:DropDownList ID="ddlHoldClass" runat="server"
-                                            CssClass="form-control input-sm" Width="180px">
-                                            <asp:ListItem Text="-- Select reason --" Value="" />
-                                            <asp:ListItem Text="Requester" Value="Requester" />
-                                            <asp:ListItem Text="Vendor" Value="Vendor" />
-                                            <asp:ListItem Text="Internal" Value="Internal" />
-                                        </asp:DropDownList>
-                                    </div>
-                                    <div class="form-group" id="divResolution" runat="server" visible="true" style="display: none;">
-                                        <label><asp:Label ID="lblActionReason" runat="server" Text="Resolution summary" /> <span class="text-danger">*</span></label>
-                                        <asp:TextBox ID="txtResolution" runat="server" CssClass="form-control input-sm"
-                                            TextMode="MultiLine" Rows="3" Width="350px" MaxLength="1000"
-                                            placeholder="Required" />
-                                    </div>
-
-                                </div>
                                 </asp:Panel>
 
-                                <asp:Panel ID="pnlTakeOwnership" runat="server" Visible="false">
-                                    <div class="action-row">
+                                <asp:Panel ID="pnlTakeOwnership" runat="server" Visible="false" CssClass="action-card">
+                                    <div class="action-card-head">Ownership</div>
+                                    <div class="action-card-body">
                                         <asp:Button ID="btnTakeOwnership" runat="server" Text="Take ownership"
                                             CssClass="btn btn-primary btn-sm"
                                             OnClick="btnTakeOwnership_Click" />
                                     </div>
                                 </asp:Panel>
 
-                                <asp:Panel ID="pnlAssigneeTools" runat="server">
-                                <!-- Reassignment -->
-                                <div class="action-row" style="margin-top: 10px;">
-                                    <div class="form-group">
-                                        <label>Reassign To</label>
-                                        <asp:DropDownList ID="ddlReassignTo" runat="server"
-                                            CssClass="form-control input-sm"
-                                            AppendDataBoundItems="true" Width="220px">
-                                            <asp:ListItem Text="-- Select Agent --" Value="" />
-                                        </asp:DropDownList>
+                                <asp:Panel ID="pnlAssigneeTools" runat="server" CssClass="action-stack">
+                                    <div class="action-card">
+                                        <div class="action-card-head">Reassign</div>
+                                        <div class="action-card-body">
+                                            <div class="action-row">
+                                                <div class="form-group">
+                                                    <label>Reassign To</label>
+                                                    <asp:DropDownList ID="ddlReassignTo" runat="server"
+                                                        CssClass="form-control input-sm"
+                                                        AppendDataBoundItems="true" Width="280px">
+                                                        <asp:ListItem Text="-- Select Agent --" Value="" />
+                                                    </asp:DropDownList>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Reassignment reason <span class="text-danger">*</span></label>
+                                                    <asp:TextBox ID="txtReassignReason" runat="server"
+                                                        CssClass="form-control input-sm" Width="260px" MaxLength="1000"
+                                                        placeholder="Required" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <asp:Button ID="btnReassign" runat="server" Text="Reassign"
+                                                        CssClass="btn btn-warning btn-sm"
+                                                        OnClick="btnReassign_Click" />
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div class="form-group">
-                                        <label>Reassignment reason <span class="text-danger">*</span></label>
-                                        <asp:TextBox ID="txtReassignReason" runat="server"
-                                            CssClass="form-control input-sm" Width="260px" MaxLength="1000"
-                                            placeholder="Required" />
+                                    <div class="action-card">
+                                        <div class="action-card-head">Priority</div>
+                                        <div class="action-card-body">
+                                            <div class="action-row">
+                                                <div class="form-group">
+                                                    <label>Override Priority</label>
+                                                    <asp:DropDownList ID="ddlOverridePriority" runat="server"
+                                                        CssClass="form-control input-sm"
+                                                        AppendDataBoundItems="true" Width="180px">
+                                                        <asp:ListItem Text="-- Select Priority --" Value="" />
+                                                    </asp:DropDownList>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Override Reason <span class="text-danger">*</span></label>
+                                                    <asp:TextBox ID="txtOverrideReason" runat="server"
+                                                        CssClass="form-control input-sm" Width="260px"
+                                                        MaxLength="1000"
+                                                        placeholder="Mandatory ITGC justification" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <asp:Button ID="btnOverridePriority" runat="server" Text="Override"
+                                                        CssClass="btn btn-info btn-sm"
+                                                        OnClick="btnOverridePriority_Click" />
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div class="form-group" style="padding-top: 22px;">
-                                        <asp:Button ID="btnReassign" runat="server" Text="Reassign"
-                                            CssClass="btn btn-warning btn-sm"
-                                            OnClick="btnReassign_Click" />
-                                    </div>
-                                </div>
-
-                                <!-- Priority Override (ITGC: mandatory reason) -->
-                                <div class="action-row" style="margin-top: 10px;">
-                                    <div class="form-group">
-                                        <label>Override Priority</label>
-                                        <asp:DropDownList ID="ddlOverridePriority" runat="server"
-                                            CssClass="form-control input-sm"
-                                            AppendDataBoundItems="true" Width="180px">
-                                            <asp:ListItem Text="-- Select Priority --" Value="" />
-                                        </asp:DropDownList>
-                                    </div>
-                                    <div class="form-group">
-                                        <label>Override Reason <span class="text-danger">*</span></label>
-                                        <asp:TextBox ID="txtOverrideReason" runat="server"
-                                            CssClass="form-control input-sm" Width="260px"
-                                            MaxLength="1000"
-                                            placeholder="Mandatory ITGC justification" />
-                                    </div>
-                                    <div class="form-group" style="padding-top: 22px;">
-                                        <asp:Button ID="btnOverridePriority" runat="server" Text="Override"
-                                            CssClass="btn btn-info btn-sm"
-                                            OnClick="btnOverridePriority_Click" />
-                                    </div>
-                                </div>
                                 </asp:Panel>
-                                </asp:Panel>
+                            </asp:Panel>
 
-                                <!-- Approval Actions -->
-                                <asp:Panel ID="pnlApprovalActions" runat="server" Visible="false"
-                                    style="margin-top: 10px; padding-top: 10px; border-top: 1px dashed #ccc;">
+                            <asp:Panel ID="pnlApprovalActions" runat="server" Visible="false" CssClass="action-card" style="margin-top: 12px;">
+                                <div class="action-card-head">Approval</div>
+                                <div class="action-card-body">
                                     <div class="action-row">
                                         <div class="form-group">
                                             <asp:Button ID="btnApprove" runat="server" Text="Approve"
@@ -1145,14 +1218,14 @@
                                                 CssClass="form-control input-sm" Width="300px" MaxLength="500"
                                                 placeholder="Mandatory for rejection" />
                                         </div>
-                                        <div class="form-group" style="padding-top: 22px;">
+                                        <div class="form-group">
                                             <asp:Button ID="btnReject" runat="server" Text="Reject"
                                                 CssClass="btn btn-danger btn-sm"
                                                 OnClick="btnReject_Click" />
                                         </div>
                                     </div>
-                                </asp:Panel>
-                            </div>
+                                </div>
+                            </asp:Panel>
                         </asp:Panel>
 
                         <button type="button" class="chat-toggle" onclick="return itsmToggleChat();">
@@ -1267,15 +1340,24 @@
                         <!-- Audit History (GridView — semantic tabular data, §24) -->
                         <div class="detail-section section-audit">
                         <div class="section-title">Audit Trail</div>
+                        <p class="audit-note">Newest first. The gap is the time since the row below.</p>
                         <asp:GridView ID="gvAudit" runat="server"
                             CssClass="table table-bordered table-sm audit-table"
                             AutoGenerateColumns="false"
                             EmptyDataText="No audit records.">
                             <Columns>
-                                <asp:BoundField DataField="ActionedOn" HeaderText="When"
-                                    DataFormatString="{0:dd-MMM-yyyy HH:mm}" />
+                                <asp:TemplateField HeaderText="When">
+                                    <ItemTemplate>
+                                        <div class="audit-when"><%# Eval("ActionedOn", "{0:dd-MMM-yyyy HH:mm}") %></div>
+                                        <%# AuditGapMarkup(Eval("GapText")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
                                 <asp:BoundField DataField="ActionType" HeaderText="Action" />
-                                <asp:BoundField DataField="ActorName" HeaderText="Actor" />
+                                <asp:TemplateField HeaderText="Actor">
+                                    <ItemTemplate>
+                                        <%# AuditActorMarkup(Eval("ActorName"), Eval("ActorCode")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
                                 <asp:BoundField DataField="OldValue" HeaderText="From" />
                                 <asp:BoundField DataField="NewValue" HeaderText="To" />
                                 <asp:BoundField DataField="Detail" HeaderText="Detail" />

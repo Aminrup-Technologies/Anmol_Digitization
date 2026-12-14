@@ -81,6 +81,7 @@ namespace AnmolDristi.ITSM.SlaTests
             SlaMonitorFailClosedRules();
             TatClockFaces();
             TatMilestoneRails();
+            AuditTrailDisplayLabels();
 
             if (_failures == 0)
             {
@@ -3511,6 +3512,31 @@ namespace AnmolDristi.ITSM.SlaTests
                 });
             Expect(closed[closed.Count - 1].Label == "Closed" && closed[closed.Count - 1].State == "reached",
                 "TAT path leaves a closed ticket on the reached step");
+        }
+
+        private static void AuditTrailDisplayLabels()
+        {
+            Expect(AuditTrailDisplay.ActorLabel("Kaushik Kumar Majhi", "AHO445")
+                    == "Kaushik Kumar Majhi (AHO445)",
+                "Audit actor keeps the employee code beside the name");
+            Expect(AuditTrailDisplay.ActorLabel("AHO445", "AHO445") == "AHO445",
+                "Audit actor does not repeat a code that is already the name");
+            Expect(AuditTrailDisplay.GapLabel(
+                    new DateTime(2026, 12, 14, 23, 31, 0),
+                    new DateTime(2026, 12, 14, 23, 30, 20)) == "under 1 min",
+                "Audit gap under a minute stays in minutes");
+            Expect(AuditTrailDisplay.GapLabel(
+                    new DateTime(2026, 12, 14, 23, 38, 0),
+                    new DateTime(2026, 12, 14, 23, 30, 0)) == "8 min",
+                "Audit gap under an hour is minutes");
+            Expect(AuditTrailDisplay.GapLabel(
+                    new DateTime(2026, 12, 15, 1, 0, 0),
+                    new DateTime(2026, 12, 14, 23, 0, 0)) == "2 hours",
+                "Audit gap on the hour is hours");
+            Expect(AuditTrailDisplay.GapLabel(
+                    new DateTime(2026, 12, 15, 1, 15, 0),
+                    new DateTime(2026, 12, 14, 23, 0, 0)) == "2 h 15 min",
+                "Audit gap past an hour keeps the leftover minutes");
         }
 
         private static void Expect(bool condition, string name)
