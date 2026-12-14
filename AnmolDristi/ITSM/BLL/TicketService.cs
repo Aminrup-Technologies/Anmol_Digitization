@@ -151,12 +151,13 @@ namespace AnmolDristi.ITSM.BLL
                         OnBegin(onStageBegin, "Priority/SLA/dispatch");
                         var requestType = context.RequestTypes
                             .AsNoTracking()
-                            .FirstOrDefault(r => r.Id == requestTypeId && r.IsActive);
+                            .FirstOrDefault(r => r.Id == requestTypeId && r.IsActive && r.IsVisibleOnCreate);
 
                         if (requestType == null)
                         {
                             throw new InvalidOperationException(
-                                "Request type was not found or is inactive: " + requestTypeId);
+                                "Request type was not found, is inactive, or is not available for ticket creation: "
+                                + requestTypeId);
                         }
 
                         var priorityId = _priorityService.CalculatePriorityId(impactId, urgencyId);

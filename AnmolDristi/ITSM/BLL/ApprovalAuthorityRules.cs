@@ -35,6 +35,14 @@ namespace AnmolDristi.ITSM.BLL
                 StringComparison.OrdinalIgnoreCase);
         }
 
+        public static bool IsServiceRequest(string requestTypeCode)
+        {
+            return string.Equals(
+                requestTypeCode,
+                ServiceRequestCode,
+                StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>
         /// Maps request-type approval flags to create-time seeding.
         /// CR never seeds a Reporting Manager row; a CR with only the Manager

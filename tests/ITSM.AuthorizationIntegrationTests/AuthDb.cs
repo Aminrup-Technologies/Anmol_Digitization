@@ -184,8 +184,8 @@ namespace AnmolDristi.ITSM.AuthorizationIntegrationTests
                 // Category / Branch / requester navigations; seed the FK targets
                 // SeedTicket already references (Ids = 1).
                 + "SET IDENTITY_INSERT itsm.MST_RequestType ON; "
-                + "INSERT itsm.MST_RequestType (Id, Code, Name, Prefix, RequiresManagerApproval, RequiresItHeadApproval, IsActive) "
-                + "VALUES (1, N'IR', N'Incident', N'IR', 0, 0, 1); "
+                + "INSERT itsm.MST_RequestType (Id, Code, Name, Prefix, RequiresManagerApproval, RequiresItHeadApproval, IsVisibleOnCreate, IsActive) "
+                + "VALUES (1, N'IR', N'Incident', N'IR', 0, 0, 1, 1); "
                 + "SET IDENTITY_INSERT itsm.MST_RequestType OFF; "
                 + "SET IDENTITY_INSERT itsm.MST_Priority ON; "
                 + "INSERT itsm.MST_Priority (Id, Code, Name, SlaResolutionHours, IsActive) "

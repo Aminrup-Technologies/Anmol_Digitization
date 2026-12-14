@@ -215,14 +215,14 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Loads active request types as display DTOs.
+        /// Loads request types offered on Create Ticket.
         /// </summary>
         public List<TicketLookupItemDto> GetRequestTypes()
         {
             using (var context = new ItsmDbContext())
             {
                 return context.RequestTypes.AsNoTracking()
-                    .Where(r => r.IsActive)
+                    .Where(r => r.IsActive && r.IsVisibleOnCreate)
                     .OrderBy(r => r.Name)
                     .Select(r => new TicketLookupItemDto
                     {
@@ -354,10 +354,10 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 if (!context.RequestTypes.AsNoTracking()
-                    .Any(r => r.Id == requestTypeId && r.IsActive))
+                    .Any(r => r.Id == requestTypeId && r.IsActive && r.IsVisibleOnCreate))
                 {
                     return HierarchyValidationResult.Fail(
-                        "The selected request type is not valid.");
+                        "The selected request type is not available.");
                 }
             }
 

@@ -208,6 +208,14 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 new SqlParameter("@id", requestTypeId));
         }
 
+        public static void SetRequestTypeVisibleOnCreate(int requestTypeId, bool visible)
+        {
+            Exec(
+                "UPDATE itsm.MST_RequestType SET IsVisibleOnCreate = @v WHERE Id = @id",
+                new SqlParameter("@v", visible),
+                new SqlParameter("@id", requestTypeId));
+        }
+
         public static void SetItHeadActive(bool isActive)
         {
             Exec(

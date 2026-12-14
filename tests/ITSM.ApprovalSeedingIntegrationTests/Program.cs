@@ -29,6 +29,7 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 SrSameEmployeeCreatesTwoDistinctRows();
                 SrFlagsDisabledStillCreatesTwoRows();
                 CrFlagsDisabledCreatesOnlyItHeadRow();
+                HiddenChangeRequestIsRejectedAndOmittedFromCreateList();
                 MissingReportingManagerRollsBack();
                 MissingActiveItHeadRollsBack();
                 IrFlagsDisabledCreatesNoApprovalRows();
@@ -115,6 +116,7 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
         {
             ApprovalDb.ResetData();
             ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, false);
+            ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
 
@@ -131,6 +133,50 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1
                 && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ManagerDistinct) == 0,
                 "CR both flags disabled → exactly one ItHead row");
+        }
+
+        private static void HiddenChangeRequestIsRejectedAndOmittedFromCreateList()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, false);
+
+            var types = new TicketMasterDataService().GetRequestTypes();
+            var showsIr = false;
+            var showsSr = false;
+            var showsCr = false;
+            foreach (var type in types)
+            {
+                if (type.Id == ApprovalDb.RequestTypeIr) showsIr = true;
+                if (type.Id == ApprovalDb.RequestTypeSr) showsSr = true;
+                if (type.Id == ApprovalDb.RequestTypeCr) showsCr = true;
+            }
+
+            var master = new TicketMasterDataService();
+            var hiddenCr = master.ValidateMasterDataIds(1, 1, ApprovalDb.RequestTypeCr);
+            var visibleIr = master.ValidateMasterDataIds(1, 1, ApprovalDb.RequestTypeIr);
+            var ticketsBefore = ApprovalDb.CountTickets();
+            Exception caught = null;
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeCr,
+                    "Hidden CR",
+                    "Must not be created",
+                    1, 1, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                caught = ex;
+            }
+
+            Expect(
+                showsIr && showsSr && !showsCr
+                && visibleIr.IsValid
+                && !hiddenCr.IsValid
+                && caught != null
+                && ApprovalDb.CountTickets() == ticketsBefore,
+                "CR hidden on create → omitted from the list, submit refused, no ticket written");
         }
 
         private static void MissingReportingManagerRollsBack()

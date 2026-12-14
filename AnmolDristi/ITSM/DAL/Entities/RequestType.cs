@@ -31,6 +31,11 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         public bool RequiresItHeadApproval { get; set; }
 
+        /// <summary>
+        /// Create Ticket lists and accepts this request type only when true.
+        /// </summary>
+        public bool IsVisibleOnCreate { get; set; }
+
         public bool IsActive { get; set; }
 
         public virtual ICollection<Ticket> Tickets { get; set; }
@@ -39,6 +44,7 @@ namespace AnmolDristi.ITSM.DAL.Entities
         {
             Tickets = new HashSet<Ticket>();
             IsActive = true;
+            IsVisibleOnCreate = true;
         }
     }
 }
