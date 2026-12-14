@@ -26,6 +26,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Web;
@@ -342,7 +343,7 @@ namespace AnmolDristi.ITSM.UI
             lblBranch.Text = Enc(dto.BranchName);
             lblImpactUrgency.Text = Enc(dto.ImpactName) + " / " + Enc(dto.UrgencyName);
             lblCreatedOn.Text = dto.CreatedOn.ToString("dd-MMM-yyyy HH:mm");
-            BindSlaClocks(dto.Id, dto.CompanyId);
+            BindSlaClocks(dto.Id, dto.CompanyId, dto.CreatedOn, dto.StatusName, dto.AuditHistory);
             lblDescription.Text = Enc(string.IsNullOrEmpty(dto.Description)
                 ? "(No description provided)"
                 : dto.Description);
@@ -604,12 +605,37 @@ namespace AnmolDristi.ITSM.UI
             ShowMessage(string.Join(" | ", parts), false);
         }
 
-        private void BindSlaClocks(int ticketId, int? companyId)
+        private void BindSlaClocks(
+            int ticketId,
+            int? companyId,
+            DateTime createdOn,
+            string currentStatus,
+            List<TicketAuditLogDto> audits)
         {
             lblSlaResponse.Text = "—";
             lblSlaResolution.Text = "—";
+            litClosureClock.Text = RenderTatClock(TatClockFace.NotStarted());
+            litResolutionClock.Text = RenderTatClock(TatClockFace.NotStarted());
+            var journeyAudits = new List<TatMilestoneAudit>();
+            if (audits != null)
+            {
+                foreach (var audit in audits)
+                {
+                    journeyAudits.Add(new TatMilestoneAudit
+                    {
+                        ActionType = audit.ActionType,
+                        OldValue = audit.OldValue,
+                        NewValue = audit.NewValue,
+                        ActionedOn = audit.ActionedOn
+                    });
+                }
+            }
+
+            litJourney.Text = RenderJourney(TatMilestoneRail.Journey(createdOn, currentStatus, journeyAudits));
             if (!companyId.HasValue || companyId.Value <= 0)
             {
+                litClosureMiles.Text = RenderMiles(TatMilestoneRail.Closure(null, null, null, null, false, false, false, DateTime.Now));
+                litResolutionMiles.Text = RenderMiles(TatMilestoneRail.Resolution(null, null, null, null, false, false, false, DateTime.Now));
                 return;
             }
 
@@ -656,7 +682,201 @@ namespace AnmolDristi.ITSM.UI
                             : "No SLA policy was in force when this ticket was opened.");
                 }
             }
+
+            TicketSlaClockDto responseClock = null;
+            TicketSlaClockDto resolutionClock = null;
+            foreach (var clock in clocks)
+            {
+                if (responseClock == null
+                    && string.Equals(clock.MetricCode, "Response", StringComparison.OrdinalIgnoreCase))
+                {
+                    responseClock = clock;
+                }
+                else if (resolutionClock == null
+                    && string.Equals(clock.MetricCode, "Resolution", StringComparison.OrdinalIgnoreCase))
+                {
+                    resolutionClock = clock;
+                }
+            }
+
+            litClosureClock.Text = RenderTatClock(BuildTatFace(
+                responseClock,
+                tat == null ? null : tat.ClosureBusinessHours));
+            litResolutionClock.Text = RenderTatClock(BuildTatFace(
+                resolutionClock,
+                tat == null ? null : tat.ResolutionBusinessHours));
+
+            var now = DateTime.Now;
+            litClosureMiles.Text = RenderMiles(TatMilestoneRail.Closure(
+                tat == null ? null : tat.AssignmentStart,
+                tat == null ? null : tat.ClosedOn,
+                responseClock == null ? null : responseClock.WarningDue,
+                responseClock == null ? null : (DateTime?)responseClock.TargetDue,
+                responseClock != null,
+                responseClock != null && responseClock.StoppedAt.HasValue,
+                responseClock != null && string.Equals(responseClock.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
+                now));
+            litResolutionMiles.Text = RenderMiles(TatMilestoneRail.Resolution(
+                tat == null ? null : tat.ProcessingStart,
+                tat == null ? null : tat.ResolvedOn,
+                resolutionClock == null ? null : resolutionClock.WarningDue,
+                resolutionClock == null ? null : (DateTime?)resolutionClock.TargetDue,
+                resolutionClock != null,
+                resolutionClock != null && resolutionClock.StoppedAt.HasValue,
+                resolutionClock != null && string.Equals(resolutionClock.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
+                now));
         }
+
+        private static TatClockFace BuildTatFace(TicketSlaClockDto clock, double? measuredHours)
+        {
+            if (clock == null)
+            {
+                return measuredHours.HasValue
+                    ? TatClockFace.Measured(measuredHours.Value, null, null)
+                    : TatClockFace.NotStarted();
+            }
+
+            if (clock.StoppedAt.HasValue)
+            {
+                return measuredHours.HasValue
+                    ? TatClockFace.Measured(measuredHours.Value, clock.BreachState, clock.WindowBusinessHours)
+                    : TatClockFace.Stopped(clock.BreachState);
+            }
+
+            if (clock.PausedAt.HasValue)
+            {
+                return TatClockFace.Paused();
+            }
+
+            return TatClockFace.Running(
+                clock.BreachState,
+                clock.RemainingBusinessHours,
+                clock.WindowBusinessHours);
+        }
+
+        private static string RenderMiles(IList<TatMilestoneMark> marks)
+        {
+            var html = new StringBuilder("<ol class=\"itsm-miles\">");
+            if (marks != null)
+            {
+                foreach (var mark in marks)
+                {
+                    html.Append("<li class=\"itsm-mile ")
+                        .Append(MilestoneState(mark.State))
+                        .Append("\"><span class=\"itsm-dot\"></span><span class=\"itsm-mile-label\">")
+                        .Append(HttpUtility.HtmlEncode(mark.Label))
+                        .Append("</span><span class=\"itsm-mile-when\">")
+                        .Append(HttpUtility.HtmlEncode(mark.WhenText))
+                        .Append("</span></li>");
+                }
+            }
+
+            html.Append("</ol>");
+            return html.ToString();
+        }
+
+        private static string RenderJourney(IList<TatMilestoneMark> marks)
+        {
+            var html = new StringBuilder("<div class=\"itsm-path-rail\">");
+            if (marks != null)
+            {
+                foreach (var mark in marks)
+                {
+                    html.Append("<div class=\"itsm-step ")
+                        .Append(MilestoneState(mark.State))
+                        .Append("\"><b>")
+                        .Append(HttpUtility.HtmlEncode(mark.Label))
+                        .Append("</b><span>")
+                        .Append(HttpUtility.HtmlEncode(mark.WhenText))
+                        .Append("</span></div>");
+                }
+            }
+
+            html.Append("</div>");
+            return html.ToString();
+        }
+
+        private static string MilestoneState(string state)
+        {
+            switch (state)
+            {
+                case "reached":
+                case "current":
+                case "waiting":
+                case "alert":
+                case "missed":
+                case "held":
+                    return state;
+                default:
+                    return "waiting";
+            }
+        }
+
+        private static string RenderTatClock(TatClockFace face)
+        {
+            const double radius = 46;
+            var circumference = 2 * Math.PI * radius;
+            var dash = face.ShowHand ? face.ConsumedFraction * circumference : 0;
+            var offset = circumference * 0.25;
+            var theta = face.ConsumedFraction * 2 * Math.PI;
+            var x1 = 60 + (16 * Math.Sin(theta));
+            var y1 = 60 - (16 * Math.Cos(theta));
+            var x2 = 60 + (40 * Math.Sin(theta));
+            var y2 = 60 - (40 * Math.Cos(theta));
+            var word = face.Figure.Length == 0 || !char.IsDigit(face.Figure[0]);
+            var title = HttpUtility.HtmlEncode(face.Figure + " " + face.Unit);
+            var figure = HttpUtility.HtmlEncode(face.Figure);
+            var unit = HttpUtility.HtmlEncode(face.Unit);
+
+            return "<div class=\"" + ClockCssClass(face.State) + "\" title=\"" + title + "\">"
+                + "<svg viewBox=\"0 0 120 120\" class=\"tat-dial\" aria-hidden=\"true\">"
+                + TatDialTicks
+                + "<circle class=\"tat-ring\" cx=\"60\" cy=\"60\" r=\"46\" />"
+                + "<circle class=\"tat-arc\" cx=\"60\" cy=\"60\" r=\"46\" stroke-dasharray=\""
+                + dash.ToString("0.###", CultureInfo.InvariantCulture) + " "
+                + circumference.ToString("0.###", CultureInfo.InvariantCulture)
+                + "\" stroke-dashoffset=\""
+                + offset.ToString("0.###", CultureInfo.InvariantCulture) + "\" />"
+                + "<line class=\"tat-hand\" x1=\"" + x1.ToString("0.##", CultureInfo.InvariantCulture)
+                + "\" y1=\"" + y1.ToString("0.##", CultureInfo.InvariantCulture)
+                + "\" x2=\"" + x2.ToString("0.##", CultureInfo.InvariantCulture)
+                + "\" y2=\"" + y2.ToString("0.##", CultureInfo.InvariantCulture)
+                + "\"" + (face.ShowHand ? "" : " visibility=\"hidden\"") + " />"
+                + "</svg>"
+                + "<div class=\"tat-readout\"><span class=\"tat-figure"
+                + (word ? " tat-word" : "") + "\">" + figure + "</span>"
+                + "<span class=\"tat-unit\">" + unit + "</span></div></div>";
+        }
+
+        private static string ClockCssClass(string state)
+        {
+            switch (state)
+            {
+                case "on-track":
+                case "at-risk":
+                case "breached":
+                case "paused":
+                case "done":
+                case "not-started":
+                    return "tat-clock tat-" + state;
+                default:
+                    return "tat-clock tat-not-started";
+            }
+        }
+
+        private const string TatDialTicks =
+            "<line class=\"tat-tick tat-tick-major\" x1=\"60\" y1=\"18\" x2=\"60\" y2=\"6\" />"
+            + "<line class=\"tat-tick\" x1=\"84\" y1=\"18.4\" x2=\"87\" y2=\"13.2\" />"
+            + "<line class=\"tat-tick\" x1=\"101.6\" y1=\"36\" x2=\"106.8\" y2=\"33\" />"
+            + "<line class=\"tat-tick tat-tick-major\" x1=\"102\" y1=\"60\" x2=\"114\" y2=\"60\" />"
+            + "<line class=\"tat-tick\" x1=\"101.6\" y1=\"84\" x2=\"106.8\" y2=\"87\" />"
+            + "<line class=\"tat-tick\" x1=\"84\" y1=\"101.6\" x2=\"87\" y2=\"106.8\" />"
+            + "<line class=\"tat-tick tat-tick-major\" x1=\"60\" y1=\"102\" x2=\"60\" y2=\"114\" />"
+            + "<line class=\"tat-tick\" x1=\"36\" y1=\"101.6\" x2=\"33\" y2=\"106.8\" />"
+            + "<line class=\"tat-tick\" x1=\"18.4\" y1=\"84\" x2=\"13.2\" y2=\"87\" />"
+            + "<line class=\"tat-tick tat-tick-major\" x1=\"18\" y1=\"60\" x2=\"6\" y2=\"60\" />"
+            + "<line class=\"tat-tick\" x1=\"18.4\" y1=\"36\" x2=\"13.2\" y2=\"33\" />"
+            + "<line class=\"tat-tick\" x1=\"36\" y1=\"18.4\" x2=\"33\" y2=\"13.2\" />";
 
         private static string FormatClosureTat(TicketTatMeasurement tat)
         {

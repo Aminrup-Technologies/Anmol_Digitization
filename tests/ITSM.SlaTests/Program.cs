@@ -79,6 +79,8 @@ namespace AnmolDristi.ITSM.SlaTests
             SlaMonitorServiceStructuralEfContract();
             TicketUpdateRollbackStructuralContract();
             SlaMonitorFailClosedRules();
+            TatClockFaces();
+            TatMilestoneRails();
 
             if (_failures == 0)
             {
@@ -3346,6 +3348,169 @@ namespace AnmolDristi.ITSM.SlaTests
                 });
             }
             return cal;
+        }
+
+        private static void TatClockFaces()
+        {
+            var idle = TatClockFace.NotStarted();
+            Expect(idle.State == "not-started" && !idle.ShowHand && idle.Figure == "—",
+                "TAT clock not started has no hand");
+
+            var held = TatClockFace.Paused();
+            Expect(held.State == "paused" && !held.ShowHand && held.Figure == "Paused",
+                "TAT clock paused hides the hand");
+
+            var open = TatClockFace.Running("Ok", 6, 24);
+            Expect(open.State == "on-track" && open.ShowHand && open.Figure == "6"
+                && open.Unit == "hours left" && Math.Abs(open.ConsumedFraction - 0.75) < 0.0001,
+                "TAT clock uses a quarter of a 24 hour window when 6 hours remain");
+
+            var risk = TatClockFace.Running("Warning", 2, 8);
+            Expect(risk.State == "at-risk" && Math.Abs(risk.ConsumedFraction - 0.75) < 0.0001,
+                "TAT clock warning state is at risk");
+
+            var over = TatClockFace.Running("Ok", 30, 24);
+            Expect(over.ShowHand && over.ConsumedFraction == 0 && over.Figure == "30",
+                "TAT clock clamps a remaining figure above the window to the start");
+
+            var late = TatClockFace.Running("Breached", 1, 8);
+            Expect(late.State == "breached" && late.Figure == "1",
+                "TAT clock breached state keeps the hours still left");
+
+            var empty = TatClockFace.Running("Ok", 0, 8);
+            Expect(empty.State == "breached" && empty.Figure == "0" && empty.ConsumedFraction == 1,
+                "TAT clock with no hours left is breached and fully used");
+
+            var unmeasured = TatClockFace.Running("Ok", 4, null);
+            Expect(unmeasured.Figure == "4" && !unmeasured.ShowHand,
+                "TAT clock without a window shows the hours and no hand");
+
+            var met = TatClockFace.Stopped("Ok");
+            Expect(met.State == "done" && met.Figure == "Met" && met.ConsumedFraction == 1,
+                "TAT clock stopped on time reads Met");
+
+            var missed = TatClockFace.Stopped("Breached");
+            Expect(missed.State == "breached" && missed.Figure == "Late",
+                "TAT clock stopped late reads Late");
+
+            var measured = TatClockFace.Measured(1.5, "Ok", null);
+            Expect(measured.State == "done" && measured.Figure == "1.5" && measured.Unit == "hrs used"
+                && measured.ConsumedFraction == 1,
+                "TAT clock measured hours use one decimal");
+
+            var measuredLate = TatClockFace.Measured(3, "Breached", 8);
+            Expect(measuredLate.State == "breached" && measuredLate.Figure == "3"
+                && Math.Abs(measuredLate.ConsumedFraction - 0.375) < 0.0001,
+                "TAT clock measured hours stay breached when the SLA was missed");
+
+            var unused = TatClockFace.Measured(0, "Ok", 8);
+            Expect(unused.State == "done" && unused.Figure == "0" && unused.ShowHand
+                && unused.ConsumedFraction == 0,
+                "TAT clock with zero business hours used leaves the ring empty");
+        }
+
+        private static void TatMilestoneRails()
+        {
+            var now = new DateTime(2026, 12, 14, 23, 0, 0);
+            var open = TatMilestoneRail.Closure(
+                new DateTime(2026, 12, 14, 22, 7, 0),
+                null,
+                new DateTime(2026, 12, 15, 12, 12, 0),
+                new DateTime(2026, 12, 15, 13, 0, 0),
+                true,
+                false,
+                false,
+                now);
+            Expect(open.Count == 4
+                && open[0].Label == "Assigned" && open[0].State == "reached"
+                && open[1].State == "waiting" && open[2].State == "waiting"
+                && open[3].Label == "Closed" && open[3].WhenText == "Open",
+                "TAT closure rail keeps future warning and due unmarked");
+
+            var missed = TatMilestoneRail.Closure(
+                now.AddHours(-30),
+                null,
+                now.AddHours(-2),
+                now.AddHours(-1),
+                true,
+                false,
+                true,
+                now);
+            Expect(missed[1].State == "missed" && missed[2].State == "missed",
+                "TAT closure rail marks a passed warning and due as missed when breached");
+
+            var met = TatMilestoneRail.Resolution(
+                now.AddHours(-5),
+                now.AddHours(-1),
+                now.AddHours(2),
+                now.AddHours(4),
+                true,
+                true,
+                false,
+                now);
+            Expect(met[0].State == "reached" && met[1].State == "reached"
+                && met[3].Label == "Resolved" && met[3].State == "reached",
+                "TAT resolution rail clears the deadline when the clock stopped on time");
+
+            var idle = TatMilestoneRail.Resolution(null, null, null, null, false, false, false, now);
+            Expect(idle[0].WhenText == "Not yet" && idle[1].WhenText == "No SLA",
+                "TAT resolution rail waits when processing and the SLA have not started");
+
+            var path = TatMilestoneRail.Journey(
+                new DateTime(2026, 12, 14, 22, 7, 0),
+                "In Progress",
+                new[]
+                {
+                    new TatMilestoneAudit
+                    {
+                        ActionType = "StatusChange",
+                        OldValue = "New",
+                        NewValue = "In Progress",
+                        ActionedOn = new DateTime(2026, 12, 14, 23, 27, 0)
+                    },
+                    new TatMilestoneAudit
+                    {
+                        ActionType = "StatusChange",
+                        OldValue = "In Progress",
+                        NewValue = "On Hold",
+                        ActionedOn = new DateTime(2026, 12, 14, 23, 28, 0)
+                    },
+                    new TatMilestoneAudit
+                    {
+                        ActionType = "Comment",
+                        NewValue = "note",
+                        ActionedOn = new DateTime(2026, 12, 14, 23, 28, 30)
+                    },
+                    new TatMilestoneAudit
+                    {
+                        ActionType = "StatusChange",
+                        OldValue = "Resolved",
+                        NewValue = "In Progress",
+                        ActionedOn = new DateTime(2026, 12, 14, 23, 30, 0)
+                    }
+                });
+            Expect(path.Count == 4
+                && path[0].Label == "Opened"
+                && path[1].Label == "In Progress"
+                && path[2].Label == "On Hold" && path[2].State == "held"
+                && path[3].Label == "Reopened" && path[3].State == "current",
+                "TAT path keeps status changes, names a reopen, and marks the live step");
+
+            var closed = TatMilestoneRail.Journey(
+                now,
+                "Closed",
+                new[]
+                {
+                    new TatMilestoneAudit
+                    {
+                        ActionType = "StatusChange",
+                        OldValue = "Resolved",
+                        NewValue = "Closed",
+                        ActionedOn = now
+                    }
+                });
+            Expect(closed[closed.Count - 1].Label == "Closed" && closed[closed.Count - 1].State == "reached",
+                "TAT path leaves a closed ticket on the reached step");
         }
 
         private static void Expect(bool condition, string name)

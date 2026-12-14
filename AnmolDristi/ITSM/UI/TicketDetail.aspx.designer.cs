@@ -42,8 +42,13 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblImpactUrgency;
 
         protected global::System.Web.UI.WebControls.Label lblCreatedOn;
+        protected global::System.Web.UI.WebControls.Literal litClosureClock;
+        protected global::System.Web.UI.WebControls.Literal litClosureMiles;
         protected global::System.Web.UI.WebControls.Label lblSlaResponse;
+        protected global::System.Web.UI.WebControls.Literal litResolutionClock;
+        protected global::System.Web.UI.WebControls.Literal litResolutionMiles;
         protected global::System.Web.UI.WebControls.Label lblSlaResolution;
+        protected global::System.Web.UI.WebControls.Literal litJourney;
 
         protected global::System.Web.UI.WebControls.Label lblDescription;
 

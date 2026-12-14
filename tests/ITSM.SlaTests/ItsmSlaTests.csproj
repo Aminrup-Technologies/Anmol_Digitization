@@ -46,6 +46,8 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaClockHookGuard.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaMonitorEventRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketTatRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TatClockFace.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\TatMilestoneRail.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

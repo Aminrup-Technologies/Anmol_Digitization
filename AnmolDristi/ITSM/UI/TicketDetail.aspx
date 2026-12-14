@@ -78,12 +78,234 @@
             gap: 12px;
         }
         .meta-card {
-            background: #f8f9fa;
-            border-radius: 4px;
-            padding: 10px 14px;
-            border-left: 3px solid #007bff;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 0;
+            overflow: hidden;
+            border-left: 3px solid #2f6fed;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        .meta-card-head {
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 7px 12px;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            font-weight: 700;
+        }
+        .meta-card-body {
+            padding: 10px 12px 12px;
+            font-size: 14px;
+            font-weight: 600;
+            color: #0f172a;
+            line-height: 1.35;
         }
         .sla-analysis { white-space: pre-line; display: block; font-weight: 500; }
+        .tat-clock {
+            position: relative;
+            width: 132px;
+            height: 132px;
+            margin: 8px 0 6px;
+        }
+        .tat-dial { width: 132px; height: 132px; display: block; }
+        .tat-ring { fill: none; stroke: #e6ebf2; stroke-width: 8; }
+        .tat-arc { fill: none; stroke-width: 8; stroke-linecap: round; }
+        .tat-hand { stroke-width: 2.5; stroke-linecap: round; }
+        .tat-tick { stroke: #94a3b8; stroke-width: 2; stroke-linecap: round; }
+        .tat-tick-major { stroke: #475569; stroke-width: 3; }
+        .tat-readout {
+            position: absolute;
+            left: 18px;
+            right: 18px;
+            top: 50px;
+            text-align: center;
+            line-height: 1.1;
+        }
+        .tat-figure { display: block; font-size: 22px; font-weight: 700; color: #1f2937; }
+        .tat-figure.tat-word { font-size: 15px; padding-top: 4px; }
+        .tat-unit {
+            display: block;
+            margin-top: 2px;
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            text-transform: uppercase;
+            color: #64748b;
+        }
+        .tat-detail { font-size: 12px; }
+        .tat-facts { margin: 0; }
+        .tat-fact {
+            display: grid;
+            grid-template-columns: 92px minmax(0, 1fr);
+            gap: 8px;
+            padding: 7px 0;
+            border-bottom: 1px solid #eef2f7;
+            align-items: baseline;
+        }
+        .tat-fact:last-child { border-bottom: 0; }
+        .tat-fact dt {
+            margin: 0;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #64748b;
+        }
+        .tat-fact dd {
+            margin: 0;
+            font-size: 13px;
+            font-weight: 600;
+            color: #0f172a;
+            line-height: 1.35;
+        }
+        .tat-on-track .tat-arc, .tat-on-track .tat-hand { stroke: #16a34a; }
+        .tat-on-track .tat-figure { color: #15803d; }
+        .tat-at-risk .tat-arc, .tat-at-risk .tat-hand { stroke: #d97706; }
+        .tat-at-risk .tat-figure { color: #b45309; }
+        .tat-breached .tat-arc, .tat-breached .tat-hand { stroke: #dc2626; }
+        .tat-breached .tat-figure { color: #dc2626; }
+        .tat-paused .tat-figure { color: #475569; }
+        .tat-done .tat-arc, .tat-done .tat-hand { stroke: #2f6fed; }
+        .tat-done .tat-figure { color: #1d4ed8; }
+        .tat-not-started .tat-figure { color: #94a3b8; }
+        .itsm-stage {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 16px 18px 14px;
+            margin-top: 16px;
+            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.06);
+        }
+        .itsm-title {
+            margin: 0 0 10px;
+            font-size: 22px;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: #0f172a;
+            line-height: 1.25;
+        }
+        .itsm-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .itsm-chip {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 999px;
+            padding: 4px 10px;
+            font-size: 12px;
+            color: #0f172a;
+        }
+        .itsm-chip b {
+            color: #64748b;
+            font-weight: 600;
+            margin-right: 4px;
+        }
+        .itsm-tracks {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            margin-top: 16px;
+        }
+        .itsm-track {
+            background: #fff;
+            border: 1px solid #e6edf5;
+            border-radius: 14px;
+            padding: 0;
+            overflow: hidden;
+        }
+        .itsm-track-head {
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            padding: 8px 14px;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: #64748b;
+        }
+        .itsm-track-body {
+            display: flex;
+            gap: 14px;
+            align-items: flex-start;
+            padding: 12px 14px 4px;
+        }
+        .itsm-track-copy { flex: 1; min-width: 0; padding-top: 4px; }
+        .itsm-miles {
+            display: flex;
+            list-style: none;
+            margin: 0 8px 10px;
+            padding: 14px 0 0;
+            position: relative;
+        }
+        .itsm-miles::before {
+            content: "";
+            position: absolute;
+            left: 16px;
+            right: 16px;
+            top: 20px;
+            height: 2px;
+            background: #e2e8f0;
+        }
+        .itsm-mile {
+            flex: 1;
+            position: relative;
+            text-align: center;
+            min-width: 0;
+        }
+        .itsm-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin: 0 auto 6px;
+            background: #fff;
+            border: 2px solid #cbd5e1;
+            position: relative;
+            z-index: 1;
+        }
+        .itsm-mile-label {
+            display: block;
+            font-size: 11px;
+            font-weight: 700;
+            color: #334155;
+        }
+        .itsm-mile-when {
+            display: block;
+            font-size: 10px;
+            color: #64748b;
+            line-height: 1.3;
+        }
+        .itsm-mile.reached .itsm-dot { background: #2f6fed; border-color: #2f6fed; }
+        .itsm-mile.current .itsm-dot {
+            background: #2f6fed;
+            border-color: #2f6fed;
+            box-shadow: 0 0 0 4px rgba(47, 111, 237, 0.18);
+        }
+        .itsm-mile.alert .itsm-dot { background: #d97706; border-color: #d97706; }
+        .itsm-mile.missed .itsm-dot { background: #dc2626; border-color: #dc2626; }
+        .itsm-mile.held .itsm-dot { background: #d97706; border-color: #d97706; }
+        .itsm-mile.missed .itsm-mile-label { color: #dc2626; }
+        .itsm-path { margin-top: 6px; }
+        .itsm-path-rail {
+            display: flex;
+            gap: 8px;
+            overflow-x: auto;
+            padding: 8px 0 4px;
+        }
+        .itsm-step {
+            flex: 0 0 auto;
+            min-width: 96px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 8px 10px;
+        }
+        .itsm-step b { display: block; font-size: 12px; color: #0f172a; }
+        .itsm-step span { display: block; font-size: 10px; color: #64748b; }
+        .itsm-step.reached { border-color: #bfdbfe; }
+        .itsm-step.current { border-color: #2f6fed; box-shadow: 0 0 0 3px rgba(47, 111, 237, 0.12); }
+        .itsm-step.held { border-color: #fdba74; }
+        .itsm-step.missed { border-color: #fecaca; }
         .meta-card .meta-label {
             font-size: 11px;
             text-transform: uppercase;
@@ -413,6 +635,8 @@
             .ticket-meta {
                 grid-template-columns: 1fr;
             }
+            .itsm-tracks { grid-template-columns: 1fr; }
+            .itsm-track-body { flex-direction: column; }
             .detail-section {
                 padding: 12px;
             }
@@ -584,6 +808,49 @@
         document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') itsmCloseAttachment();
         });
+
+        function itsmSplitTatFact(line) {
+            var heads = ['SLA ', 'Due ', 'Warning ', 'Paused ', 'Stopped ', 'Assigned ', 'In Progress '];
+            var i;
+            for (i = 0; i < heads.length; i++) {
+                if (line.indexOf(heads[i]) === 0) {
+                    return [heads[i].replace(/\s+$/, ''), line.substring(heads[i].length).trim() || line];
+                }
+            }
+            if (/business hours left$/i.test(line)) return ['Remaining', line];
+            if (/business hours$/i.test(line)) return ['Used', line];
+            return ['Status', line];
+        }
+
+        function itsmShapeTatFacts() {
+            var nodes = document.querySelectorAll('.tat-detail');
+            var n, text, lines, dl, r, parts, row, dt, dd;
+            for (n = 0; n < nodes.length; n++) {
+                if (nodes[n].getAttribute('data-shaped') === '1') continue;
+                text = (nodes[n].innerText || '').replace(/\u00a0/g, ' ');
+                lines = text.split(/\n/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length > 0; });
+                if (!lines.length) continue;
+                dl = document.createElement('dl');
+                dl.className = 'tat-facts';
+                for (r = 0; r < lines.length; r++) {
+                    parts = itsmSplitTatFact(lines[r]);
+                    row = document.createElement('div');
+                    row.className = 'tat-fact';
+                    dt = document.createElement('dt');
+                    dt.textContent = parts[0];
+                    dd = document.createElement('dd');
+                    dd.textContent = parts[1];
+                    row.appendChild(dt);
+                    row.appendChild(dd);
+                    dl.appendChild(row);
+                }
+                nodes[n].textContent = '';
+                nodes[n].appendChild(dl);
+                nodes[n].setAttribute('data-shaped', '1');
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', itsmShapeTatFacts);
     </script>
 
 </asp:Content>
@@ -636,67 +903,82 @@
                     <!-- Ticket Content -->
                     <asp:Panel ID="pnlTicketContent" runat="server" Visible="false">
 
-                        <!-- Metadata Grid (CSS Grid, requirement §24) -->
                         <div class="ticket-meta">
                             <div class="meta-card">
-                                <div class="meta-label">Title</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Title</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblTitle" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Request Type</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Request Type</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblRequestType" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Requester</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Requester</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblRequester" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Assignee</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Assignee</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblAssignee" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Category</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Category</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblCategory" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Branch</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Branch</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblBranch" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Impact / Urgency</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Impact / Urgency</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblImpactUrgency" runat="server" />
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-label">Created</div>
-                                <div class="meta-value">
+                                <div class="meta-card-head">Created</div>
+                                <div class="meta-card-body">
                                     <asp:Label ID="lblCreatedOn" runat="server" />
                                 </div>
                             </div>
-                            <div class="meta-card">
-                                <div class="meta-label">Closure TAT</div>
-                                <div class="meta-value">
-                                    <asp:Label ID="lblSlaResponse" runat="server" Text="—" CssClass="sla-analysis" />
-                                </div>
+                        </div>
+                        <div class="itsm-stage">
+                            <div class="itsm-tracks">
+                                <article class="itsm-track">
+                                    <div class="itsm-track-head">Closure TAT</div>
+                                    <div class="itsm-track-body">
+                                        <asp:Literal ID="litClosureClock" runat="server" Mode="PassThrough" />
+                                        <div class="itsm-track-copy">
+                                            <asp:Label ID="lblSlaResponse" runat="server" Text="—" CssClass="sla-analysis tat-detail" />
+                                        </div>
+                                    </div>
+                                    <asp:Literal ID="litClosureMiles" runat="server" Mode="PassThrough" />
+                                </article>
+                                <article class="itsm-track">
+                                    <div class="itsm-track-head">Resolution TAT</div>
+                                    <div class="itsm-track-body">
+                                        <asp:Literal ID="litResolutionClock" runat="server" Mode="PassThrough" />
+                                        <div class="itsm-track-copy">
+                                            <asp:Label ID="lblSlaResolution" runat="server" Text="—" CssClass="sla-analysis tat-detail" />
+                                        </div>
+                                    </div>
+                                    <asp:Literal ID="litResolutionMiles" runat="server" Mode="PassThrough" />
+                                </article>
                             </div>
-                            <div class="meta-card">
-                                <div class="meta-label">Resolution TAT</div>
-                                <div class="meta-value">
-                                    <asp:Label ID="lblSlaResolution" runat="server" Text="—" CssClass="sla-analysis" />
-                                </div>
+                            <div class="itsm-path">
+                                <div class="meta-label">Path</div>
+                                <asp:Literal ID="litJourney" runat="server" Mode="PassThrough" />
                             </div>
                         </div>
 
@@ -753,7 +1035,6 @@
                             </asp:Panel>
                         </asp:Panel>
 
-                        <!-- Action Panel — Status Change -->
                         <asp:Panel ID="pnlActions" runat="server" Visible="true" CssClass="detail-section section-actions">
                             <div class="action-panel">
                                 <h4><i class="fa fa-cog"></i> Actions</h4>

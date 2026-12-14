@@ -51,6 +51,9 @@ namespace AnmolDristi.ITSM.BLL
         public int CalendarVersionId { get; set; }
 
         public double? RemainingBusinessHours { get; set; }
+
+        /// <summary>Business hours from clock start to the due instant. Display only.</summary>
+        public double? WindowBusinessHours { get; set; }
     }
 
     public class SlaClockService
@@ -480,15 +483,12 @@ namespace AnmolDristi.ITSM.BLL
 
         private static void FillRemainingBusinessHours(ItsmDbContext context, List<TicketSlaClockDto> clocks)
         {
-            var running = clocks
-                .Where(c => !c.StoppedAt.HasValue && !c.PausedAt.HasValue)
-                .ToList();
-            if (running.Count == 0)
+            if (clocks.Count == 0)
             {
                 return;
             }
 
-            var versionIds = running.Select(c => c.CalendarVersionId).Distinct().ToList();
+            var versionIds = clocks.Select(c => c.CalendarVersionId).Distinct().ToList();
             var versions = context.SlaCalendarVersions
                 .AsNoTracking()
                 .Include(v => v.BusinessHours)
@@ -498,7 +498,7 @@ namespace AnmolDristi.ITSM.BLL
                 .ToList();
 
             var now = DateTime.Now;
-            foreach (var clock in running)
+            foreach (var clock in clocks)
             {
                 var version = versions.FirstOrDefault(v => v.Id == clock.CalendarVersionId);
                 if (version == null)
@@ -506,16 +506,24 @@ namespace AnmolDristi.ITSM.BLL
                     continue;
                 }
 
-                if (now >= clock.TargetDue)
-                {
-                    clock.RemainingBusinessHours = 0;
-                    continue;
-                }
-
                 try
                 {
+                    var calendar = ToCalendarDto(version);
+                    clock.WindowBusinessHours = SlaBusinessTimeCalculator.BusinessHoursBetween(
+                        clock.ClockStart, clock.TargetDue, calendar);
+                    if (clock.StoppedAt.HasValue || clock.PausedAt.HasValue)
+                    {
+                        continue;
+                    }
+
+                    if (now >= clock.TargetDue)
+                    {
+                        clock.RemainingBusinessHours = 0;
+                        continue;
+                    }
+
                     clock.RemainingBusinessHours = SlaBusinessTimeCalculator.BusinessHoursBetween(
-                        now, clock.TargetDue, ToCalendarDto(version));
+                        now, clock.TargetDue, calendar);
                 }
                 catch (InvalidOperationException)
                 {

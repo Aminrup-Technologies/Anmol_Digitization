@@ -1662,6 +1662,8 @@
     <Compile Include="ITSM\BLL\SlaClockHookGuard.cs" />
     <Compile Include="ITSM\BLL\SlaMonitorEventRules.cs" />
     <Compile Include="ITSM\BLL\TicketTatRules.cs" />
+    <Compile Include="ITSM\BLL\TatClockFace.cs" />
+    <Compile Include="ITSM\BLL\TatMilestoneRail.cs" />
     <Compile Include="ITSM\BLL\TicketTatService.cs" />
     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
