@@ -133,6 +133,14 @@ documented as **Windows Task Scheduler**. ACTOR-1 / SCHED-1 / LATE-1 remain
 pending in `docs/itsm-r8-r10-owner-decision-register.md`. These files **do not
 authorize deployment or host activation**.
 
+**Additive ITSM ModSecurity Config-page exclusion note (2026-12-10).** Change pack
+for path-scoped CRS false-positive exclusions (`930130` / Referer-only `930121`)
+on `ailqaqc.aminruptechnologies.co.in`:  
+`docs/06-implementation/ITSM_MODSECURITY_CONFIG_PAGES_EXCLUSION_CHANGE_PACK_20261210.md`.
+Status: `unapproved-candidate` — **not applied**; host must verify Custom
+Directives / `REQUEST-900` load order before CRS. Does **not** authorize WAF
+changes, does not disable `949110` or ModSecurity globally.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is
