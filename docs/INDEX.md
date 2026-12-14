@@ -143,6 +143,8 @@ workstreams incl. C1–C6 / TAX-DISP-1; GAP-01…GAP-08). Related plan:
 `docs/06-implementation/evidence-r10-uat-localhost-20261211/`. Confirmed
 decisions do **not** authorize implementation, provisioning, or deployment.
 
+**Additive TAX-DISP-1 notice (2026-12-14).** The 2026-12-11 delta still says the taxonomy mapping was not designed and that C1–C6 / TAX-DISP-1 / IT Team schema were not implemented. Those sentences stay. Later, commit `8015a07` implements request-type availability on `itsm.MST_RequestTypeTaxonomyAvailability` after the user executed the 2026-12-14 create and unique-index scripts on AnmolDristiDev. Company IT team and C1–C6 are not part of that commit. This note does not authorize deployment.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is

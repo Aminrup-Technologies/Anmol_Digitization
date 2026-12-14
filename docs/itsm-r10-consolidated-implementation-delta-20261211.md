@@ -101,6 +101,8 @@ Rules: cascade load/clear; server-side validate complete hierarchy; do not dupli
 
 **Schema.** Exact mapping structure pending source inspection — do not invent table or column names.
 
+**Additive notice (2026-12-14).** The sentence above is unchanged. After that planning text, the user executed `Database/Deployments/ITSM_RequestTypeTaxonomyAvailability_20261214.sql` on AnmolDristiDev (reported TableObjectId 1024058734) and `Database/Deployments/ITSM_RequestTypeTaxonomyAvailability_ItemUnique_20261214.sql` on the same database. Commit `8015a07` reads and writes `itsm.MST_RequestTypeTaxonomyAvailability` from Category Config and Create Ticket. A parent row with no narrower rows keeps the shared category and sub-category list. A narrower active row limits that request type to the recorded category or sub-category. Support group routing and approval are not written by that commit. This notice does not authorize a further deployment, and it does not close C1–C6 or the Company IT team schema.
+
 ## 3. FreeBuff / source-gap status (current assessment)
 
 | Gap | Current assessment | Notes |
@@ -189,6 +191,8 @@ Do **not** state that implementation is complete because owner decisions are con
 - Preserve existing ticket taxonomy values and historical behaviour.
 - Verify that the new mapping does **not** affect Support Group routing or approval logic (including CR-ELIG-1/C6 and D1/C1/C3).
 - Identify migration/backfill requirements, if any, without preparing or executing SQL.
+
+**Additive notice (2026-12-14).** The workstream bullets above are unchanged, including the instruction not to invent names or execute SQL from this document. Commit `8015a07` is the later implementation against the table the user created on AnmolDristiDev. The inspection row in §5 that says the availability mapping is not yet designed is unchanged and is the earlier planning statement.
 
 ## 5. Existing implementation evidence to verify (inspection targets)
 
@@ -305,3 +309,5 @@ Tests must use disposable LocalDB only, with catalog guards. Do not use UAT/LIVE
 | Role provisioning / SQL / UAT-LIVE / commit / deploy | Each requires separate authorization |
 
 Implementation may proceed only under a separate explicit implementation authorization after review of this delta and the register addenda.
+
+**Additive notice (2026-12-14).** The go/no-go row “C1–C6 / TAX-DISP-1 / IT Team schema — Not implemented” stays as written. TAX-DISP-1 availability later landed in commit `8015a07` after the user executed the two AnmolDristiDev scripts named in §2.7. C1–C6 and the Company IT team schema remain on that row.
