@@ -161,6 +161,42 @@
             color: #0f172a;
             line-height: 1.35;
         }
+        .tat-fact-alert,
+        .tat-fact-warn {
+            margin: 0 -8px;
+            padding: 7px 8px;
+            border-radius: 6px;
+            border-bottom-color: transparent;
+        }
+        .tat-fact-alert { background: #fef2f2; }
+        .tat-fact-alert dd { color: #b91c1c; }
+        .tat-fact-warn { background: #fffbeb; }
+        .tat-fact-warn dd { color: #b45309; }
+        .badge-priority,
+        .badge-status {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+        }
+        .badge-p1 { background: #dc2626; color: #fff; }
+        .badge-p2 { background: #ea580c; color: #fff; }
+        .badge-p3 { background: #facc15; color: #713f12; }
+        .badge-p4 { background: #16a34a; color: #fff; }
+        .badge-queue { background: #0e7490; color: #fff; }
+        .badge-progress { background: #1d4ed8; color: #fff; }
+        .badge-resolved { background: #6d28d9; color: #fff; }
+        .badge-closed { background: #475569; color: #fff; }
+        .badge-pending { background: #f59e0b; color: #78350f; }
+        .badge-hold { background: #be185d; color: #fff; }
+        .badge-cancelled { background: #1f2937; color: #fff; }
+        .meta-focus-alert { border-color: #fecaca; border-left-color: #dc2626; }
+        .meta-focus-alert .meta-card-head { background: #fef2f2; color: #b91c1c; }
+        .meta-focus-alert .meta-card-body { color: #991b1b; }
+        .meta-focus-mine { border-color: #c7d2fe; border-left-color: #4f46e5; }
+        .meta-focus-mine .meta-card-head { background: #eef2ff; color: #3730a3; }
         .tat-on-track .tat-arc, .tat-on-track .tat-hand { stroke: #16a34a; }
         .tat-on-track .tat-figure { color: #15803d; }
         .tat-at-risk .tat-arc, .tat-at-risk .tat-hand { stroke: #d97706; }
@@ -224,6 +260,10 @@
             text-transform: uppercase;
             color: #64748b;
         }
+        .itsm-track:has(.tat-breached) { border-color: #fecaca; }
+        .itsm-track:has(.tat-breached) .itsm-track-head { background: #fef2f2; color: #b91c1c; }
+        .itsm-track:has(.tat-at-risk) { border-color: #fde68a; }
+        .itsm-track:has(.tat-at-risk) .itsm-track-head { background: #fffbeb; color: #b45309; }
         .itsm-track-body {
             display: flex;
             gap: 14px;
@@ -284,7 +324,10 @@
         .itsm-mile.alert .itsm-dot { background: #d97706; border-color: #d97706; }
         .itsm-mile.missed .itsm-dot { background: #dc2626; border-color: #dc2626; }
         .itsm-mile.held .itsm-dot { background: #d97706; border-color: #d97706; }
-        .itsm-mile.missed .itsm-mile-label { color: #dc2626; }
+        .itsm-mile.missed .itsm-mile-label,
+        .itsm-mile.missed .itsm-mile-when { color: #b91c1c; font-weight: 700; }
+        .itsm-mile.alert .itsm-mile-label,
+        .itsm-mile.alert .itsm-mile-when { color: #b45309; font-weight: 700; }
         .itsm-path { margin-top: 6px; }
         .itsm-path-rail {
             display: flex;
@@ -372,6 +415,11 @@
             font-weight: 700;
         }
         .action-card-body { padding: 12px; }
+        .action-card-focus {
+            border-color: #ddd6fe;
+            box-shadow: 0 0 0 3px rgba(111, 66, 193, 0.14);
+        }
+        .action-card-focus .action-card-head { background: #f5f3ff; color: #5b21b6; }
         .action-card .form-group { margin-bottom: 0; }
         .audit-note {
             margin: 0 0 10px;
@@ -397,6 +445,9 @@
             font-weight: 700;
             white-space: nowrap;
         }
+        .audit-gap-long { background: #fff7ed; color: #c2410c; }
+        .audit-table tr.audit-latest td { background: #f8fafc; }
+        .audit-table tr.audit-latest td:first-child { box-shadow: inset 3px 0 0 #2f6fed; }
         /* --- Comments, approvals, audit --- */
         .section-title {
             font-size: 14px;
@@ -912,7 +963,62 @@
             }
         }
 
-        document.addEventListener('DOMContentLoaded', itsmShapeTatFacts);
+        function itsmMarkFocus() {
+            var priority = document.querySelector('.badge-priority');
+            var level, cards, acting, actingName, i, head, body, label, value;
+            var facts, row, name, val, track, breached, hot, auditRows, gaps;
+            if (priority) {
+                level = (priority.textContent || '').trim().match(/^P([1-4])\b/);
+                if (level) priority.classList.add('badge-p' + level[1]);
+            }
+            acting = document.querySelector('.acting-name');
+            actingName = acting ? acting.textContent.trim() : '';
+            cards = document.querySelectorAll('.meta-card');
+            for (i = 0; i < cards.length; i++) {
+                head = cards[i].querySelector('.meta-card-head');
+                body = cards[i].querySelector('.meta-card-body');
+                if (!head || !body) continue;
+                label = head.textContent.trim();
+                value = body.textContent.trim();
+                if (label === 'Impact / Urgency' && /high|critical|halted/i.test(value)) {
+                    cards[i].classList.add('meta-focus-alert');
+                }
+                if (label === 'Assignee' && actingName && value.indexOf(actingName) !== -1) {
+                    cards[i].classList.add('meta-focus-mine');
+                }
+            }
+            facts = document.querySelectorAll('.tat-fact');
+            for (i = 0; i < facts.length; i++) {
+                row = facts[i];
+                name = (row.querySelector('dt').textContent || '').trim().toLowerCase();
+                val = (row.querySelector('dd').textContent || '').trim().toLowerCase();
+                track = row.closest ? row.closest('.itsm-track') : null;
+                breached = track && track.querySelector('.tat-breached');
+                hot = track && (breached || track.querySelector('.tat-at-risk'));
+                if (name === 'sla' && /breach|late/.test(val)) row.classList.add('tat-fact-alert');
+                else if (name === 'remaining' && /0 business hours/.test(val) && hot) row.classList.add('tat-fact-alert');
+                else if (name === 'due' && breached) row.classList.add('tat-fact-alert');
+                else if (name === 'warning' && hot) row.classList.add('tat-fact-warn');
+                else if ((name === 'status' || name === 'assigned' || name === 'in progress')
+                    && /not started|awaiting|not yet/.test(val) && hot) row.classList.add('tat-fact-warn');
+            }
+            auditRows = document.querySelectorAll('.audit-table tr');
+            for (i = 0; i < auditRows.length; i++) {
+                if (auditRows[i].querySelector('td')) {
+                    auditRows[i].classList.add('audit-latest');
+                    break;
+                }
+            }
+            gaps = document.querySelectorAll('.audit-gap');
+            for (i = 0; i < gaps.length; i++) {
+                if (/hour|\d+\s*h\b/i.test(gaps[i].textContent || '')) gaps[i].classList.add('audit-gap-long');
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            itsmShapeTatFacts();
+            itsmMarkFocus();
+        });
     </script>
 
 </asp:Content>
@@ -1102,7 +1208,7 @@
                             <div class="section-title">Actions</div>
                             <div class="acting-as">Acting as <%= ActingAsMarkup() %></div>
                             <asp:Panel ID="pnlWorkActions" runat="server" CssClass="action-stack">
-                                <asp:Panel ID="pnlStatusAction" runat="server" CssClass="action-card">
+                                <asp:Panel ID="pnlStatusAction" runat="server" CssClass="action-card action-card-focus">
                                     <div class="action-card-head">Status</div>
                                     <div class="action-card-body">
                                         <div class="action-row">
