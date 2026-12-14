@@ -64,6 +64,7 @@
     <Compile Include="ScenarioRunner.cs" />
     <Compile Include="UrlPolicyTests.cs" />
     <Compile Include="RecipientModeTests.cs" />
+    <Compile Include="MailLogRulesTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

@@ -111,6 +111,16 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblChatCount;
 
+        protected global::System.Web.UI.WebControls.Label lblMailCount;
+
+        protected global::System.Web.UI.WebControls.Label lblMailScope;
+
+        protected global::System.Web.UI.WebControls.Panel pnlMailEmpty;
+
+        protected global::System.Web.UI.WebControls.Label lblMailEmpty;
+
+        protected global::System.Web.UI.WebControls.Repeater rptMail;
+
         protected global::System.Web.UI.WebControls.Panel pnlChatEmpty;
 
         protected global::System.Web.UI.WebControls.Panel pnlChatCompose;

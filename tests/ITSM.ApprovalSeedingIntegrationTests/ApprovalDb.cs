@@ -122,7 +122,9 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 "CREATE TABLE dbo.NotificationQueue (Id int IDENTITY(1,1) PRIMARY KEY, FormSubmissionId int NOT NULL, "
                 + "EscalationLevel int NOT NULL, RecipientEmail nvarchar(256) NOT NULL, RecipientName nvarchar(256) NULL, "
                 + "Subject nvarchar(500) NOT NULL, Body nvarchar(max) NOT NULL, NotificationType nvarchar(20) NOT NULL, "
-                + "Status nvarchar(20) NOT NULL, SourceModule nvarchar(20) NULL)");
+                + "Status nvarchar(20) NOT NULL, ErrorMessage nvarchar(1000) NULL, "
+                + "CreatedOn datetime NOT NULL CONSTRAINT DF_NotificationQueue_CreatedOn DEFAULT (getdate()), "
+                + "SentOn datetime NULL, SourceModule nvarchar(20) NULL)");
 
             // Same disposable RBAC stand-in as AuthorizationIntegrationTests:
             // EF model does not map Role/UserRole; dispatch Gate 1 queries them.

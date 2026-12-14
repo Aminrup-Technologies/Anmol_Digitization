@@ -422,6 +422,17 @@ namespace AnmolDristi.ITSM.UI
             lblChatCount.Text = comments.Count == 0 ? string.Empty : comments.Count.ToString();
             rptComments.DataSource = comments;
             rptComments.DataBind();
+            var mail = dto.MailLog ?? new List<TicketMailLogDto>();
+            pnlMailEmpty.Visible = mail.Count == 0;
+            lblMailEmpty.Text = dto.MailLogShowsAll
+                ? "No mail has been queued for this ticket."
+                : "No mail has been queued in your name.";
+            lblMailScope.Text = dto.MailLogShowsAll
+                ? "Every notice queued for this ticket. The address shown is the queued address. Pending means the row is still waiting for the mail worker."
+                : "Notices queued in your name. The address shown is the queued address. Pending means the row is still waiting for the mail worker.";
+            lblMailCount.Text = mail.Count == 0 ? string.Empty : mail.Count.ToString();
+            rptMail.DataSource = mail;
+            rptMail.DataBind();
             var approvals = dto.Approvals ?? new List<TicketApprovalDto>();
             rptApprovals.Visible = approvals.Count > 0;
             rptApprovals.DataSource = approvals;
@@ -799,6 +810,29 @@ namespace AnmolDristi.ITSM.UI
             }
 
             return hours.ToString("0.#");
+        }
+
+        protected string MailTiming(object sentOnText, object errorMessage)
+        {
+            var sent = Convert.ToString(sentOnText);
+            var error = Convert.ToString(errorMessage);
+            var timing = string.Empty;
+            if (!string.IsNullOrWhiteSpace(sent))
+            {
+                timing = "Sent " + sent.Trim();
+            }
+
+            if (!string.IsNullOrWhiteSpace(error))
+            {
+                if (timing.Length > 0)
+                {
+                    timing += " · ";
+                }
+
+                timing += error.Trim();
+            }
+
+            return timing;
         }
 
         protected bool IsRequesterMessage(object createdByCode)

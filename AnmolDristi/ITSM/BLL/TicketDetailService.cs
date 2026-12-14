@@ -11,6 +11,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data.Entity;
+using System.Data.SqlClient;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
 
@@ -61,6 +62,8 @@ namespace AnmolDristi.ITSM.BLL
         public int? SupportGroupId { get; set; }
         public byte[] RowVersion { get; set; }
         public List<TicketCommentDto> Comments { get; set; }
+        public List<TicketMailLogDto> MailLog { get; set; }
+        public bool MailLogShowsAll { get; set; }
         public List<TicketApprovalDto> Approvals { get; set; }
         public List<TicketAuditLogDto> AuditHistory { get; set; }
         public List<TicketStatusDto> AvailableStatuses { get; set; }
@@ -76,6 +79,35 @@ namespace AnmolDristi.ITSM.BLL
         public DateTime UploadedOn { get; set; }
         public string AttachmentPurpose { get; set; }
         public string UploadedByName { get; set; }
+    }
+
+    public class TicketMailLogDto
+    {
+        public int Id { get; set; }
+        public string RecipientName { get; set; }
+        public string QueuedAddress { get; set; }
+        public string Subject { get; set; }
+        public string BodyText { get; set; }
+        public string Status { get; set; }
+        public string ErrorMessage { get; set; }
+        public string QueuedOnText { get; set; }
+        public string SentOnText { get; set; }
+    }
+
+    /// <summary>
+    /// Column shape for the shared queue read. Names match dbo.NotificationQueue.
+    /// </summary>
+    public class TicketMailQueueRow
+    {
+        public int Id { get; set; }
+        public string RecipientName { get; set; }
+        public string RecipientEmail { get; set; }
+        public string Subject { get; set; }
+        public string Body { get; set; }
+        public string Status { get; set; }
+        public string ErrorMessage { get; set; }
+        public DateTime CreatedOn { get; set; }
+        public DateTime? SentOn { get; set; }
     }
 
     public class TicketCommentDto
@@ -366,7 +398,50 @@ namespace AnmolDristi.ITSM.BLL
                         Name = s.Name
                     })
                     .ToList();
+                LoadMailLog(context, dto, actorCode);
                 return dto;
+            }
+        }
+
+        private static void LoadMailLog(ItsmDbContext context, TicketDetailDto dto, string actorCode)
+        {
+            dto.MailLogShowsAll = ItsmNotificationMailLogRules.SeesEveryNotice(actorCode, dto.AssigneeCode);
+            var actorName = context.UserMasters
+                .AsNoTracking()
+                .Where(u => u.EmployeeCode == actorCode)
+                .Select(u => u.EmployeeName)
+                .FirstOrDefault();
+            var queued = context.Database.SqlQuery<TicketMailQueueRow>(
+                "SELECT Id, RecipientName, RecipientEmail, Subject, Body, Status, ErrorMessage, CreatedOn, SentOn "
+                + "FROM dbo.NotificationQueue "
+                + "WHERE FormSubmissionId = @ticketId AND SourceModule = 'ITSM' "
+                + "ORDER BY CreatedOn, Id",
+                new SqlParameter("@ticketId", dto.Id)).ToList();
+
+            dto.MailLog = new List<TicketMailLogDto>();
+            for (var i = 0; i < queued.Count; i++)
+            {
+                var row = queued[i];
+                if (!dto.MailLogShowsAll
+                    && !ItsmNotificationMailLogRules.IsAddressedTo(row.RecipientName, actorName))
+                {
+                    continue;
+                }
+
+                dto.MailLog.Add(new TicketMailLogDto
+                {
+                    Id = row.Id,
+                    RecipientName = row.RecipientName ?? string.Empty,
+                    QueuedAddress = row.RecipientEmail ?? string.Empty,
+                    Subject = row.Subject ?? string.Empty,
+                    BodyText = ItsmNotificationMailLogRules.ToReadableBody(row.Body),
+                    Status = row.Status ?? string.Empty,
+                    ErrorMessage = row.ErrorMessage ?? string.Empty,
+                    QueuedOnText = row.CreatedOn.ToString("dd-MMM-yyyy HH:mm"),
+                    SentOnText = row.SentOn.HasValue
+                        ? row.SentOn.Value.ToString("dd-MMM-yyyy HH:mm")
+                        : string.Empty
+                });
             }
         }
 

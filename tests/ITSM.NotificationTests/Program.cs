@@ -29,6 +29,7 @@ namespace AnmolDristi.ITSM.NotificationTests
         {
             RunGroup("URL policy", UrlPolicyTests.Run);
             RunGroup("Recipient mode", RecipientModeTests.Run);
+            RunGroup("Mail log", MailLogRulesTests.Run);
             RunGroup("Source, profile and registration", ConfigurationTests.RunStatic);
             RunGroup("Config transforms", ConfigurationTests.RunTransforms);
             RunGroup("Notification scenarios", ScenarioRunner.RunAllDomains);

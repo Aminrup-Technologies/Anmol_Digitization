@@ -310,6 +310,93 @@
         .chat-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
         .chat-compose { border-top: 1px solid #e5e7eb; padding: 10px; background: #f0f2f5; }
         .chat-compose .form-control { margin-bottom: 8px; }
+        .mail-toggle {
+            position: fixed;
+            right: 0;
+            top: 212px;
+            z-index: 10050;
+            border: 0;
+            border-radius: 8px 0 0 8px;
+            background: #1e3a5f;
+            color: #fff;
+            padding: 10px 12px;
+            font-weight: 600;
+            box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.15);
+        }
+        .mail-count {
+            display: inline-block;
+            min-width: 18px;
+            margin-left: 4px;
+            padding: 0 6px;
+            border-radius: 10px;
+            background: #fff;
+            color: #1e3a5f;
+            font-size: 12px;
+        }
+        .mail-count:empty { display: none; }
+        body.chat-open .mail-toggle,
+        body.mail-open .chat-toggle,
+        body.mail-open .mail-toggle { visibility: hidden; }
+        .mail-backdrop {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            z-index: 10040;
+            background: rgba(15, 23, 42, 0.25);
+        }
+        body.mail-open .mail-backdrop { display: block; }
+        .mail-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            z-index: 10050;
+            display: flex;
+            flex-direction: column;
+            width: 400px;
+            max-width: 100%;
+            height: 100%;
+            background: #fff;
+            box-shadow: -8px 0 24px rgba(15, 23, 42, 0.18);
+            transform: translateX(100%);
+            transition: transform 220ms ease;
+        }
+        body.mail-open .mail-drawer { transform: translateX(0); }
+        .mail-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 14px 16px;
+            background: #1e3a5f;
+            color: #fff;
+        }
+        .mail-head h4 { margin: 0; font-size: 16px; color: #fff; }
+        .mail-head p { margin: 2px 0 0; font-size: 12px; color: #dbe7f5; }
+        .mail-close {
+            border: 0;
+            background: transparent;
+            color: #fff;
+            font-size: 22px;
+            line-height: 1;
+        }
+        .mail-thread {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+            background: #f8fafc;
+        }
+        .mail-empty { color: #64748b; font-size: 13px; text-align: center; padding: 24px 8px; }
+        .mail-card {
+            margin-bottom: 10px;
+            padding: 10px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fff;
+        }
+        .mail-subject { font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
+        .mail-meta { font-size: 11px; color: #64748b; margin-bottom: 6px; word-break: break-word; }
+        .mail-extra:empty { display: none; }
+        .mail-body { font-size: 13px; white-space: pre-wrap; word-break: break-word; color: #0f172a; }
 
         /* Phone + phablet (covers 360×800, 390×844, 430×932) */
         @media (max-width: 767px) {
@@ -352,12 +439,17 @@
                 height: 92vh;
                 border-radius: 4px;
             }
-            .chat-drawer {
+            .chat-drawer,
+            .mail-drawer {
                 width: 100%;
             }
             .chat-toggle {
                 top: auto;
                 bottom: 16px;
+            }
+            .mail-toggle {
+                top: auto;
+                bottom: 64px;
             }
             .audit-table {
                 display: block;
@@ -372,7 +464,8 @@
             .ticket-meta {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
-            .chat-drawer {
+            .chat-drawer,
+            .mail-drawer {
                 width: 360px;
             }
             .attach-card {
@@ -433,12 +526,21 @@
 
         function itsmToggleChat(forceOpen) {
             var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains('chat-open'));
+            if (open) document.body.classList.remove('mail-open');
             if (open) document.body.classList.add('chat-open');
             else document.body.classList.remove('chat-open');
             if (open) {
                 var thread = document.getElementById('itsmChatThread');
                 if (thread) thread.scrollTop = thread.scrollHeight;
             }
+            return false;
+        }
+
+        function itsmToggleMail(forceOpen) {
+            var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains('mail-open'));
+            if (open) document.body.classList.remove('chat-open');
+            if (open) document.body.classList.add('mail-open');
+            else document.body.classList.remove('mail-open');
             return false;
         }
 
@@ -776,6 +878,10 @@
                             <i class="fa fa-comments"></i> Conversation
                             <asp:Label ID="lblChatCount" runat="server" CssClass="chat-count" />
                         </button>
+                        <button type="button" class="mail-toggle" onclick="return itsmToggleMail();">
+                            <i class="fa fa-envelope"></i> Mail
+                            <asp:Label ID="lblMailCount" runat="server" CssClass="mail-count" />
+                        </button>
                         <div class="chat-backdrop" onclick="return itsmToggleChat(false);"></div>
                         <div class="chat-drawer">
                             <div class="chat-head">
@@ -813,6 +919,37 @@
                                     CssClass="btn btn-primary btn-sm" style="margin-top: 8px;"
                                     OnClick="btnAddComment_Click" />
                             </asp:Panel>
+                        </div>
+
+                        <div class="mail-backdrop" onclick="return itsmToggleMail(false);"></div>
+                        <div class="mail-drawer">
+                            <div class="mail-head">
+                                <div>
+                                    <h4>Mail</h4>
+                                    <p><asp:Label ID="lblMailScope" runat="server" /></p>
+                                </div>
+                                <button type="button" class="mail-close" onclick="return itsmToggleMail(false);" aria-label="Close mail">&times;</button>
+                            </div>
+                            <div class="mail-thread" id="itsmMailThread">
+                                <asp:Panel ID="pnlMailEmpty" runat="server" CssClass="mail-empty" Visible="false">
+                                    <asp:Label ID="lblMailEmpty" runat="server" />
+                                </asp:Panel>
+                                <asp:Repeater ID="rptMail" runat="server">
+                                    <ItemTemplate>
+                                        <div class="mail-card">
+                                            <div class="mail-subject"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Subject"))) %></div>
+                                            <div class="mail-meta">
+                                                <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("RecipientName"))) %>
+                                                &#183; Queued address <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedAddress"))) %>
+                                                &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Status"))) %>
+                                                &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedOnText"))) %>
+                                            </div>
+                                            <div class="mail-extra mail-meta"><%# System.Web.HttpUtility.HtmlEncode(MailTiming(Eval("SentOnText"), Eval("ErrorMessage"))) %></div>
+                                            <div class="mail-body"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("BodyText"))) %></div>
+                                        </div>
+                                    </ItemTemplate>
+                                </asp:Repeater>
+                            </div>
                         </div>
 
                         <!-- Approvals -->

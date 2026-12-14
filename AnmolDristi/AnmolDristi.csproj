@@ -1631,6 +1631,7 @@
     <Compile Include="ITSM\BLL\ItsmNotification.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationUrlRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationRecipientRules.cs" />
+    <Compile Include="ITSM\BLL\ItsmNotificationMailLogRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalConfigurationService.cs" />
     <Compile Include="ITSM\BLL\CategoryAdministrationService.cs" />
     <Compile Include="ITSM\BLL\SupportMappingAdminService.cs" />
