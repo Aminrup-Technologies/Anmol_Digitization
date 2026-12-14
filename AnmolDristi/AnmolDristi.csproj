@@ -1572,6 +1572,7 @@
     <Compile Include="DAL\VmsVisitorManagementRepository.cs" />
     <Compile Include="DAL\VmsGateScannerRepository.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestType.cs" />
+    <Compile Include="ITSM\DAL\Entities\RequestTypeTaxonomyAvailability.cs" />
     <Compile Include="ITSM\DAL\Entities\Category.cs" />
     <Compile Include="ITSM\DAL\Entities\SubCategory.cs" />
     <Compile Include="ITSM\DAL\Entities\Item.cs" />
@@ -1663,6 +1664,8 @@
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
     <Compile Include="ITSM\BLL\TicketClosureService.cs" />
     <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
+    <Compile Include="ITSM\BLL\TaxonomyAvailabilityRules.cs" />
+    <Compile Include="ITSM\BLL\TaxonomyAvailabilityAdminService.cs" />
     <Compile Include="ITSM\BLL\ApprovalSeedingRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalPendingSelectionRules.cs" />
     <Compile Include="ITSM\BLL\ImpersonationAuditRules.cs" />

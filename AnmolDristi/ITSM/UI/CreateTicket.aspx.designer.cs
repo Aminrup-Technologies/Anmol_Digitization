@@ -46,5 +46,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Button btnReset;
 
         protected global::System.Web.UI.WebControls.HiddenField hfCategoryData;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfTaxonomyAvailability;
     }
 }

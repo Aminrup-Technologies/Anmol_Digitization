@@ -527,11 +527,13 @@
     </div>
 
     <asp:HiddenField ID="hfCategoryData" runat="server" />
+    <asp:HiddenField ID="hfTaxonomyAvailability" runat="server" />
 
     <script type="text/javascript">
         var ITSM = ITSM || {};
         ITSM.CreateTicket = (function () {
             var _catData = [];
+            var _availability = null;
             var _submitting = false;
             var _el = {
                 catCards: '<%= categoryCards.ClientID %>',
@@ -542,6 +544,7 @@
                 hfImpact: '<%= hfSelectedImpactId.ClientID %>',
                 hfUrgency: '<%= hfSelectedUrgencyId.ClientID %>',
                 hfRt: '<%= hfSelectedRequestTypeId.ClientID %>',
+                hfTaxonomy: '<%= hfTaxonomyAvailability.ClientID %>',
                 title: '<%= txtTitle.ClientID %>',
                 impactBtns: '<%= impactButtons.ClientID %>',
                 urgencyBtns: '<%= urgencyButtons.ClientID %>',
@@ -552,6 +555,10 @@
                 var raw = document.getElementById('<%= hfCategoryData.ClientID %>');
                 if (raw && raw.value) {
                     try { _catData = JSON.parse(raw.value); } catch (e) { _catData = []; }
+                }
+                var tax = document.getElementById(_el.hfTaxonomy);
+                if (tax && tax.value) {
+                    try { _availability = JSON.parse(tax.value); } catch (e) { _availability = null; }
                 }
                 attachHandlers();
                 applySemanticStyles();
@@ -605,7 +612,113 @@
             function onRequestTypeSelect(id) {
                 document.getElementById(_el.hfRt).value = id;
                 selectOptionCards(_el.rtCards, id);
+                applyAvailability(id);
                 refreshTitle();
+            }
+
+            function availabilityFor(requestTypeId) {
+                if (!_availability || !_availability.length) return null;
+                for (var i = 0; i < _availability.length; i++) {
+                    if (parseInt(_availability[i].RequestTypeId, 10) === requestTypeId) {
+                        return _availability[i];
+                    }
+                }
+                return null;
+            }
+
+            function scopeRows(requestTypeId, parentId) {
+                var entry = availabilityFor(requestTypeId);
+                if (!entry || !entry.Scope) return null;
+                var rows = [];
+                for (var i = 0; i < entry.Scope.length; i++) {
+                    if (entry.Scope[i].ParentId === parentId) rows.push(entry.Scope[i]);
+                }
+                return rows.length === 0 ? null : rows;
+            }
+
+            function categoryAllowed(requestTypeId, parentId, categoryId) {
+                var rows = scopeRows(requestTypeId, parentId);
+                if (!rows) return true;
+                for (var i = 0; i < rows.length; i++) {
+                    if (rows[i].CategoryId === categoryId) return true;
+                }
+                return false;
+            }
+
+            function itemAllowed(requestTypeId, parentId, categoryId, itemId) {
+                var rows = scopeRows(requestTypeId, parentId);
+                if (!rows) return true;
+                var listed = false;
+                for (var i = 0; i < rows.length; i++) {
+                    if (rows[i].CategoryId !== categoryId) continue;
+                    if (!rows[i].ItemId) return true;
+                    listed = true;
+                    if (rows[i].ItemId === itemId) return true;
+                }
+                return !listed;
+            }
+
+            function clearCategorySelection() {
+                document.getElementById(_el.hfCat).value = '';
+                document.getElementById(_el.hfSub).value = '';
+                document.getElementById(_el.hfItem).value = '';
+                selectOptionCards(_el.catCards, 0);
+                var subDdl = document.getElementById('ddlSubCategoryClient');
+                if (subDdl) subDdl.innerHTML = '<option value="">-- Select Category --</option>';
+                var itemDdl = document.getElementById('ddlItemClient');
+                if (itemDdl) itemDdl.innerHTML = '<option value="">-- Select Sub-Category (optional) --</option>';
+                lockSection('secSubCategory');
+                lockSection('secItem');
+            }
+
+            function applyAvailability(id) {
+                var entry = availabilityFor(id);
+                if (!_availability) return;
+                var allowed = entry && entry.Parents ? entry.Parents : [];
+                var allowedSet = {};
+                for (var i = 0; i < allowed.length; i++) allowedSet[String(allowed[i])] = true;
+                var container = document.getElementById(_el.catCards);
+                if (!container) return;
+                var cards = container.querySelectorAll('.itsm-ct__option');
+                var current = document.getElementById(_el.hfCat).value;
+                var currentOk = false;
+                for (var j = 0; j < cards.length; j++) {
+                    var cid = cards[j].getAttribute('data-id');
+                    var show = !!allowedSet[cid];
+                    cards[j].style.display = show ? '' : 'none';
+                    if (show && cid === current) currentOk = true;
+                }
+                if (current && !currentOk) {
+                    clearCategorySelection();
+                    return;
+                }
+                if (!current || !currentOk) return;
+                var parentId = parseInt(current, 10);
+                var subVal = document.getElementById(_el.hfSub).value;
+                var subId = subVal ? parseInt(subVal, 10) : 0;
+                if (subId && !categoryAllowed(id, parentId, subId)) {
+                    document.getElementById(_el.hfSub).value = '';
+                    document.getElementById(_el.hfItem).value = '';
+                    subId = 0;
+                }
+                populateSubCategories(parentId);
+                var subDdl = document.getElementById('ddlSubCategoryClient');
+                if (subId && subDdl) subDdl.value = String(subId);
+                if (!subId) {
+                    document.getElementById(_el.hfItem).value = '';
+                    lockSection('secItem');
+                    return;
+                }
+                var itemVal = document.getElementById(_el.hfItem).value;
+                var itemId = itemVal ? parseInt(itemVal, 10) : 0;
+                if (itemId && !itemAllowed(id, parentId, subId, itemId)) {
+                    document.getElementById(_el.hfItem).value = '';
+                    itemId = 0;
+                }
+                unlockSection('secItem');
+                populateItems(subId);
+                var itemDdl = document.getElementById('ddlItemClient');
+                if (itemId && itemDdl) itemDdl.value = String(itemId);
             }
 
             function onCategoryClick(categoryId) {
@@ -623,10 +736,12 @@
             function populateSubCategories(catId) {
                 var ddl = document.getElementById('ddlSubCategoryClient');
                 ddl.innerHTML = '<option value="">-- Select Category --</option>';
+                var requestTypeId = parseInt(document.getElementById(_el.hfRt).value, 10) || 0;
                 for (var i = 0; i < _catData.length; i++) {
                     if (_catData[i].Id === catId) {
                         var subs = _catData[i].SubCategories || [];
                         for (var j = 0; j < subs.length; j++) {
+                            if (!categoryAllowed(requestTypeId, catId, subs[j].Id)) continue;
                             var o = document.createElement('option');
                             o.value = subs[j].Id; o.text = subs[j].Name;
                             ddl.appendChild(o);
@@ -659,7 +774,10 @@
                         for (var j = 0; j < subs.length; j++) {
                             if (subs[j].Id === subId) {
                                 var items = subs[j].Items || [];
+                                var requestTypeId = parseInt(document.getElementById(_el.hfRt).value, 10) || 0;
+                                var parentId = parseInt(document.getElementById(_el.hfCat).value, 10) || 0;
                                 for (var k = 0; k < items.length; k++) {
+                                    if (!itemAllowed(requestTypeId, parentId, subId, items[k].Id)) continue;
                                     var o = document.createElement('option');
                                     o.value = items[k].Id; o.text = items[k].Name;
                                     ddl.appendChild(o);
@@ -763,6 +881,8 @@
                 if (urgencyVal) {
                     selectBtnGroup(_el.urgencyBtns, _el.hfUrgency, parseInt(urgencyVal, 10));
                 }
+
+                if (rtVal) applyAvailability(parseInt(rtVal, 10));
             }
 
             function selectOptionCards(containerId, id) {

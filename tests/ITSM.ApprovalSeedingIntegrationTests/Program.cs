@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
@@ -30,6 +31,9 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 SrFlagsDisabledStillCreatesTwoRows();
                 CrFlagsDisabledCreatesOnlyItHeadRow();
                 HiddenChangeRequestIsRejectedAndOmittedFromCreateList();
+                MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory();
+                AdminParentSplitSaveHidesUnmappedRequestType();
+                SharedParentKeepsDifferentItems();
                 MissingReportingManagerRollsBack();
                 MissingActiveItHeadRollsBack();
                 IrFlagsDisabledCreatesNoApprovalRows();
@@ -177,6 +181,311 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 && caught != null
                 && ApprovalDb.CountTickets() == ticketsBefore,
                 "CR hidden on create → omitted from the list, submit refused, no ticket written");
+        }
+
+        private static void MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.AddUnmappedCategory();
+            ApprovalDb.AddParentAvailability(ApprovalDb.RequestTypeSr, 1);
+
+            var types = new TicketMasterDataService().GetRequestTypes();
+            var showsIr = false;
+            var showsSr = false;
+            var showsCr = false;
+            foreach (var type in types)
+            {
+                if (type.Id == ApprovalDb.RequestTypeIr) showsIr = true;
+                if (type.Id == ApprovalDb.RequestTypeSr) showsSr = true;
+                if (type.Id == ApprovalDb.RequestTypeCr) showsCr = true;
+            }
+
+            var master = new TicketMasterDataService();
+            var hiddenIr = master.ValidateMasterDataIds(1, 1, ApprovalDb.RequestTypeIr);
+            var visibleSr = master.ValidateMasterDataIds(1, 1, ApprovalDb.RequestTypeSr);
+            var wrongParent = master.ValidateHierarchy(2, 2, null, ApprovalDb.RequestTypeSr);
+            var rightParent = master.ValidateHierarchy(1, 1, null, ApprovalDb.RequestTypeSr);
+            var ticketsBefore = ApprovalDb.CountTickets();
+            Exception rejectedCategory = null;
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "SR wrong parent",
+                    "Must not be created",
+                    2, 2, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                rejectedCategory = ex;
+            }
+
+            var created = new TicketService().CreateTicket(
+                ApprovalDb.Requester,
+                ApprovalDb.RequestTypeSr,
+                "SR mapped parent",
+                "Allowed parent",
+                1, 1, null, 1, 1);
+
+            Expect(
+                showsSr && !showsIr && !showsCr
+                && !hiddenIr.IsValid
+                && visibleSr.IsValid
+                && !wrongParent.IsValid
+                && rightParent.IsValid
+                && rejectedCategory != null
+                && rejectedCategory.Message == TaxonomyAvailabilityRules.InvalidRequestTypeTaxonomyMessage
+                && ApprovalDb.CountTickets() == ticketsBefore + 1
+                && created > 0,
+                "SR parent mapping → IR hidden, other parent refused, mapped parent created");
+        }
+
+        private static void AdminParentSplitSaveHidesUnmappedRequestType()
+        {
+            ApprovalDb.ResetData();
+            var service = new TaxonomyAvailabilityAdminService();
+            var saved = service.SaveParentAvailability(new List<TaxonomyParentAssignment>
+            {
+                Assignment(ApprovalDb.RequestTypeSr, 1, true),
+                Assignment(ApprovalDb.RequestTypeIr, 1, false),
+                Assignment(ApprovalDb.RequestTypeCr, 1, false)
+            }, ApprovalDb.Requester);
+
+            var showsIr = false;
+            var showsSr = false;
+            var showsCr = false;
+            foreach (var type in new TicketMasterDataService().GetRequestTypes())
+            {
+                if (type.Id == ApprovalDb.RequestTypeIr) showsIr = true;
+                if (type.Id == ApprovalDb.RequestTypeSr) showsSr = true;
+                if (type.Id == ApprovalDb.RequestTypeCr) showsCr = true;
+            }
+
+            var matrix = service.GetMatrix();
+            var srOn = CellAvailable(matrix, ApprovalDb.RequestTypeSr, 1);
+            var irOff = !CellAvailable(matrix, ApprovalDb.RequestTypeIr, 1);
+            var listsHiddenCr = false;
+            foreach (var row in matrix.RequestTypes)
+            {
+                if (row.RequestTypeId == ApprovalDb.RequestTypeCr && !row.IsVisibleOnCreate)
+                {
+                    listsHiddenCr = true;
+                }
+            }
+
+            var cleared = service.SaveParentAvailability(new List<TaxonomyParentAssignment>
+            {
+                Assignment(ApprovalDb.RequestTypeSr, 1, false),
+                Assignment(ApprovalDb.RequestTypeIr, 1, false),
+                Assignment(ApprovalDb.RequestTypeCr, 1, false)
+            }, ApprovalDb.Requester);
+            var activeParents = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE SubCategoryId IS NULL AND ItemId IS NULL AND IsActive = 1");
+            var showsIrAfter = false;
+            var showsSrAfter = false;
+            foreach (var type in new TicketMasterDataService().GetRequestTypes())
+            {
+                if (type.Id == ApprovalDb.RequestTypeIr) showsIrAfter = true;
+                if (type.Id == ApprovalDb.RequestTypeSr) showsSrAfter = true;
+            }
+
+            var restored = service.SaveParentAvailability(new List<TaxonomyParentAssignment>
+            {
+                Assignment(ApprovalDb.RequestTypeSr, 1, true)
+            }, ApprovalDb.Requester);
+            var activeParentRows = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND SubCategoryId IS NULL AND ItemId IS NULL AND IsActive = 1");
+            var storedParentRows = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND SubCategoryId IS NULL AND ItemId IS NULL");
+
+            ApprovalDb.Exec(
+                "INSERT itsm.MST_RequestTypeTaxonomyAvailability "
+                + "(RequestTypeId, CategoryId, SubCategoryId, IsActive, CreatedOn) "
+                + "VALUES (" + ApprovalDb.RequestTypeSr + ", 1, 1, 1, GETDATE())");
+            var parentCleared = service.SaveParentAvailability(new List<TaxonomyParentAssignment>
+            {
+                Assignment(ApprovalDb.RequestTypeSr, 1, false)
+            }, ApprovalDb.Requester);
+            var specificStillActive = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND SubCategoryId = 1 AND IsActive = 1");
+            var parentsAfterSpecific = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE SubCategoryId IS NULL AND ItemId IS NULL AND IsActive = 1");
+            var refused = service.SaveParentAvailability(new List<TaxonomyParentAssignment>
+            {
+                Assignment(ApprovalDb.RequestTypeSr, 99, true)
+            }, ApprovalDb.Requester);
+            var activeParentRowsAfterRefuse = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND SubCategoryId IS NULL AND ItemId IS NULL AND IsActive = 1");
+
+            Expect(
+                saved.Succeeded
+                && showsSr && !showsIr && !showsCr
+                && srOn && irOff && listsHiddenCr
+                && cleared.Succeeded
+                && activeParents == 0
+                && showsIrAfter && showsSrAfter
+                && restored.Succeeded
+                && activeParentRows == 1
+                && storedParentRows == 1
+                && parentCleared.Succeeded
+                && specificStillActive == 1
+                && parentsAfterSpecific == 0
+                && !refused.Succeeded
+                && activeParentRowsAfterRefuse == 0,
+                "Admin parent split → SR only, category row kept, clear restores the shared list, unknown parent refused");
+        }
+
+        private static void SharedParentKeepsDifferentItems()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.Exec(
+                "SET IDENTITY_INSERT itsm.MST_Item ON; "
+                + "INSERT itsm.MST_Item (Id, SubCategoryId, Name, SortOrder, IsActive) VALUES "
+                + "(1, 1, N'Scroll', 1, 1), (2, 1, N'Click', 2, 1); "
+                + "SET IDENTITY_INSERT itsm.MST_Item OFF;");
+
+            var service = new TaxonomyAvailabilityAdminService();
+            var saved = service.SaveCatalog(new List<TaxonomyParentSelection>
+            {
+                ParentSelection(ApprovalDb.RequestTypeSr, 1, true, Leaf(1, 1, true), Leaf(1, 2, false)),
+                ParentSelection(ApprovalDb.RequestTypeIr, 1, true, Leaf(1, 1, false), Leaf(1, 2, true))
+            }, ApprovalDb.Requester);
+
+            var master = new TicketMasterDataService();
+            var srScroll = master.ValidateHierarchy(1, 1, 1, ApprovalDb.RequestTypeSr);
+            var srClick = master.ValidateHierarchy(1, 1, 2, ApprovalDb.RequestTypeSr);
+            var irClick = master.ValidateHierarchy(1, 1, 2, ApprovalDb.RequestTypeIr);
+            var irScroll = master.ValidateHierarchy(1, 1, 1, ApprovalDb.RequestTypeIr);
+            var srOptional = master.ValidateHierarchy(1, 1, null, ApprovalDb.RequestTypeSr);
+            var catalog = master.GetEnforcedParentCategoriesByRequestType();
+
+            var opened = service.SaveCatalog(new List<TaxonomyParentSelection>
+            {
+                ParentSelection(ApprovalDb.RequestTypeSr, 1, true, Leaf(1, 1, true), Leaf(1, 2, true))
+            }, ApprovalDb.Requester);
+            var parentRows = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND SubCategoryId IS NULL AND ItemId IS NULL AND IsActive = 1");
+            var itemRows = ApprovalDb.Scalar(
+                "SELECT COUNT(*) FROM itsm.MST_RequestTypeTaxonomyAvailability "
+                + "WHERE RequestTypeId = " + ApprovalDb.RequestTypeSr
+                + " AND ItemId IS NOT NULL AND IsActive = 1");
+            var srClickAfterOpen = master.ValidateHierarchy(1, 1, 2, ApprovalDb.RequestTypeSr);
+            var irScrollStillBlocked = master.ValidateHierarchy(1, 1, 1, ApprovalDb.RequestTypeIr);
+
+            Expect(
+                saved.Succeeded
+                && srScroll.IsValid && !srClick.IsValid
+                && irClick.IsValid && !irScroll.IsValid
+                && srOptional.IsValid
+                && ScopeHasItem(catalog, ApprovalDb.RequestTypeSr, 1, 1)
+                && !ScopeHasItem(catalog, ApprovalDb.RequestTypeSr, 1, 2)
+                && ScopeHasItem(catalog, ApprovalDb.RequestTypeIr, 1, 2)
+                && opened.Succeeded
+                && parentRows == 1
+                && itemRows == 0
+                && srClickAfterOpen.IsValid
+                && !irScrollStillBlocked.IsValid,
+                "Shared parent → SR and IR keep different items, ticking every item returns that request type to the whole parent");
+        }
+
+        private static TaxonomyParentSelection ParentSelection(
+            int requestTypeId,
+            int categoryId,
+            bool isAvailable,
+            params TaxonomyLeafSelection[] leaves)
+        {
+            return new TaxonomyParentSelection
+            {
+                RequestTypeId = requestTypeId,
+                CategoryId = categoryId,
+                IsAvailable = isAvailable,
+                Leaves = new List<TaxonomyLeafSelection>(leaves)
+            };
+        }
+
+        private static TaxonomyLeafSelection Leaf(int subCategoryId, int itemId, bool isSelected)
+        {
+            return new TaxonomyLeafSelection
+            {
+                SubCategoryId = subCategoryId,
+                ItemId = itemId,
+                IsSelected = isSelected
+            };
+        }
+
+        private static bool ScopeHasItem(
+            List<RequestTypeTaxonomyClientDto> catalog,
+            int requestTypeId,
+            int categoryId,
+            int itemId)
+        {
+            if (catalog == null)
+            {
+                return false;
+            }
+
+            foreach (var entry in catalog)
+            {
+                if (entry.RequestTypeId != requestTypeId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    || entry.Scope == null)
+                {
+                    continue;
+                }
+
+                foreach (var row in entry.Scope)
+                {
+                    if (row.ParentId == 1 && row.CategoryId == categoryId && row.ItemId == itemId)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static TaxonomyParentAssignment Assignment(int requestTypeId, int categoryId, bool isAvailable)
+        {
+            return new TaxonomyParentAssignment
+            {
+                RequestTypeId = requestTypeId,
+                CategoryId = categoryId,
+                IsAvailable = isAvailable
+            };
+        }
+
+        private static bool CellAvailable(TaxonomyAvailabilityMatrix matrix, int requestTypeId, int categoryId)
+        {
+            foreach (var row in matrix.RequestTypes)
+            {
+                if (row.RequestTypeId != requestTypeId)
+                {
+                    continue;
+                }
+
+                foreach (var cell in row.Cells)
+                {
+                    if (cell.CategoryId == categoryId)
+                    {
+                        return cell.IsAvailable;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static void MissingReportingManagerRollsBack()

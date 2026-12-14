@@ -76,6 +76,12 @@ namespace AnmolDristi.ITSM.DAL
 
         public DbSet<Item> Items { get; set; }
 
+        /// <summary>
+        /// TAX-DISP-1 / C5. Empty until availability rows are configured.
+        /// Does not drive Support Group routing.
+        /// </summary>
+        public DbSet<RequestTypeTaxonomyAvailability> RequestTypeTaxonomyAvailability { get; set; }
+
         public DbSet<Impact> Impacts { get; set; }
 
         public DbSet<Urgency> Urgencies { get; set; }

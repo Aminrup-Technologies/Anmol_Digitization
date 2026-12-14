@@ -160,6 +160,17 @@ namespace AnmolDristi.ITSM.BLL
                                 + requestTypeId);
                         }
 
+                        var availability = TicketMasterDataService.ValidateParentAvailability(
+                            context,
+                            requestType.Id,
+                            categoryId,
+                            subCategoryId,
+                            itemId);
+                        if (!availability.IsValid)
+                        {
+                            throw new InvalidOperationException(availability.Error);
+                        }
+
                         var priorityId = _priorityService.CalculatePriorityId(impactId, urgencyId);
                         var createdOn = DateTime.Now;
 

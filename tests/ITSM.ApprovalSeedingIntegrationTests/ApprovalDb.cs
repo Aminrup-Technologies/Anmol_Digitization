@@ -187,7 +187,8 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
         public static void ResetData()
         {
             Exec(
-                "DELETE FROM dbo.NotificationQueue; DELETE FROM itsm.TicketApprovals; "
+                "DELETE FROM dbo.NotificationQueue; DELETE FROM itsm.MST_RequestTypeTaxonomyAvailability; "
+                + "DELETE FROM itsm.TicketApprovals; "
                 + "DELETE FROM itsm.TicketAuditLog; DELETE FROM itsm.TicketSlaClock; DELETE FROM itsm.Tickets;");
         }
 
@@ -206,6 +207,28 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 new SqlParameter("@m", requiresManager),
                 new SqlParameter("@h", requiresItHead),
                 new SqlParameter("@id", requestTypeId));
+        }
+
+        public static void AddUnmappedCategory()
+        {
+            Exec(
+                "SET IDENTITY_INSERT itsm.MST_Category ON; "
+                + "IF NOT EXISTS (SELECT 1 FROM itsm.MST_Category WHERE Id = 2) "
+                + "INSERT itsm.MST_Category (Id, Name, SortOrder, IsActive) VALUES (2, N'Unmapped', 2, 1); "
+                + "SET IDENTITY_INSERT itsm.MST_Category OFF; "
+                + "SET IDENTITY_INSERT itsm.MST_SubCategory ON; "
+                + "IF NOT EXISTS (SELECT 1 FROM itsm.MST_SubCategory WHERE Id = 2) "
+                + "INSERT itsm.MST_SubCategory (Id, CategoryId, Name, SortOrder, IsActive) VALUES (2, 2, N'Other', 2, 1); "
+                + "SET IDENTITY_INSERT itsm.MST_SubCategory OFF;");
+        }
+
+        public static void AddParentAvailability(int requestTypeId, int categoryId)
+        {
+            Exec(
+                "INSERT itsm.MST_RequestTypeTaxonomyAvailability (RequestTypeId, CategoryId, IsActive, CreatedOn) "
+                + "VALUES (@rt, @cat, 1, GETDATE())",
+                new SqlParameter("@rt", requestTypeId),
+                new SqlParameter("@cat", categoryId));
         }
 
         public static void SetRequestTypeVisibleOnCreate(int requestTypeId, bool visible)

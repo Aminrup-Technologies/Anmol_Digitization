@@ -135,9 +135,19 @@ namespace AnmolDristi.ITSM.UI
                     itemId = itemIdParsed;
                 }
 
+                int requestTypeId;
+                if (!int.TryParse(hfSelectedRequestTypeId.Value, out requestTypeId))
+                {
+                    diag.FailStage(new InvalidOperationException("RequestType parse failed"));
+                    System.Diagnostics.Trace.TraceWarning(diag.GetSummary());
+                    RestoreSubmitButton();
+                    ShowMessage("Please select a valid request type.", false);
+                    return;
+                }
+
                 var masterService = new TicketMasterDataService();
                 var hierarchyResult = masterService.ValidateHierarchy(
-                    categoryId, subCategoryId, itemId);
+                    categoryId, subCategoryId, itemId, requestTypeId);
 
                 if (!hierarchyResult.IsValid)
                 {
@@ -151,16 +161,6 @@ namespace AnmolDristi.ITSM.UI
 
                 // ── Master-data validation ───────────────────────────────────
                 diag.BeginStage("ValidateMasterDataIds");
-                int requestTypeId;
-                if (!int.TryParse(hfSelectedRequestTypeId.Value, out requestTypeId))
-                {
-                    diag.FailStage(new InvalidOperationException("RequestType parse failed"));
-                    System.Diagnostics.Trace.TraceWarning(diag.GetSummary());
-                    RestoreSubmitButton();
-                    ShowMessage("Please select a valid request type.", false);
-                    return;
-                }
-
                 var masterDataResult = masterService.ValidateMasterDataIds(
                     impactId, urgencyId, requestTypeId);
 
@@ -289,6 +289,10 @@ namespace AnmolDristi.ITSM.UI
 
             RenderCategoryCards(categories, selectedCategoryId);
             RenderRequestTypeCards(masterService.GetRequestTypes(), selectedRequestTypeId);
+            var availability = masterService.GetEnforcedParentCategoriesByRequestType();
+            hfTaxonomyAvailability.Value = availability == null
+                ? string.Empty
+                : _serializer.Serialize(availability);
             BindImpacts(masterService.GetImpacts(), selectedImpactId);
             BindUrgencies(masterService.GetUrgencies(), selectedUrgencyId);
         }

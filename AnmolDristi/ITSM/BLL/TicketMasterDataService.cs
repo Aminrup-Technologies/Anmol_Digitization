@@ -26,6 +26,35 @@ using AnmolDristi.ITSM.DAL;
 
 namespace AnmolDristi.ITSM.BLL
 {
+    public class ActiveTaxonomyScopeRow
+    {
+        public int RequestTypeId { get; set; }
+
+        public int ParentId { get; set; }
+
+        public int? SubCategoryId { get; set; }
+
+        public int? ItemId { get; set; }
+    }
+
+    public class TaxonomyScopeClientDto
+    {
+        public int ParentId { get; set; }
+
+        public int CategoryId { get; set; }
+
+        public int ItemId { get; set; }
+    }
+
+    public class RequestTypeTaxonomyClientDto
+    {
+        public string RequestTypeId { get; set; }
+
+        public int[] Parents { get; set; }
+
+        public TaxonomyScopeClientDto[] Scope { get; set; }
+    }
+
     // ====================================================================
     // Presentation DTOs for the category/subcategory/item hierarchy.
     // These are projection DTOs — not EF entities.
@@ -221,7 +250,12 @@ namespace AnmolDristi.ITSM.BLL
         {
             using (var context = new ItsmDbContext())
             {
-                return context.RequestTypes.AsNoTracking()
+                var enforced = TaxonomyAvailabilityIsEnforced(context);
+                var mappedRequestTypeIds = enforced
+                    ? RequestTypeIdsWithParentCategory(context)
+                    : null;
+
+                var types = context.RequestTypes.AsNoTracking()
                     .Where(r => r.IsActive && r.IsVisibleOnCreate)
                     .OrderBy(r => r.Name)
                     .Select(r => new TicketLookupItemDto
@@ -230,6 +264,13 @@ namespace AnmolDristi.ITSM.BLL
                         Name = r.Code + " - " + r.Name
                     })
                     .ToList();
+
+                if (!enforced)
+                {
+                    return types;
+                }
+
+                return types.Where(type => mappedRequestTypeIds.Contains(type.Id)).ToList();
             }
         }
 
@@ -330,6 +371,236 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
+        /// Structural hierarchy check, then TAX-DISP-1 / C5 when any availability
+        /// row is active. An empty availability catalog keeps the shared masters.
+        /// </summary>
+        public HierarchyValidationResult ValidateHierarchy(
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            int requestTypeId)
+        {
+            var structural = ValidateHierarchy(categoryId, subCategoryId, itemId);
+            if (!structural.IsValid)
+            {
+                return structural;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                return ValidateParentAvailability(
+                    context, requestTypeId, categoryId, subCategoryId, itemId);
+            }
+        }
+
+        /// <summary>
+        /// Request-type catalog for Create Ticket. Null while the availability
+        /// catalog is empty, so the page keeps one shared list. A parent with
+        /// no scope rows keeps every category and item under it.
+        /// </summary>
+        public List<RequestTypeTaxonomyClientDto> GetEnforcedParentCategoriesByRequestType()
+        {
+            using (var context = new ItsmDbContext())
+            {
+                if (!TaxonomyAvailabilityIsEnforced(context))
+                {
+                    return null;
+                }
+
+                return BuildClientCatalog(LoadActiveScope(context));
+            }
+        }
+
+        internal static List<RequestTypeTaxonomyClientDto> BuildClientCatalog(
+            List<ActiveTaxonomyScopeRow> rows)
+        {
+            var result = new List<RequestTypeTaxonomyClientDto>();
+            var requestTypeIds = new List<int>();
+            foreach (var row in rows)
+            {
+                if (!requestTypeIds.Contains(row.RequestTypeId))
+                {
+                    requestTypeIds.Add(row.RequestTypeId);
+                }
+            }
+
+            foreach (var requestTypeId in requestTypeIds)
+            {
+                var parents = new List<int>();
+                var scope = new List<TaxonomyScopeClientDto>();
+                foreach (var row in rows)
+                {
+                    if (row.RequestTypeId != requestTypeId)
+                    {
+                        continue;
+                    }
+
+                    if (!parents.Contains(row.ParentId))
+                    {
+                        parents.Add(row.ParentId);
+                    }
+                }
+
+                foreach (var parentId in parents)
+                {
+                    var restricted = false;
+                    foreach (var row in rows)
+                    {
+                        if (row.RequestTypeId == requestTypeId
+                            && row.ParentId == parentId
+                            && row.SubCategoryId.HasValue)
+                        {
+                            restricted = true;
+                            break;
+                        }
+                    }
+
+                    if (!restricted)
+                    {
+                        continue;
+                    }
+
+                    var categoryIds = new List<int>();
+                    foreach (var row in rows)
+                    {
+                        if (row.RequestTypeId == requestTypeId
+                            && row.ParentId == parentId
+                            && row.SubCategoryId.HasValue
+                            && !categoryIds.Contains(row.SubCategoryId.Value))
+                        {
+                            categoryIds.Add(row.SubCategoryId.Value);
+                        }
+                    }
+
+                    foreach (var categoryId in categoryIds)
+                    {
+                        var allItems = false;
+                        var itemIds = new List<int>();
+                        foreach (var row in rows)
+                        {
+                            if (row.RequestTypeId != requestTypeId
+                                || row.ParentId != parentId
+                                || row.SubCategoryId != categoryId)
+                            {
+                                continue;
+                            }
+
+                            if (!row.ItemId.HasValue)
+                            {
+                                allItems = true;
+                                break;
+                            }
+
+                            if (!itemIds.Contains(row.ItemId.Value))
+                            {
+                                itemIds.Add(row.ItemId.Value);
+                            }
+                        }
+
+                        if (allItems)
+                        {
+                            scope.Add(new TaxonomyScopeClientDto
+                            {
+                                ParentId = parentId,
+                                CategoryId = categoryId,
+                                ItemId = 0
+                            });
+                            continue;
+                        }
+
+                        foreach (var itemId in itemIds)
+                        {
+                            scope.Add(new TaxonomyScopeClientDto
+                            {
+                                ParentId = parentId,
+                                CategoryId = categoryId,
+                                ItemId = itemId
+                            });
+                        }
+                    }
+                }
+
+                result.Add(new RequestTypeTaxonomyClientDto
+                {
+                    RequestTypeId = requestTypeId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    Parents = parents.ToArray(),
+                    Scope = scope.ToArray()
+                });
+            }
+
+            return result;
+        }
+
+        internal static bool TaxonomyAvailabilityIsEnforced(ItsmDbContext context)
+        {
+            var activeCount = context.RequestTypeTaxonomyAvailability.AsNoTracking()
+                .Count(row => row.IsActive);
+            return TaxonomyAvailabilityRules.EnforceRequestTypeAvailability(activeCount);
+        }
+
+        internal static List<ActiveTaxonomyScopeRow> LoadActiveScope(ItsmDbContext context)
+        {
+            return context.RequestTypeTaxonomyAvailability.AsNoTracking()
+                .Where(row => row.IsActive)
+                .Select(row => new ActiveTaxonomyScopeRow
+                {
+                    RequestTypeId = row.RequestTypeId,
+                    ParentId = row.CategoryId,
+                    SubCategoryId = row.SubCategoryId,
+                    ItemId = row.ItemId
+                })
+                .ToList();
+        }
+
+        internal static HierarchyValidationResult ValidateParentAvailability(
+            ItsmDbContext context,
+            int requestTypeId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId)
+        {
+            if (!TaxonomyAvailabilityIsEnforced(context))
+            {
+                return HierarchyValidationResult.Success();
+            }
+
+            var scope = new List<TaxonomyScopeRow>();
+            foreach (var row in LoadActiveScope(context))
+            {
+                if (row.RequestTypeId != requestTypeId || row.ParentId != categoryId)
+                {
+                    continue;
+                }
+
+                scope.Add(new TaxonomyScopeRow
+                {
+                    CategoryId = row.SubCategoryId,
+                    ItemId = row.ItemId
+                });
+            }
+
+            if (scope.Count == 0
+                || !TaxonomyAvailabilityRules.CategoryIsAllowed(scope, subCategoryId)
+                || !TaxonomyAvailabilityRules.ItemIsAllowed(scope, subCategoryId, itemId))
+            {
+                return HierarchyValidationResult.Fail(
+                    TaxonomyAvailabilityRules.InvalidRequestTypeTaxonomyMessage);
+            }
+
+            return HierarchyValidationResult.Success();
+        }
+
+        private static HashSet<int> RequestTypeIdsWithParentCategory(ItsmDbContext context)
+        {
+            var ids = context.RequestTypeTaxonomyAvailability.AsNoTracking()
+                .Where(row => row.IsActive)
+                .Select(row => row.RequestTypeId)
+                .Distinct()
+                .ToList();
+            return new HashSet<int>(ids);
+        }
+
+        /// <summary>
         /// Validates that the submitted Impact, Urgency, and RequestType IDs
         /// exist and are active. Returns a <see cref="HierarchyValidationResult"/>
         /// with null Error on success.
@@ -355,6 +626,13 @@ namespace AnmolDristi.ITSM.BLL
 
                 if (!context.RequestTypes.AsNoTracking()
                     .Any(r => r.Id == requestTypeId && r.IsActive && r.IsVisibleOnCreate))
+                {
+                    return HierarchyValidationResult.Fail(
+                        "The selected request type is not available.");
+                }
+
+                if (TaxonomyAvailabilityIsEnforced(context)
+                    && !RequestTypeIdsWithParentCategory(context).Contains(requestTypeId))
                 {
                     return HierarchyValidationResult.Fail(
                         "The selected request type is not available.");

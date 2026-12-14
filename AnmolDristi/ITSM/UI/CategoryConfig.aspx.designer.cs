@@ -35,6 +35,16 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.GridView gvSubCategories;
 
+        protected global::System.Web.UI.WebControls.Label lblAvailabilityMessage;
+
+        protected global::System.Web.UI.WebControls.Panel pnlAvailabilityMatrix;
+
+        protected global::System.Web.UI.WebControls.Repeater rptAvailability;
+
+        protected global::System.Web.UI.WebControls.Button btnSaveAvailability;
+
+        protected global::System.Web.UI.WebControls.Label lblAvailabilityEmpty;
+
         protected global::System.Web.UI.WebControls.Label lblMappingMessage;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlMappingParent;

@@ -70,6 +70,74 @@
             vertical-align: baseline;
         }
         .itsm-colinfo:focus { outline: 1px solid #2A3F54; }
+        .itsm-master-steps {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: 0 0 14px;
+            padding: 0;
+            list-style: none;
+        }
+        .itsm-master-steps li {
+            padding: 6px 10px;
+            color: #2A3F54;
+            background: #f7f7f7;
+            border: 1px solid #E6E9ED;
+            border-radius: 4px;
+            font-size: 13px;
+        }
+        .itsm-master-steps li span {
+            margin-right: 6px;
+            color: #1ABB9C;
+            font-weight: bold;
+        }
+        .rt-parent-card {
+            margin-bottom: 16px;
+            background: #fff;
+            border: 1px solid #E6E9ED;
+            border-radius: 4px;
+        }
+        .rt-parent-card-head {
+            padding: 12px 14px;
+            background: #f7f7f7;
+            border-bottom: 1px solid #E6E9ED;
+        }
+        .rt-parent-card-head strong { color: #2A3F54; }
+        .rt-hidden-note {
+            display: inline-block;
+            margin-left: 6px;
+            color: #c47b00;
+            font-size: 12px;
+            font-weight: normal;
+        }
+        .rt-selected-summary {
+            margin-top: 4px;
+            color: #73879C;
+            font-size: 12px;
+        }
+        .rt-parent-filter { margin-bottom: 8px; }
+        .rt-parent-list {
+            max-height: 520px;
+            overflow: auto;
+            padding: 0 14px 8px;
+        }
+        .rt-parent-choice {
+            padding: 7px 2px;
+            border-bottom: 1px solid #f2f2f2;
+        }
+        .rt-parent-line { display: flex; align-items: center; }
+        .rt-parent-choice label,
+        .rt-category-choice label,
+        .rt-item-choice label {
+            margin: 0 0 0 8px;
+            font-weight: normal;
+            cursor: pointer;
+        }
+        .rt-branch-list { margin: 4px 0 4px 22px; }
+        .rt-category-choice { padding: 4px 0; }
+        .rt-item-choice { margin-left: 18px; padding: 2px 0; }
+        .rt-parent-choice.is-inactive { color: #888; }
+        .rt-availability-tools { margin-bottom: 12px; }
     </style>
 </asp:Content>
 
@@ -90,6 +158,12 @@
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
+                        <ol class="itsm-master-steps">
+                            <li><span>1</span>Parent Category</li>
+                            <li><span>2</span>Category, under a parent</li>
+                            <li><span>3</span>Sub-Category, optional on a ticket</li>
+                            <li><span>4</span>Request type, which parents Create Ticket may use</li>
+                        </ol>
                         <p>
                             The catalog is shared by every company. Deactivate an entry to hide it from new tickets.
                             Existing tickets keep the entry they already stored. A category or sub-category that is
@@ -387,6 +461,224 @@
                             </Columns>
                         </asp:GridView>
                         <p id="catalogEmptySubCategories" style="display: none; margin-top: 8px;">No sub-categories match this filter.</p>
+                    </div>
+                </div>
+
+                <div class="x_panel">
+                    <div class="x_title">
+                        <h3><i class="fa fa-check-square-o"></i> Request Type Parents</h3>
+                        <div class="clearfix"></div>
+                    </div>
+                    <div class="x_content">
+                        <p>
+                            Tick a parent, then tick the categories and sub-categories that request type may use.
+                            A parent with every box ticked keeps the whole shared list under it.
+                            Clear a sub-category to hide it from that request type only. Another request type can keep
+                            the same parent with a different list. A request type with no parent ticked is hidden
+                            from Create Ticket. Saving does not change support group routing, approval, or tickets
+                            that already stored a category.
+                        </p>
+                        <asp:Label ID="lblAvailabilityMessage" runat="server" Font-Bold="true"
+                            Style="display: block; margin-bottom: 10px;"></asp:Label>
+                        <asp:Panel ID="pnlAvailabilityMatrix" runat="server">
+                            <div class="rt-availability-tools">
+                                <label style="font-weight: normal;">
+                                    <input type="checkbox" id="chkShowInactiveParents" />
+                                    Show inactive parents
+                                </label>
+                            </div>
+                            <div class="row">
+                                <asp:Repeater ID="rptAvailability" runat="server"
+                                    OnItemDataBound="rptAvailability_ItemDataBound">
+                                    <ItemTemplate>
+                                        <div class="col-md-4 col-sm-6 col-xs-12">
+                                            <div class="rt-parent-card">
+                                                <div class="rt-parent-card-head">
+                                                    <asp:HiddenField ID="hfRequestTypeId" runat="server"
+                                                        Value='<%# Eval("RequestTypeId") %>' />
+                                                    <strong><%# Eval("DisplayName") %></strong>
+                                                    <asp:Literal runat="server"
+                                                        Visible='<%# !(bool)Eval("IsVisibleOnCreate") %>'
+                                                        Text="&lt;span class=&quot;rt-hidden-note&quot;&gt;Hidden on Create Ticket&lt;/span&gt;"
+                                                        Mode="PassThrough" />
+                                                    <div class="rt-selected-summary"><%# Eval("SelectedSummary") %></div>
+                                                </div>
+                                                <div style="padding: 10px 14px 0;">
+                                                    <input type="text" class="form-control input-sm rt-parent-filter"
+                                                        placeholder="Find a parent" autocomplete="off" />
+                                                </div>
+                                                <div class="rt-parent-list">
+                                                    <asp:Repeater ID="rptCells" runat="server"
+                                                        OnItemDataBound="rptCells_ItemDataBound">
+                                                        <ItemTemplate>
+                                                            <div class='rt-parent-choice<%# (bool)Eval("ParentIsActive") ? "" : " is-inactive" %>'>
+                                                                <div class="rt-parent-line">
+                                                                    <asp:HiddenField ID="hfCategoryId" runat="server"
+                                                                        Value='<%# Eval("CategoryId") %>' />
+                                                                    <asp:CheckBox ID="chkAvailable" runat="server"
+                                                                        CssClass="rt-parent-box"
+                                                                        Checked='<%# (bool)Eval("IsAvailable") %>'
+                                                                        Text='<%# Eval("ChoiceText") %>' />
+                                                                </div>
+                                                                <div class="rt-branch-list"
+                                                                    style='<%# (bool)Eval("IsAvailable") ? "" : "display:none;" %>'>
+                                                                    <asp:Repeater ID="rptCategories" runat="server"
+                                                                        OnItemDataBound="rptCategories_ItemDataBound">
+                                                                        <ItemTemplate>
+                                                                            <div class="rt-category-choice">
+                                                                                <asp:HiddenField ID="hfSubCategoryId" runat="server"
+                                                                                    Value='<%# Eval("SubCategoryId") %>' />
+                                                                                <asp:CheckBox ID="chkCategory" runat="server"
+                                                                                    CssClass="rt-category-box"
+                                                                                    Checked='<%# (bool)Eval("IsSelected") %>'
+                                                                                    Text='<%# Eval("Name") %>' />
+                                                                                <asp:Repeater ID="rptItems" runat="server">
+                                                                                    <ItemTemplate>
+                                                                                        <div class="rt-item-choice">
+                                                                                            <asp:HiddenField ID="hfItemId" runat="server"
+                                                                                                Value='<%# Eval("ItemId") %>' />
+                                                                                            <asp:CheckBox ID="chkItem" runat="server"
+                                                                                                CssClass="rt-item-box"
+                                                                                                Checked='<%# (bool)Eval("IsSelected") %>'
+                                                                                                Text='<%# Eval("Name") %>' />
+                                                                                        </div>
+                                                                                    </ItemTemplate>
+                                                                                </asp:Repeater>
+                                                                            </div>
+                                                                        </ItemTemplate>
+                                                                    </asp:Repeater>
+                                                                </div>
+                                                            </div>
+                                                        </ItemTemplate>
+                                                    </asp:Repeater>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </ItemTemplate>
+                                </asp:Repeater>
+                            </div>
+                            <asp:Button ID="btnSaveAvailability" runat="server"
+                                Text="Save request type catalog" CssClass="btn btn-primary"
+                                CausesValidation="false" OnClick="btnSaveAvailability_Click" />
+                        </asp:Panel>
+                        <asp:Label ID="lblAvailabilityEmpty" runat="server" Visible="false"></asp:Label>
+                        <script type="text/javascript">
+                            (function () {
+                                function cards() {
+                                    return document.querySelectorAll('.rt-parent-card');
+                                }
+
+                                function showInactive() {
+                                    var toggle = document.getElementById('chkShowInactiveParents');
+                                    return !!(toggle && toggle.checked);
+                                }
+
+                                function boxInput(marker) {
+                                    if (!marker) return null;
+                                    if (marker.type === 'checkbox') return marker;
+                                    return marker.querySelector('input[type="checkbox"]');
+                                }
+
+                                function hasClass(el, name) {
+                                    var node = el;
+                                    while (node) {
+                                        var text = node.className;
+                                        if (typeof text === 'string' && text.indexOf(name) >= 0) return node;
+                                        node = node.parentNode;
+                                    }
+                                    return null;
+                                }
+
+                                function apply(card) {
+                                    var filter = card.querySelector('.rt-parent-filter');
+                                    var query = filter ? filter.value.replace(/^\s+|\s+$/g, '').toLowerCase() : '';
+                                    var choices = card.querySelectorAll('.rt-parent-choice');
+                                    var selected = [];
+                                    for (var i = 0; i < choices.length; i++) {
+                                        var choice = choices[i];
+                                        var box = boxInput(choice.querySelector('.rt-parent-box'));
+                                        var parentLabel = choice.querySelector('.rt-parent-line label');
+                                        var label = parentLabel
+                                            ? (parentLabel.innerText || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '')
+                                            : '';
+                                        var inactive = choice.className.indexOf('is-inactive') >= 0;
+                                        var matches = !query || label.toLowerCase().indexOf(query) >= 0;
+                                        var visible = matches && (!inactive || showInactive() || (box && box.checked));
+                                        choice.style.display = visible ? 'block' : 'none';
+                                        var branch = choice.querySelector('.rt-branch-list');
+                                        if (branch) branch.style.display = (box && box.checked) ? '' : 'none';
+                                        if (box && box.checked) {
+                                            selected.push(label.replace(' (inactive)', ''));
+                                        }
+                                    }
+
+                                    var summary = card.querySelector('.rt-selected-summary');
+                                    if (!summary) {
+                                        return;
+                                    }
+
+                                    summary.textContent = selected.length === 0
+                                        ? 'None selected'
+                                        : selected.length + ' selected: ' + selected.join(', ');
+                                }
+
+                                function refresh() {
+                                    var list = cards();
+                                    for (var i = 0; i < list.length; i++) {
+                                        apply(list[i]);
+                                    }
+                                }
+
+                                function categoryBlock(target) {
+                                    var block = target;
+                                    while (block && block.className.indexOf('rt-category-choice') < 0) {
+                                        block = block.parentNode;
+                                    }
+                                    return block;
+                                }
+
+                                var list = cards();
+                                for (var c = 0; c < list.length; c++) {
+                                    (function (card) {
+                                        card.addEventListener('change', function (event) {
+                                            var target = event.target;
+                                            if (target && hasClass(target, 'rt-category-box')) {
+                                                var block = categoryBlock(target);
+                                                if (block) {
+                                                    var categoryBox = boxInput(block.querySelector('.rt-category-box'));
+                                                    var items = block.querySelectorAll('.rt-item-box input[type="checkbox"]');
+                                                    for (var i = 0; i < items.length; i++) items[i].checked = !!(categoryBox && categoryBox.checked);
+                                                }
+                                            }
+                                            if (target && hasClass(target, 'rt-item-box')) {
+                                                var itemBlock = categoryBlock(target);
+                                                if (itemBlock) {
+                                                    var itemBoxes = itemBlock.querySelectorAll('.rt-item-box input[type="checkbox"]');
+                                                    var categoryInput = boxInput(itemBlock.querySelector('.rt-category-box'));
+                                                    var allChecked = itemBoxes.length > 0;
+                                                    for (var n = 0; n < itemBoxes.length; n++) {
+                                                        if (!itemBoxes[n].checked) allChecked = false;
+                                                    }
+                                                    if (categoryInput && itemBoxes.length > 0) categoryInput.checked = allChecked;
+                                                }
+                                            }
+                                            apply(card);
+                                        });
+                                        var filter = card.querySelector('.rt-parent-filter');
+                                        if (filter) {
+                                            filter.addEventListener('input', function () { apply(card); });
+                                        }
+                                    })(list[c]);
+                                }
+
+                                var toggle = document.getElementById('chkShowInactiveParents');
+                                if (toggle) {
+                                    toggle.addEventListener('change', refresh);
+                                }
+
+                                refresh();
+                            })();
+                        </script>
                     </div>
                 </div>
 

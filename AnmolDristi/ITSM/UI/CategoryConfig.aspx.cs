@@ -20,6 +20,11 @@
 //       mappings through SupportGroupAdminService; it additionally needs
 //       ITSM.ApprovalConfig.Manage, which owns support groups.
 // Why:  Owner-confirmed company-wide category routing.
+// When: 2026-12-14
+// What: Request Type parents panel. Save writes parent-only availability
+//       rows and leaves category, sub-category, routing, and approval alone.
+// Why:  TAX-DISP-1 / C5. Admins choose which parent categories each request
+//       type may use on Create Ticket.
 // ========================================================================
 
 using System;
@@ -314,7 +319,204 @@ namespace AnmolDristi.ITSM.UI
             gvCategories.DataBind();
             gvSubCategories.DataSource = service.GetSubCategories();
             gvSubCategories.DataBind();
+            BindAvailability();
             BindMappings();
+        }
+
+        private void BindAvailability()
+        {
+            lblAvailabilityMessage.Text = string.Empty;
+            var matrix = new TaxonomyAvailabilityAdminService().GetMatrix();
+            var hasRows = matrix.RequestTypes.Count > 0 && matrix.Parents.Count > 0;
+            pnlAvailabilityMatrix.Visible = hasRows;
+            lblAvailabilityEmpty.Visible = !hasRows;
+            if (!hasRows)
+            {
+                lblAvailabilityEmpty.Text = matrix.Parents.Count == 0
+                    ? "Add a parent category before choosing request type parents."
+                    : "No active request types are available.";
+            }
+
+            rptAvailability.DataSource = matrix.RequestTypes;
+            rptAvailability.DataBind();
+        }
+
+        protected void rptAvailability_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var row = (TaxonomyRequestTypeAvailabilityRow)e.Item.DataItem;
+            var cells = (Repeater)e.Item.FindControl("rptCells");
+            cells.DataSource = row.Cells ?? new List<TaxonomyAvailabilityCell>();
+            cells.DataBind();
+        }
+
+        protected void rptCells_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var cell = (TaxonomyAvailabilityCell)e.Item.DataItem;
+            var categories = (Repeater)e.Item.FindControl("rptCategories");
+            categories.DataSource = cell.Categories ?? new List<TaxonomyCategoryChoice>();
+            categories.DataBind();
+        }
+
+        protected void rptCategories_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var category = (TaxonomyCategoryChoice)e.Item.DataItem;
+            var items = (Repeater)e.Item.FindControl("rptItems");
+            items.DataSource = category.Items ?? new List<TaxonomyItemChoice>();
+            items.DataBind();
+        }
+
+        protected void btnSaveAvailability_Click(object sender, EventArgs e)
+        {
+            if (!DemandManagePermission())
+            {
+                return;
+            }
+
+            var selections = new List<TaxonomyParentSelection>();
+            foreach (RepeaterItem item in rptAvailability.Items)
+            {
+                if (item.ItemType != ListItemType.Item
+                    && item.ItemType != ListItemType.AlternatingItem)
+                {
+                    continue;
+                }
+
+                int requestTypeId;
+                var requestTypeField = item.FindControl("hfRequestTypeId") as HiddenField;
+                if (requestTypeField == null
+                    || !int.TryParse(requestTypeField.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out requestTypeId))
+                {
+                    ShowAvailabilityMessage("Unable to read the request type catalog.", false);
+                    return;
+                }
+
+                var cells = item.FindControl("rptCells") as Repeater;
+                if (cells == null)
+                {
+                    ShowAvailabilityMessage("Unable to read the request type catalog.", false);
+                    return;
+                }
+
+                foreach (RepeaterItem cell in cells.Items)
+                {
+                    if (cell.ItemType != ListItemType.Item
+                        && cell.ItemType != ListItemType.AlternatingItem)
+                    {
+                        continue;
+                    }
+
+                    int categoryId;
+                    var categoryField = cell.FindControl("hfCategoryId") as HiddenField;
+                    var available = cell.FindControl("chkAvailable") as CheckBox;
+                    if (categoryField == null
+                        || available == null
+                        || !int.TryParse(categoryField.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out categoryId))
+                    {
+                        ShowAvailabilityMessage("Unable to read the request type catalog.", false);
+                        return;
+                    }
+
+                    var leaves = new List<TaxonomyLeafSelection>();
+                    var branches = cell.FindControl("rptCategories") as Repeater;
+                    if (branches != null)
+                    {
+                        foreach (RepeaterItem branch in branches.Items)
+                        {
+                            if (branch.ItemType != ListItemType.Item
+                                && branch.ItemType != ListItemType.AlternatingItem)
+                            {
+                                continue;
+                            }
+
+                            int subCategoryId;
+                            var subField = branch.FindControl("hfSubCategoryId") as HiddenField;
+                            var categoryBox = branch.FindControl("chkCategory") as CheckBox;
+                            if (subField == null
+                                || categoryBox == null
+                                || !int.TryParse(subField.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out subCategoryId))
+                            {
+                                ShowAvailabilityMessage("Unable to read the request type catalog.", false);
+                                return;
+                            }
+
+                            var itemList = branch.FindControl("rptItems") as Repeater;
+                            if (itemList == null || itemList.Items.Count == 0)
+                            {
+                                leaves.Add(new TaxonomyLeafSelection
+                                {
+                                    SubCategoryId = subCategoryId,
+                                    IsSelected = categoryBox.Checked
+                                });
+                                continue;
+                            }
+
+                            foreach (RepeaterItem leaf in itemList.Items)
+                            {
+                                if (leaf.ItemType != ListItemType.Item
+                                    && leaf.ItemType != ListItemType.AlternatingItem)
+                                {
+                                    continue;
+                                }
+
+                                int itemId;
+                                var itemField = leaf.FindControl("hfItemId") as HiddenField;
+                                var itemBox = leaf.FindControl("chkItem") as CheckBox;
+                                if (itemField == null
+                                    || itemBox == null
+                                    || !int.TryParse(itemField.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out itemId))
+                                {
+                                    ShowAvailabilityMessage("Unable to read the request type catalog.", false);
+                                    return;
+                                }
+
+                                leaves.Add(new TaxonomyLeafSelection
+                                {
+                                    SubCategoryId = subCategoryId,
+                                    ItemId = itemId,
+                                    IsSelected = itemBox.Checked
+                                });
+                            }
+                        }
+                    }
+
+                    selections.Add(new TaxonomyParentSelection
+                    {
+                        RequestTypeId = requestTypeId,
+                        CategoryId = categoryId,
+                        IsAvailable = available.Checked,
+                        Leaves = leaves
+                    });
+                }
+            }
+
+            var result = new TaxonomyAvailabilityAdminService()
+                .SaveCatalog(selections, CurrentEmployeeCode);
+            if (!result.Succeeded)
+            {
+                ShowAvailabilityMessage(result.Error, false);
+                return;
+            }
+
+            BindAll();
+            ShowAvailabilityMessage("Request type catalog saved.", true);
         }
 
         protected void btnAddMapping_Click(object sender, EventArgs e)
@@ -924,6 +1126,12 @@ namespace AnmolDristi.ITSM.UI
         {
             lblMessage.Text = message ?? string.Empty;
             lblMessage.ForeColor = success ? Color.Green : Color.Red;
+        }
+
+        private void ShowAvailabilityMessage(string message, bool success)
+        {
+            lblAvailabilityMessage.Text = message ?? string.Empty;
+            lblAvailabilityMessage.ForeColor = success ? Color.Green : Color.Red;
         }
     }
 }
