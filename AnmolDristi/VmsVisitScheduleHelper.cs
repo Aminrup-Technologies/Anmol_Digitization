@@ -672,7 +672,8 @@ namespace AnmolDristi
         public static Dictionary<string, PlantDayTiming> LoadPlantTimings(
             int branchId,
             SqlConnection con = null,
-            SqlTransaction trans = null)
+            SqlTransaction trans = null,
+            bool lockPlantTimings = false)
         {
             var timings = new Dictionary<string, PlantDayTiming>(StringComparer.OrdinalIgnoreCase);
             bool ownsConnection = con == null;
@@ -684,10 +685,18 @@ namespace AnmolDristi
                 if (ownsConnection)
                     con.Open();
 
-                using (SqlCommand cmd = new SqlCommand(@"
+                string sql = lockPlantTimings
+                    ? @"
+                    SELECT DayOfWeek, OpenTime, CloseTime
+                    FROM dbo.VMS_PlantTimings
+                         WITH (UPDLOCK, HOLDLOCK, INDEX(UQ_Plant_Day))
+                    WHERE Branch_ID = @BranchID"
+                    : @"
                     SELECT DayOfWeek, OpenTime, CloseTime
                     FROM VMS_PlantTimings
-                    WHERE Branch_ID = @BranchID", con, trans))
+                    WHERE Branch_ID = @BranchID";
+
+                using (SqlCommand cmd = new SqlCommand(sql, con, trans))
                 {
                     cmd.Parameters.AddWithValue("@BranchID", branchId);
                     using (SqlDataReader reader = cmd.ExecuteReader())
