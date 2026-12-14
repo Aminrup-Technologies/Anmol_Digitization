@@ -43,6 +43,8 @@ namespace AnmolDristi.ITSM.UI
     public partial class TicketList : BasePage
     {
         private const string VS_ACTIVE_TAB = "_activeTab";
+        private const string VS_SORT = "_queueSort";
+        private const string VS_SORT_DESC = "_queueSortDesc";
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -151,6 +153,7 @@ namespace AnmolDristi.ITSM.UI
         protected void btnClearFilter_Click(object sender, EventArgs e)
         {
             ddlFilterStatus.SelectedIndex = 0;
+            ddlFilterRequestType.SelectedIndex = 0;
             ddlFilterPriority.SelectedIndex = 0;
             ddlFilterBranch.SelectedIndex = 0;
             txtSearch.Text = string.Empty;
@@ -161,6 +164,67 @@ namespace AnmolDristi.ITSM.UI
         {
             gvTickets.PageIndex = e.NewPageIndex;
             BindQueue();
+        }
+
+        protected void gvTickets_Sorting(object sender, GridViewSortEventArgs e)
+        {
+            if (!TicketListSort.IsKnown(e.SortExpression))
+            {
+                return;
+            }
+
+            var sameColumn = string.Equals(CurrentSortExpression(), e.SortExpression, StringComparison.Ordinal);
+            var descending = sameColumn
+                ? !CurrentSortDescending()
+                : TicketListSort.FirstClickDescending(e.SortExpression);
+            ViewState[VS_SORT] = e.SortExpression;
+            ViewState[VS_SORT_DESC] = descending;
+            gvTickets.PageIndex = 0;
+            BindQueue();
+        }
+
+        protected void gvTickets_RowCreated(object sender, GridViewRowEventArgs e)
+        {
+            if (e.Row.RowType != DataControlRowType.Header
+                && e.Row.RowType != DataControlRowType.DataRow)
+            {
+                return;
+            }
+
+            var expression = CurrentSortExpression();
+            if (!TicketListSort.IsKnown(expression))
+            {
+                return;
+            }
+
+            for (var i = 0; i < gvTickets.Columns.Count && i < e.Row.Cells.Count; i++)
+            {
+                if (!string.Equals(gvTickets.Columns[i].SortExpression, expression, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var css = e.Row.Cells[i].CssClass ?? string.Empty;
+                if (css.IndexOf("col-sorted", StringComparison.Ordinal) < 0)
+                {
+                    e.Row.Cells[i].CssClass = (css + " col-sorted").Trim();
+                }
+
+                if (e.Row.RowType != DataControlRowType.Header || e.Row.Cells[i].Controls.Count == 0)
+                {
+                    break;
+                }
+
+                var link = e.Row.Cells[i].Controls[0] as LinkButton;
+                if (link != null
+                    && link.Text.IndexOf("&#9650;", StringComparison.Ordinal) < 0
+                    && link.Text.IndexOf("&#9660;", StringComparison.Ordinal) < 0)
+                {
+                    link.Text += CurrentSortDescending() ? " &#9660;" : " &#9650;";
+                }
+
+                break;
+            }
         }
 
         protected string FormatSlaCell(object dueObj, object stateObj)
@@ -250,11 +314,26 @@ namespace AnmolDristi.ITSM.UI
         private void SetActiveTab(string tab)
         {
             ViewState[VS_ACTIVE_TAB] = tab;
-            lnkMyQueue.CssClass = tab == "MyQueue" ? "active" : "";
-            lnkUnassigned.CssClass = tab == "Unassigned" ? "active" : "";
-            lnkAllOpen.CssClass = tab == "AllOpen" ? "active" : "";
-            lnkMyTickets.CssClass = tab == "MyTickets" ? "active" : "";
-            lnkApprovals.CssClass = tab == "Approvals" ? "active" : "";
+            lnkMyQueue.CssClass = TabClass("MyQueue", tab);
+            lnkUnassigned.CssClass = TabClass("Unassigned", tab);
+            lnkAllOpen.CssClass = TabClass("AllOpen", tab);
+            lnkMyTickets.CssClass = TabClass("MyTickets", tab);
+            lnkApprovals.CssClass = TabClass("Approvals", tab);
+            if (queueGridSection != null)
+            {
+                queueGridSection.Attributes["class"] = "queue-section queue-section-grid section-" + tab;
+            }
+        }
+
+        private static string TabClass(string name, string active)
+        {
+            var css = "queue-tab queue-tab-" + name;
+            if (name == active)
+            {
+                css += " active";
+            }
+
+            return css;
         }
 
         private string GetActiveTab()
@@ -322,6 +401,13 @@ namespace AnmolDristi.ITSM.UI
                 filter.StatusId = statusId;
             }
 
+            int requestTypeId;
+            if (!string.IsNullOrWhiteSpace(ddlFilterRequestType.SelectedValue)
+                && int.TryParse(ddlFilterRequestType.SelectedValue, out requestTypeId))
+            {
+                filter.RequestTypeId = requestTypeId;
+            }
+
             int priorityId;
             if (!string.IsNullOrWhiteSpace(ddlFilterPriority.SelectedValue)
                 && int.TryParse(ddlFilterPriority.SelectedValue, out priorityId))
@@ -378,6 +464,7 @@ namespace AnmolDristi.ITSM.UI
                 var workman = Session["WORKMAN"].ToString();
                 var filter = BuildFilter();
                 var service = new TicketListService();
+                List<TicketListItemDto> rows;
 
                 switch (tab)
                 {
@@ -385,27 +472,31 @@ namespace AnmolDristi.ITSM.UI
                         // M-3: actor = Session WORKMAN only; BuildFilter never
                         // sets AssigneeCode. BLL still rejects a mismatched
                         // AssigneeCode if a future caller invents one.
-                        gvTickets.DataSource = service.GetAgentQueue(workman, filter);
+                        rows = service.GetAgentQueue(workman, filter);
                         break;
                     case "Unassigned":
-                        gvTickets.DataSource = MergeUnassignedQueues(
+                        rows = MergeUnassignedQueues(
                             service.GetMappedUnassignedQueue(workman, filter),
                             service.GetGroupUnassignedQueue(workman, filter));
                         break;
                     case "AllOpen":
-                        gvTickets.DataSource = service.GetOpenQueue(workman, filter);
+                        rows = service.GetOpenQueue(workman, filter);
                         break;
                     case "MyTickets":
-                        gvTickets.DataSource = service.GetMyTickets(workman, filter);
+                        rows = service.GetMyTickets(workman, filter);
                         break;
                     case "Approvals":
-                        gvTickets.DataSource = service.GetApprovalQueue(workman);
+                        rows = service.GetApprovalQueue(workman, filter);
                         break;
                     default:
-                        gvTickets.DataSource = service.GetMyTickets(workman, filter);
+                        rows = service.GetMyTickets(workman, filter);
                         break;
                 }
 
+                gvTickets.DataSource = TicketListSort.Apply(
+                    rows,
+                    CurrentSortExpression(),
+                    CurrentSortDescending());
                 gvTickets.DataBind();
 
                 var dataSource = gvTickets.DataSource as IList;
@@ -460,6 +551,7 @@ namespace AnmolDristi.ITSM.UI
         {
             var service = new TicketListService();
             BindDropDown(ddlFilterStatus, service.GetActiveStatuses(), "Name", "Id", "All Statuses");
+            BindDropDown(ddlFilterRequestType, service.GetActiveRequestTypes(), "Name", "Id", "All Request Types");
             BindDropDown(ddlFilterPriority, service.GetActivePriorities(), "Name", "Id", "All Priorities");
             BindDropDown(ddlFilterBranch, service.GetBranches(), "Name", "Id", "All Branches");
         }
@@ -489,6 +581,16 @@ namespace AnmolDristi.ITSM.UI
         {
             lblMessage.Text = System.Web.HttpUtility.HtmlEncode(message);
             lblMessage.ForeColor = success ? Color.Green : Color.Red;
+        }
+
+        private string CurrentSortExpression()
+        {
+            return ViewState[VS_SORT] as string;
+        }
+
+        private bool CurrentSortDescending()
+        {
+            return ViewState[VS_SORT_DESC] is bool && (bool)ViewState[VS_SORT_DESC];
         }
     }
 }

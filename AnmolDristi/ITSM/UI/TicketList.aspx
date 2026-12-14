@@ -52,8 +52,43 @@
         }
         .gvQueue { width: 100%; table-layout: fixed; }
         .gvQueue th { background: #f8f9fa; border-bottom: 2px solid #dee2e6; font-size: 13px; }
+        .gvQueue th a { color: #1e3a5f; text-decoration: none; }
+        .gvQueue th a:hover { text-decoration: underline; }
         .gvQueue td { vertical-align: middle; font-size: 13px; word-wrap: break-word; }
         .gvQueue tr:hover { background: #f0f4ff; }
+        .gvQueue th.col-sorted { background: #e8f0fe; box-shadow: inset 0 3px 0 #2f6fed; }
+        .gvQueue td.col-sorted,
+        .gvQueue.table-striped > tbody > tr:nth-child(odd) > td.col-sorted { background: #f3f7ff; }
+        .gvQueue tr:hover td.col-sorted { background: #dbe7ff; }
+        .queue-section {
+            background: #fff;
+            border: 1px solid #d5deea;
+            border-top: 3px solid #2f6fed;
+            border-radius: 6px;
+            padding: 14px 16px 16px;
+            margin-top: 16px;
+        }
+        .queue-section-filters { border-top-color: #0d9488; }
+        .queue-section-title {
+            font-size: 14px;
+            font-weight: 600;
+            color: #495057;
+            margin: 0 0 10px 0;
+        }
+        .nav.nav-tabs > li > a.queue-tab.active {
+            border-top: 3px solid #2f6fed;
+            background: #f4f8ff;
+            font-weight: 700;
+        }
+        .nav.nav-tabs > li > a.queue-tab-Unassigned.active { border-top-color: #d97706; background: #fff8eb; }
+        .nav.nav-tabs > li > a.queue-tab-AllOpen.active { border-top-color: #0d9488; background: #f0fdfa; }
+        .nav.nav-tabs > li > a.queue-tab-MyTickets.active { border-top-color: #16a34a; background: #f0fdf4; }
+        .nav.nav-tabs > li > a.queue-tab-Approvals.active { border-top-color: #6f42c1; background: #f6f0ff; }
+        .queue-section-grid.section-MyQueue { border-top-color: #2f6fed; }
+        .queue-section-grid.section-Unassigned { border-top-color: #d97706; }
+        .queue-section-grid.section-AllOpen { border-top-color: #0d9488; }
+        .queue-section-grid.section-MyTickets { border-top-color: #16a34a; }
+        .queue-section-grid.section-Approvals { border-top-color: #6f42c1; }
         .gvQueue .col-ticket { width: 8%; }
         .gvQueue .col-title { width: 16%; }
         .gvQueue .col-type { width: 9%; }
@@ -264,13 +299,23 @@
                         </ul>
 
                         <!-- Server-Side Filters -->
-                        <div class="queue-filters" style="margin-top: 15px;">
+                        <div class="queue-section queue-section-filters">
+                            <div class="queue-section-title">Filters</div>
+                        <div class="queue-filters">
                             <div class="form-group">
                                 <label>Status</label>
                                 <asp:DropDownList ID="ddlFilterStatus" runat="server" CssClass="form-control input-sm"
                                     AppendDataBoundItems="true" AutoPostBack="true"
                                     OnSelectedIndexChanged="Filter_Changed">
                                     <asp:ListItem Text="All Statuses" Value="" />
+                                </asp:DropDownList>
+                            </div>
+                            <div class="form-group">
+                                <label>Request Type</label>
+                                <asp:DropDownList ID="ddlFilterRequestType" runat="server" CssClass="form-control input-sm"
+                                    AppendDataBoundItems="true" AutoPostBack="true"
+                                    OnSelectedIndexChanged="Filter_Changed">
+                                    <asp:ListItem Text="All Request Types" Value="" />
                                 </asp:DropDownList>
                             </div>
                             <div class="form-group">
@@ -303,57 +348,62 @@
                                     OnClick="btnClearFilter_Click" />
                             </div>
                         </div>
+                        </div>
 
                         <!-- Ticket Grid -->
+                        <div id="queueGridSection" runat="server" class="queue-section queue-section-grid section-MyTickets">
                         <div class="queue-table-wrap">
                         <asp:GridView ID="gvTickets" runat="server"
                             CssClass="table table-striped table-bordered gvQueue"
                             AutoGenerateColumns="false"
                             EmptyDataText="No tickets found for the selected filters."
                             AllowPaging="true" PageSize="25"
+                            AllowSorting="true"
+                            OnSorting="gvTickets_Sorting"
                             OnPageIndexChanging="gvTickets_PageIndexChanging"
+                            OnRowCreated="gvTickets_RowCreated"
                             OnRowDataBound="gvTickets_RowDataBound">
                             <Columns>
-                                <asp:TemplateField HeaderText="Ticket #" HeaderStyle-CssClass="col-ticket" ItemStyle-CssClass="col-ticket">
+                                <asp:TemplateField HeaderText="Ticket #" SortExpression="TicketNumber" HeaderStyle-CssClass="col-ticket" ItemStyle-CssClass="col-ticket">
                                     <ItemTemplate>
                                         <a href='TicketDetail.aspx?id=<%# Eval("Id") %>' class="ticket-link">
                                             <%# System.Web.HttpUtility.HtmlEncode(Eval("TicketNumber")) %>
                                         </a>
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:TemplateField HeaderText="Title" HeaderStyle-CssClass="col-title" ItemStyle-CssClass="col-title">
+                                <asp:TemplateField HeaderText="Title" SortExpression="Title" HeaderStyle-CssClass="col-title" ItemStyle-CssClass="col-title">
                                     <ItemTemplate>
                                         <span title="<%# System.Web.HttpUtility.HtmlAttributeEncode(Convert.ToString(Eval("Title"))) %>">
                                             <%# System.Web.HttpUtility.HtmlEncode(Eval("Title")) %>
                                         </span>
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:BoundField DataField="RequestTypeName" HeaderText="Type"
+                                <asp:BoundField DataField="RequestTypeName" HeaderText="Type" SortExpression="RequestTypeName"
                                     HeaderStyle-CssClass="col-type" ItemStyle-CssClass="col-type" />
-                                <asp:TemplateField HeaderText="Priority" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
+                                <asp:TemplateField HeaderText="Priority" SortExpression="Priority" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
                                     <ItemTemplate>
                                         <asp:Label ID="lblPriorityBadge" runat="server" CssClass="badge-priority"
                                             Text='<%# System.Web.HttpUtility.HtmlEncode(Eval("PriorityName")) %>' />
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:TemplateField HeaderText="Status" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
+                                <asp:TemplateField HeaderText="Status" SortExpression="StatusName" HeaderStyle-CssClass="col-badge" ItemStyle-CssClass="col-badge">
                                     <ItemTemplate>
                                         <asp:Label ID="lblStatusBadge" runat="server" CssClass="badge-status"
                                             Text='<%# System.Web.HttpUtility.HtmlEncode(Eval("StatusName")) %>' />
                                     </ItemTemplate>
                                 </asp:TemplateField>
-                                <asp:BoundField DataField="RequesterName" HeaderText="Requester"
+                                <asp:BoundField DataField="RequesterName" HeaderText="Requester" SortExpression="RequesterName"
                                     HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
-                                <asp:BoundField DataField="AssigneeName" HeaderText="Assignee"
+                                <asp:BoundField DataField="AssigneeName" HeaderText="Assignee" SortExpression="AssigneeName"
                                     HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
-                                <asp:BoundField DataField="CategoryName" HeaderText="Category"
+                                <asp:BoundField DataField="CategoryName" HeaderText="Category" SortExpression="CategoryName"
                                     HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
-                                <asp:BoundField DataField="BranchName" HeaderText="Branch"
+                                <asp:BoundField DataField="BranchName" HeaderText="Branch" SortExpression="BranchName"
                                     HeaderStyle-CssClass="col-person" ItemStyle-CssClass="col-person" />
-                                <asp:BoundField DataField="CreatedOn" HeaderText="Created"
+                                <asp:BoundField DataField="CreatedOn" HeaderText="Created" SortExpression="CreatedOn"
                                     DataFormatString="{0:dd-MMM-yyyy HH:mm}"
                                     HeaderStyle-CssClass="col-when" ItemStyle-CssClass="col-when" />
-                                <asp:TemplateField HeaderText="SLA Resolution" HeaderStyle-CssClass="col-sla" ItemStyle-CssClass="col-sla">
+                                <asp:TemplateField HeaderText="SLA Resolution" SortExpression="SlaResolutionDue" HeaderStyle-CssClass="col-sla" ItemStyle-CssClass="col-sla">
                                     <ItemTemplate>
                                         <%# FormatSlaCell(Eval("SlaResolutionDue"), Eval("SlaResolutionState")) %>
                                     </ItemTemplate>
@@ -363,6 +413,7 @@
                                 FirstPageText="&laquo;" LastPageText="&raquo;" />
                             <PagerStyle CssClass="pagination-sm" />
                         </asp:GridView>
+                        </div>
                         </div>
                     </div>
                 </div>

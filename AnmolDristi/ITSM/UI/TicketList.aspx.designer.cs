@@ -37,6 +37,8 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.DropDownList ddlFilterStatus;
 
+        protected global::System.Web.UI.WebControls.DropDownList ddlFilterRequestType;
+
         protected global::System.Web.UI.WebControls.DropDownList ddlFilterPriority;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlFilterBranch;
@@ -46,6 +48,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Button btnSearch;
 
         protected global::System.Web.UI.WebControls.Button btnClearFilter;
+
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl queueGridSection;
 
         protected global::System.Web.UI.WebControls.GridView gvTickets;
     }

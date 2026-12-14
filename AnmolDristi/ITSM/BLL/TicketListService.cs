@@ -226,6 +226,11 @@ namespace AnmolDristi.ITSM.BLL
 
         public List<TicketListItemDto> GetApprovalQueue(string approverCode)
         {
+            return GetApprovalQueue(approverCode, null);
+        }
+
+        public List<TicketListItemDto> GetApprovalQueue(string approverCode, TicketListFilter filter)
+        {
             var companyId = ItsmTenantContext.ResolveCompanyId(approverCode);
             if (companyId <= 0)
             {
@@ -236,14 +241,23 @@ namespace AnmolDristi.ITSM.BLL
             {
                 // Own ApproverCode + Pending only; company via BuildQueueQuery.
                 // Admin Approval.View opens the tab but does not widen this set.
-                // Branch UI filter is intentionally not applied here — existing
-                // approval discovery is company + ApproverCode, not session branch.
+                // Branch, status, priority, and search stay off this tab.
+                // Request type is the one queue filter applied here.
+                TicketListFilter approvalFilter = null;
+                if (filter != null && filter.RequestTypeId.HasValue)
+                {
+                    approvalFilter = new TicketListFilter
+                    {
+                        RequestTypeId = filter.RequestTypeId
+                    };
+                }
+
                 var query = context.TicketApprovals
                     .AsNoTracking()
                     .Where(a => a.ApproverCode == approverCode
                                 && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
                     .Join(
-                        BuildQueueQuery(context, null, companyId),
+                        BuildQueueQuery(context, approvalFilter, companyId),
                         approval => approval.TicketId,
                         ticket => ticket.Id,
                         (approval, ticket) => ticket)
@@ -428,6 +442,23 @@ namespace AnmolDristi.ITSM.BLL
                     .Where(p => p.IsActive)
                     .OrderBy(p => p.Id)
                     .Select(s => new LookupItemDto { Id = s.Id, Name = s.Name })
+                    .ToList();
+            }
+        }
+
+        public List<LookupItemDto> GetActiveRequestTypes()
+        {
+            using (var context = new ItsmDbContext())
+            {
+                return context.RequestTypes
+                    .AsNoTracking()
+                    .Where(t => t.IsActive)
+                    .OrderBy(t => t.Id)
+                    .Select(t => new LookupItemDto
+                    {
+                        Id = t.Id,
+                        Name = t.Code + " - " + t.Name
+                    })
                     .ToList();
             }
         }
