@@ -62,6 +62,8 @@ Mandatory SR/CR approvals cannot be disabled by configuration flags. Same-employ
 - Global IT Head raises **CR:** **prohibited**.
 - Other employees retain normal SR/CR rules (including QUEUE-1 fallback).
 
+**Additive notice (2026-12-14, commit f990746).** The bullets in §2.3 and §2.3a stay, including "Schema pending source inspection." The user later executed `Database/Deployments/ITSM_CompanyItTeamMember_20261214.sql` and `Database/Deployments/ITSM_CompanyItTeamMember_Seed_20261214.sql` on AnmolDristiDev. Commit `f990746` reads `itsm.MST_CompanyItTeamMember` for Change Request eligibility and applies the Service Request fallback in §4 when the reporting manager is not an active employee of the requester's company. The go/no-go row in §9 stays. This notice does not authorize deployment.
+
 ### 2.4 Approval View (AUTH-1 / C1)
 
 Available to every employee who receives an approval request (not ITSM_Manager-only). Tagged-row filter by effective employee identity; `CanApproveTicket` on every mutate.
@@ -117,6 +119,8 @@ Rules: cascade load/clear; server-side validate complete hierarchy; do not dupli
 | GAP-08 RBAC readiness | **DBA verification required** | Role/permission provisioning not authorized by decisions alone |
 
 Do **not** state that implementation is complete because owner decisions are confirmed.
+
+**Additive notice (2026-12-14).** The GAP-01 and GAP-07 rows stay **Missing** as written. Commit `f990746` later limits a hidden Change Request to an active same-company IT team member who is not the Global IT Head, and it seeds only the IT Head approval for a Service Request when manager approval is required and the reporting manager is inactive or outside the requester's company. On AnmolDristiDev, SR26120040 and SR26120041 each had that single ItHead row and were then Cancelled. This notice does not mark either gap satisfied.
 
 ## 4. Implementation workstreams
 
@@ -311,3 +315,5 @@ Tests must use disposable LocalDB only, with catalog guards. Do not use UAT/LIVE
 Implementation may proceed only under a separate explicit implementation authorization after review of this delta and the register addenda.
 
 **Additive notice (2026-12-14).** The go/no-go row “C1–C6 / TAX-DISP-1 / IT Team schema — Not implemented” stays as written. TAX-DISP-1 availability later landed in commit `8015a07` after the user executed the two AnmolDristiDev scripts named in §2.7. C1–C6 and the Company IT team schema remain on that row.
+
+**Additive notice (2026-12-14, commit f990746).** That same "Not implemented" row stays. Company IT membership and the Service Request invalid-manager fallback later landed in commit `f990746` after the user executed the Company IT table and seed scripts on AnmolDristiDev. C1–C6 remain on the row. This notice does not authorize deployment.

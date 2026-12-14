@@ -145,6 +145,8 @@ decisions do **not** authorize implementation, provisioning, or deployment.
 
 **Additive TAX-DISP-1 notice (2026-12-14).** The 2026-12-11 delta still says the taxonomy mapping was not designed and that C1–C6 / TAX-DISP-1 / IT Team schema were not implemented. Those sentences stay. Later, commit `8015a07` implements request-type availability on `itsm.MST_RequestTypeTaxonomyAvailability` after the user executed the 2026-12-14 create and unique-index scripts on AnmolDristiDev. Company IT team and C1–C6 are not part of that commit. This note does not authorize deployment.
 
+**Additive Company IT and Service Request fallback notice (2026-12-14).** The sentences above that leave C1–C6, the IT Team schema, GAP-01, and GAP-07 unimplemented stay. The user later executed `Database/Deployments/ITSM_CompanyItTeamMember_20261214.sql` and `Database/Deployments/ITSM_CompanyItTeamMember_Seed_20261214.sql` on AnmolDristiDev. Commit `f990746` maps `itsm.MST_CompanyItTeamMember`, offers a hidden Change Request only to an active same-company member who is not the configured Global IT Head, and omits the Manager approval on a Service Request when manager approval is required and the reporting manager is not an active employee of the requester's company. After that commit, SR26120040 (requester AHO453, inactive manager AHO257) and SR26120041 (requester 302, manager 353 with no company) each stored one ItHead row for AHO540 and were then Cancelled. A blank reporting manager and an inactive IT Head were not exercised. This note does not authorize deployment and does not close C1–C6.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is
