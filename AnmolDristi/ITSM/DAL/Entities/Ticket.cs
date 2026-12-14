@@ -12,6 +12,10 @@ namespace AnmolDristi.ITSM.DAL.Entities
     /// What: Added CompanyId as an immutable tenant snapshot. Display name is
     ///       a read-only join to dbo.MST_Company.Company_ID (not Company.Id).
     /// Why: Requester.CompanyId is live/mutable (HRMS) and is not ticket ownership.
+    /// When: 2026-11-12
+    /// What: Declares UIX_Tickets_RequestTypeId_TicketNumber once.
+    /// Why: The unique-index migration and ticket-number duplicate classification
+    ///      must use the same name. Ticket creation already depends on this entity.
     /// </summary>
     [Table("Tickets", Schema = "itsm")]
     public class Ticket
@@ -27,6 +31,12 @@ namespace AnmolDristi.ITSM.DAL.Entities
 
         [Required]
         public int RequestTypeId { get; set; }
+
+        /// <summary>
+        /// Unique index on (RequestTypeId, TicketNumber).
+        /// </summary>
+        public const string TicketNumberUniqueIndexName =
+            "UIX_Tickets_RequestTypeId_TicketNumber";
 
         [Required]
         [StringLength(200)]
