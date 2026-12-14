@@ -133,6 +133,16 @@ documented as **Windows Task Scheduler**. ACTOR-1 / SCHED-1 / LATE-1 remain
 pending in `docs/itsm-r8-r10-owner-decision-register.md`. These files **do not
 authorize deployment or host activation**.
 
+**Additive ITSM R10 owner-decision / implementation-delta note (2026-12-11).**
+Register addenda and FreeBuff source-gap status:
+`docs/itsm-r8-r10-owner-decision-register.md` (KEY-1…R10-7; D1 / QUEUE-1 /
+CR-ELIG-1 / R10-SCOPE / TAX-DISP-1; final owner decisions **C1–C6**). Planning
+delta: `docs/itsm-r10-consolidated-implementation-delta-20261211.md` (P0–P2
+workstreams incl. C1–C6 / TAX-DISP-1; GAP-01…GAP-08). Related plan:
+`docs/itsm-r10-configurable-approval-plan.md`. UAT evidence pack pointer:
+`docs/06-implementation/evidence-r10-uat-localhost-20261211/`. Confirmed
+decisions do **not** authorize implementation, provisioning, or deployment.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is
