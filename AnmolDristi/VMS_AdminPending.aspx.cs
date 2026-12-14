@@ -830,10 +830,13 @@ namespace AnmolDristi
         }
 
         /// <summary>
-        /// MultiDay ValidUpto guard. Returns null when every approved Scheduled/Checked-In day keeps a
-        /// non-empty parent ∩ day window under <paramref name="proposedValidUpto"/>; otherwise the
-        /// operator message. Day rows are U-locked (with key range) before the parent, the same order
-        /// as CheckInDay/CheckOutDay, and both stay locked until the caller commits or rolls back.
+        /// MultiDay ValidUpto guard. Returns null when every approved Scheduled/Checked-In day has
+        /// parent ValidFrom, DayValidFrom, and DayValidUpto, and
+        /// max(ValidFrom, DayValidFrom) &lt;= min(<paramref name="proposedValidUpto"/>, DayValidUpto).
+        /// A NULL boundary returns an operator message. The proposed end is the caller DateTime;
+        /// a missing parent ValidFrom is not replaced by the day start.
+        /// Day rows are U-locked (with key range) before the parent, the same order as
+        /// CheckInDay/CheckOutDay, and both stay locked until the caller commits or rolls back.
         /// All day rows are locked because a Checked-Out or unapproved day can become applicable.
         /// </summary>
         private static string FindMultiDayValidUptoConflict(
@@ -854,17 +857,59 @@ namespace AnmolDristi
                 }
             }
 
+            const string applicableDaySql = @"
+                  AND v.ApprovalStatus = 'Approved'
+                  AND v.VisitStatus IN ('Scheduled', 'Checked-In')
+                  AND d.IsDayApproved = 1
+                  AND ISNULL(d.VisitStatus, 'Scheduled') IN ('Scheduled', 'Checked-In')";
+
+            using (SqlCommand missingCmd = new SqlCommand(@"
+                SELECT d.VisitDate,
+                       COUNT(1) OVER () AS MissingCount
+                FROM dbo.VMS_VisitDayLog d WITH (UPDLOCK, HOLDLOCK, INDEX(UQ_VMS_VisitDayLog_LogDate))
+                INNER JOIN dbo.VMS_VisitLog v WITH (UPDLOCK, ROWLOCK) ON v.LogID = d.LogID
+                WHERE d.LogID = @LogID"
+                + applicableDaySql + @"
+                  AND (v.ValidFrom IS NULL OR d.DayValidFrom IS NULL OR d.DayValidUpto IS NULL)
+                ORDER BY d.VisitDate DESC", con, trans))
+            {
+                missingCmd.Parameters.AddWithValue("@LogID", logId);
+                using (SqlDataReader reader = missingCmd.ExecuteReader())
+                {
+                    if (reader.Read())
+                    {
+                        string message;
+                        if (reader["VisitDate"] == DBNull.Value)
+                        {
+                            message = "Pass Validity cannot be saved. An approved visit day is missing its parent start or day validity window";
+                        }
+                        else
+                        {
+                            message = string.Format(
+                                CultureInfo.InvariantCulture,
+                                "Pass Validity cannot be saved. Approved visit day {0:dd-MMM-yyyy} is missing its parent start or day validity window",
+                                Convert.ToDateTime(reader["VisitDate"]));
+                        }
+
+                        int missingCount = Convert.ToInt32(reader["MissingCount"]);
+                        if (missingCount > 1)
+                            message += string.Format(CultureInfo.InvariantCulture, " ({0} approved days affected)", missingCount);
+                        return message + ". No change was saved.";
+                    }
+                }
+            }
+
             using (SqlCommand cmd = new SqlCommand(@"
                 SELECT d.VisitDate, d.DayValidFrom, d.DayValidUpto,
                        ISNULL(d.VisitStatus, 'Scheduled') AS DayStatus,
                        COUNT(1) OVER () AS ConflictCount
                 FROM dbo.VMS_VisitDayLog d WITH (UPDLOCK, HOLDLOCK, INDEX(UQ_VMS_VisitDayLog_LogDate))
                 INNER JOIN dbo.VMS_VisitLog v WITH (UPDLOCK, ROWLOCK) ON v.LogID = d.LogID
-                WHERE d.LogID = @LogID
-                  AND v.ApprovalStatus = 'Approved'
-                  AND v.VisitStatus IN ('Scheduled', 'Checked-In')
-                  AND d.IsDayApproved = 1
-                  AND ISNULL(d.VisitStatus, 'Scheduled') IN ('Scheduled', 'Checked-In')
+                WHERE d.LogID = @LogID"
+                + applicableDaySql + @"
+                  AND v.ValidFrom IS NOT NULL
+                  AND d.DayValidFrom IS NOT NULL
+                  AND d.DayValidUpto IS NOT NULL
                   AND CASE WHEN v.ValidFrom > d.DayValidFrom THEN v.ValidFrom ELSE d.DayValidFrom END
                       > CASE WHEN @ProposedValidUpto < d.DayValidUpto THEN @ProposedValidUpto ELSE d.DayValidUpto END
                 ORDER BY d.VisitDate DESC", con, trans))

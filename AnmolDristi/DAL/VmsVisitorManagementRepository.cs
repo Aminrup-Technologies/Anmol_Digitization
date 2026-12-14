@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
+using System.Globalization;
 
 namespace AnmolDristi.DAL
 {
@@ -1197,6 +1198,7 @@ namespace AnmolDristi.DAL
 
         /// <summary>
         /// Updates only the target DayLog. VisitDate, LogID, approval, and Checked-In are required.
+        /// The locked day row must have ActualInTime, and that stamp must be at or before AdminOutTime.
         /// CheckedOutBy is the Admin identity and is never truncated to fit the column.
         /// </summary>
         private static bool UpdateTargetDayOutTime(
@@ -1221,6 +1223,8 @@ namespace AnmolDristi.DAL
                   AND d.VisitDate = @VisitDate
                   AND d.IsDayApproved = 1
                   AND d.VisitStatus = 'Checked-In'
+                  AND d.ActualInTime IS NOT NULL
+                  AND d.ActualInTime <= @AdminOutTime
                   AND v.ApprovalStatus = 'Approved'", con, trans))
             {
                 cmd.Parameters.AddWithValue("@AdminOutTime", adminOutTime);
