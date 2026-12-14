@@ -6,6 +6,8 @@ using System.Configuration;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net.Mail;
+using System.Text;
 using System.Web;
 using System.Web.Services;
 using System.Web.Script.Services;
@@ -31,6 +33,18 @@ namespace AnmolDristi
         private const int VarianceSampleGrid = 10;                  // 10x10 pixel grid for variance check
         private const double MinImageVariance = 350.0;              // Below this = near-blank/uniform image
 
+        // VMS_VisitLog name/email columns are varchar under SQL_Latin1_General_CP1_CI_AS (code page 1252).
+        private const int SqlVarcharCodePage = 1252;
+        private const int MaxVisitorFirstNameLength = 50;           // VisitorFirstName varchar(50)
+        private const int MaxVisitorLastNameLength = 50;            // VisitorLastName varchar(50)
+        private const int MaxVisitorNameLength = 100;               // VisitorName varchar(100)
+        private const int MaxVisitorEmailLength = 100;              // VisitorEmail varchar(100)
+
+        // Exception fallback, not replacement: SQL Server would otherwise store a best-fit or '?'
+        // substitute for any character the column code page cannot hold.
+        private static readonly Encoding SqlVarcharEncoding = Encoding.GetEncoding(
+            SqlVarcharCodePage, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
+
         protected void Page_Load(object sender, EventArgs e)
         {
             // 2026-08-22: Manage rfvCompany lifecycle on EVERY postback.
@@ -39,8 +53,10 @@ namespace AnmolDristi
             // Must run on every postback (not just !IsPostBack) to prevent
             // ViewState from trapping the validator in a stale disabled state
             // when the user changes Purpose away from "I Work Here".
+            // rfvFirstName follows the same rule: the name comes from the HR record.
             bool isInternalEmployee = (ddlPurpose.SelectedValue == "I Work Here");
             rfvCompany.Enabled = !isInternalEmployee;
+            rfvFirstName.Enabled = !isInternalEmployee;
 
             if (!IsPostBack)
             {
@@ -709,6 +725,148 @@ namespace AnmolDristi
             return domain.IndexOf('.') > 0;
         }
 
+        /// <summary>
+        /// Validates and normalizes the visitor email. Blank input becomes the "N/A" sentinel
+        /// (VmsHelper.NormalizeEmail); a supplied address must be one well-formed mailbox that fits
+        /// VisitorEmail. Returns null when valid, otherwise a user-facing message.
+        /// </summary>
+        private static string ValidateVisitorEmail(string rawEmail, out string visitorEmail)
+        {
+            visitorEmail = VmsHelper.NormalizeEmail(rawEmail);
+            if (visitorEmail == "N/A")
+                return null;
+
+            if (visitorEmail.Any(c => char.IsControl(c)))
+                return "Email address contains invalid characters.";
+
+            if (visitorEmail.Any(c => char.IsWhiteSpace(c)))
+                return "Email address must not contain spaces.";
+
+            string capacityError = ValidateSqlVarcharCapacity(visitorEmail, "Email address", MaxVisitorEmailLength);
+            if (capacityError != null)
+                return capacityError;
+
+            if (!IsValidNotificationEmail(visitorEmail) || !IsSingleMailAddress(visitorEmail))
+                return "Please enter a valid email address (for example name@company.com), or leave it blank.";
+
+            return null;
+        }
+
+        /// <summary>
+        /// Requires the input to parse as exactly one mailbox with no display name, and rejects
+        /// empty dot-separated labels, which MailAddress tolerates. Expects a value that already
+        /// passed IsValidNotificationEmail.
+        /// </summary>
+        private static bool IsSingleMailAddress(string email)
+        {
+            int at = email.IndexOf('@');
+            string localPart = email.Substring(0, at);
+            string domain = email.Substring(at + 1);
+            if (email.Contains("..")
+                || localPart.StartsWith(".", StringComparison.Ordinal)
+                || localPart.EndsWith(".", StringComparison.Ordinal)
+                || domain.EndsWith(".", StringComparison.Ordinal))
+                return false;
+
+            try
+            {
+                MailAddress parsed = new MailAddress(email);
+                return string.IsNullOrEmpty(parsed.DisplayName)
+                    && string.Equals(parsed.Address, email, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Validates first/last name and builds the persisted VisitorName ("First" or "First Last").
+        /// Returns null when valid, otherwise a user-facing message.
+        /// </summary>
+        private static string ValidateVisitorName(
+            string rawFirstName,
+            string rawLastName,
+            out string firstName,
+            out string lastName,
+            out string fullName)
+        {
+            lastName = string.Empty;
+            fullName = string.Empty;
+
+            string error = NormalizeVisitorText(rawFirstName, "First name", MaxVisitorFirstNameLength, out firstName);
+            if (error != null)
+                return error;
+            if (firstName.Length == 0)
+                return "First name is required.";
+
+            error = NormalizeVisitorText(rawLastName, "Last name", MaxVisitorLastNameLength, out lastName);
+            if (error != null)
+                return error;
+
+            fullName = lastName.Length == 0 ? firstName : firstName + " " + lastName;
+            return ValidateSqlVarcharCapacity(fullName, "First and last name together", MaxVisitorNameLength);
+        }
+
+        /// <summary>
+        /// Rejects control characters, collapses each whitespace run to one space, trims, and checks
+        /// the result against the SQL column capacity. Returns null when valid, otherwise a user-facing message.
+        /// </summary>
+        private static string NormalizeVisitorText(string raw, string fieldLabel, int maxLength, out string normalized)
+        {
+            normalized = string.Empty;
+            if (string.IsNullOrEmpty(raw))
+                return null;
+
+            StringBuilder builder = new StringBuilder(raw.Length);
+            bool pendingSpace = false;
+            foreach (char c in raw)
+            {
+                if (char.IsControl(c))
+                    return fieldLabel + " contains invalid characters such as tabs or line breaks.";
+
+                if (char.IsWhiteSpace(c))
+                {
+                    pendingSpace = builder.Length > 0;
+                    continue;
+                }
+
+                if (pendingSpace)
+                {
+                    builder.Append(' ');
+                    pendingSpace = false;
+                }
+                builder.Append(c);
+            }
+
+            string candidate = builder.ToString();
+            string capacityError = ValidateSqlVarcharCapacity(candidate, fieldLabel, maxLength);
+            if (capacityError != null)
+                return capacityError;
+
+            normalized = candidate;
+            return null;
+        }
+
+        private static string ValidateSqlVarcharCapacity(string value, string fieldLabel, int maxLength)
+        {
+            int byteCount;
+            try
+            {
+                byteCount = SqlVarcharEncoding.GetByteCount(value);
+            }
+            catch (EncoderFallbackException)
+            {
+                return fieldLabel + " contains characters that cannot be saved (for example Devanagari script or emoji). "
+                    + "Please use Latin letters; accented letters such as é or ö are allowed.";
+            }
+
+            if (byteCount > maxLength)
+                return $"{fieldLabel} must be {maxLength} characters or fewer.";
+
+            return null;
+        }
+
         public class InternalEmployeeLookupResult
         {
             public bool Found { get; set; }
@@ -895,7 +1053,29 @@ namespace AnmolDristi
                 if (visitorMobile.Length > 15)
                     visitorMobile = visitorMobile.Substring(0, 15);
 
-                string visitorEmail = VmsHelper.NormalizeEmail(txtEmail.Text.Trim());
+                // ==========================================================
+                // 2a. VISITOR EMAIL VALIDATION
+                // Blank stays the "N/A" sentinel. A supplied address must be
+                // valid before the duplicate check, insert or notification queue.
+                // Internal employees ("I Work Here") are exempt and keep the
+                // pre-VMS-07 normalization.
+                // ==========================================================
+                bool isInternalEmployee = (ddlPurpose.SelectedValue == "I Work Here");
+                string visitorEmail;
+                if (isInternalEmployee)
+                {
+                    visitorEmail = VmsHelper.NormalizeEmail(txtEmail.Text.Trim());
+                }
+                else
+                {
+                    string emailError = ValidateVisitorEmail(txtEmail.Text, out visitorEmail);
+                    if (emailError != null)
+                    {
+                        lblMessage.ForeColor = System.Drawing.Color.Red;
+                        lblMessage.Text = emailError;
+                        return;
+                    }
+                }
 
                 int branchId = Convert.ToInt32(hfBranchId.Value);
 
@@ -944,7 +1124,37 @@ namespace AnmolDristi
                 ApprovalResolution approval = ResolveApprovalMode(
                     txtFirstName.Text.Trim() + " " + txtLastName.Text.Trim());
 
-                string fullName = approval.FullName;
+                // ==========================================================
+                // 6a. VISITOR NAME VALIDATION
+                // Internal employees ("I Work Here") are exempt: their HR-derived
+                // EmployeeName and the name fields set by ResolveApprovalMode()
+                // are persisted as before VMS-07.
+                // ==========================================================
+                string firstName;
+                string lastName;
+                string fullName;
+                if (isInternalEmployee)
+                {
+                    firstName = txtFirstName.Text.Trim();
+                    lastName = txtLastName.Text.Trim();
+                    fullName = approval.FullName;
+                }
+                else
+                {
+                    string nameError = ValidateVisitorName(
+                        txtFirstName.Text,
+                        txtLastName.Text,
+                        out firstName,
+                        out lastName,
+                        out fullName);
+                    if (nameError != null)
+                    {
+                        lblMessage.ForeColor = System.Drawing.Color.Red;
+                        lblMessage.Text = nameError;
+                        return;
+                    }
+                }
+
                 string currentApprovalStatus = approval.ApprovalStatus;
                 string currentVisitStatus = approval.VisitStatus;
                 object actualInTime = approval.ActualInTime;
@@ -997,8 +1207,8 @@ namespace AnmolDristi
                 newVisitId = visitorRepository.CreateVisitorVisit(
                     ddlPurpose.SelectedValue,
                     fullName,
-                    txtFirstName.Text.Trim(),
-                    txtLastName.Text.Trim(),
+                    firstName,
+                    lastName,
                     visitorMobile,
                     visitorEmail,
                     txtCompany.Text.Trim(),
@@ -1037,26 +1247,40 @@ namespace AnmolDristi
                 Response.Redirect("VMS_MyVisits.aspx", false);
                 Context.ApplicationInstance.CompleteRequest();
             }
+            catch (SqlException sqlEx)
+            {
+                DeleteOrphanedSelfie(fullPath);
+
+                string reference = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+                System.Diagnostics.Trace.TraceError(
+                    $"VMS registration SQL error. Ref: {reference}, Number={sqlEx.Number}\n{sqlEx}");
+
+                lblMessage.ForeColor = System.Drawing.Color.Red;
+                lblMessage.Text = "Submission Error: a database error occurred while processing your registration. "
+                    + "Please check My Visits before trying again, or contact reception. Ref: " + reference;
+            }
             catch (Exception ex)
             {
-                // ==========================================================
-                // DELETE ORPHANED SELFIE
-                // ==========================================================
-                if (!string.IsNullOrWhiteSpace(fullPath))
-                {
-                    try
-                    {
-                        if (File.Exists(fullPath))
-                            File.Delete(fullPath);
-                    }
-                    catch
-                    {
-                        // Ignore cleanup failure
-                    }
-                }
+                DeleteOrphanedSelfie(fullPath);
 
                 lblMessage.ForeColor = System.Drawing.Color.Red;
                 lblMessage.Text = "Submission Error: " + ex.Message;
+            }
+        }
+
+        private static void DeleteOrphanedSelfie(string fullPath)
+        {
+            if (string.IsNullOrWhiteSpace(fullPath))
+                return;
+
+            try
+            {
+                if (File.Exists(fullPath))
+                    File.Delete(fullPath);
+            }
+            catch
+            {
+                // Ignore cleanup failure
             }
         }
 

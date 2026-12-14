@@ -144,18 +144,22 @@
                         </div>
                         <div class="col-xs-6">
                             <label class="form-label">Email Address</label>
-                            <asp:TextBox ID="txtEmail" runat="server" CssClass="form-control" TextMode="Email" placeholder="Optional — for gate pass link"></asp:TextBox>
+                            <asp:TextBox ID="txtEmail" runat="server" CssClass="form-control" TextMode="Email" MaxLength="100" placeholder="Optional — for gate pass link"></asp:TextBox>
                         </div>
                     </div>
 
                     <div class="row">
                         <div class="col-xs-6">
                             <label class="form-label">First Name *</label>
-                            <asp:TextBox ID="txtFirstName" runat="server" CssClass="form-control" placeholder="First Name"></asp:TextBox>
+                            <asp:TextBox ID="txtFirstName" runat="server" CssClass="form-control" MaxLength="50" placeholder="First Name"></asp:TextBox>
+                            <asp:RequiredFieldValidator ID="rfvFirstName" runat="server" ControlToValidate="txtFirstName"
+                                ErrorMessage="First name is required." Display="Dynamic"
+                                ForeColor="Red" Font-Size="Small" SetFocusOnError="true"
+                                ValidationGroup="Registration" CssClass="text-danger" />
                         </div>
                         <div class="col-xs-6">
-                            <label class="form-label">Last Name *</label>
-                            <asp:TextBox ID="txtLastName" runat="server" CssClass="form-control" placeholder="Last Name"></asp:TextBox>
+                            <label class="form-label">Last Name</label>
+                            <asp:TextBox ID="txtLastName" runat="server" CssClass="form-control" MaxLength="50" placeholder="Last Name (optional)"></asp:TextBox>
                         </div>
                     </div>
 
@@ -683,6 +687,76 @@
             $("#hostHelpText").text("Host Selected.").css("color", "#1ABB9C");
         }
 
+        // Mirrors the server-side checks in VMS_Registration.aspx.cs; the server remains authoritative.
+        // Name/email columns are varchar in code page 1252: Latin-1 plus these 27 characters.
+        var Cp1252ExtraCharacters = "\u20AC\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u017D"
+            + "\u2018\u2019\u201C\u201D\u2022\u2013\u2014\u02DC\u2122\u0161\u203A\u0153\u017E\u0178";
+        var MaxVisitorNamePartLength = 50;
+        var MaxVisitorNameLength = 100;
+        var MaxVisitorEmailLength = 100;
+
+        function hasControlCharacters(value) {
+            return /[\u0000-\u001F\u007F-\u009F]/.test(value || "");
+        }
+
+        function normalizeVisitorText(value) {
+            return (value || "").replace(/\s+/g, " ").trim();
+        }
+
+        function isSqlCodePageText(value) {
+            for (var i = 0; i < value.length; i++) {
+                if (value.charCodeAt(i) > 0xFF && Cp1252ExtraCharacters.indexOf(value.charAt(i)) < 0)
+                    return false;
+            }
+            return true;
+        }
+
+        function checkVisitorText(rawValue, label, maxLength) {
+            if (hasControlCharacters(rawValue))
+                return label + " contains invalid characters such as tabs or line breaks.";
+            var value = normalizeVisitorText(rawValue);
+            if (!isSqlCodePageText(value))
+                return label + " contains characters that cannot be saved (for example Devanagari script or emoji). Please use Latin letters; accented letters such as é or ö are allowed.";
+            if (value.length > maxLength)
+                return label + " must be " + maxLength + " characters or fewer.";
+            return "";
+        }
+
+        function checkVisitorName(firstNameBox, lastNameBox) {
+            var firstName = normalizeVisitorText(firstNameBox.val());
+            var lastName = normalizeVisitorText(lastNameBox.val());
+            if (firstName === "")
+                return { message: "Please enter your first name.", field: firstNameBox };
+            var error = checkVisitorText(firstNameBox.val(), "First name", MaxVisitorNamePartLength);
+            if (error)
+                return { message: error, field: firstNameBox };
+            error = checkVisitorText(lastNameBox.val(), "Last name", MaxVisitorNamePartLength);
+            if (error)
+                return { message: error, field: lastNameBox };
+            if ((lastName ? firstName + " " + lastName : firstName).length > MaxVisitorNameLength)
+                return { message: "First and last name together must be " + MaxVisitorNameLength + " characters or fewer.", field: lastNameBox };
+            return null;
+        }
+
+        function checkVisitorEmail(emailBox) {
+            var value = (emailBox.value || "").trim();
+            if (value === "")
+                return "";
+            if (hasControlCharacters(value))
+                return "Email address contains invalid characters.";
+            if (/\s/.test(value))
+                return "Email address must not contain spaces.";
+            if (!isSqlCodePageText(value))
+                return "Email address contains characters that cannot be saved (for example Devanagari script or emoji). Please use Latin letters; accented letters such as é or ö are allowed.";
+            if (value.length > MaxVisitorEmailLength)
+                return "Email address must be " + MaxVisitorEmailLength + " characters or fewer.";
+            // checkValidity() covers the browser's type="email" rule, which would otherwise block the
+            // submit after validateForm() has already hidden the button.
+            if (!/^[^@]+@[^@]+\.[^@]+$/.test(value) || (emailBox.checkValidity && !emailBox.checkValidity()))
+                return "Please enter a valid email address (for example name@company.com), or leave it blank.";
+            return "";
+        }
+
         // Basic Client-Side Validation
         // 2026-08-22: validateForm() updated — Company Name, Designation mandatory checks added.
         // Camera activation check added to require live camera capture.
@@ -732,6 +806,25 @@
                     return false;
                 }
             }
+
+            // Internal employees use their HR record, so visitor name/email checks do not apply.
+            if ($("#<%= ddlPurpose.ClientID %>").val() !== "I Work Here") {
+                var nameIssue = checkVisitorName($("#<%= txtFirstName.ClientID %>"), $("#<%= txtLastName.ClientID %>"));
+                if (nameIssue) {
+                    alert(nameIssue.message);
+                    nameIssue.field.focus();
+                    return false;
+                }
+
+                var emailBox = document.getElementById("<%= txtEmail.ClientID %>");
+                var emailError = checkVisitorEmail(emailBox);
+                if (emailError) {
+                    alert(emailError);
+                    emailBox.focus();
+                    return false;
+                }
+            }
+
             if ($("#<%= hfSelectedHostCode.ClientID %>").val() === "") {
                 alert("Please search and select a valid Host Employee.");
                 return false;
