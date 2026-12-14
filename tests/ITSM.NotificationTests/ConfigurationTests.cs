@@ -331,6 +331,39 @@ namespace AnmolDristi.ITSM.NotificationTests
             expect(
                 !Values(uatDoc, Key).Contains(LiveOrigin) && !Values(liveDoc, Key).Contains(UatOrigin),
                 "X-14 the UAT result never carries the LIVE ITSM origin and the LIVE result never carries the UAT one");
+
+            expect(
+                Values(uatDoc, "ItsmNotificationMode").SequenceEqual(new[] { "Test" }),
+                "X-15 Release then UAT sets ItsmNotificationMode to Test");
+            expect(
+                Values(uatDoc, "ItsmNotificationTestRequesterEmail").SequenceEqual(new[] { "dgtlautomation@anmolindustries.com" })
+                && Values(uatDoc, "ItsmNotificationTestExecutorEmail").SequenceEqual(new[] { "apps.support@anmolindustries.com" }),
+                "X-16 Release then UAT sets the requester and executor test mailboxes");
+            expect(
+                Values(liveDoc, "ItsmNotificationMode").SequenceEqual(new[] { "Live" })
+                && Values(liveDoc, "ItsmNotificationTestRequesterEmail").Count == 0
+                && Values(liveDoc, "ItsmNotificationTestExecutorEmail").Count == 0,
+                "X-17 Release then LIVE sets ItsmNotificationMode to Live and removes both test mailboxes");
+
+            var withTestMode = Base(true, null)
+                .Replace(
+                    "</appSettings>",
+                    "<add key=\"ItsmNotificationMode\" value=\"Test\" />"
+                    + "<add key=\"ItsmNotificationTestRequesterEmail\" value=\"dgtlautomation@anmolindustries.com\" />"
+                    + "<add key=\"ItsmNotificationTestExecutorEmail\" value=\"apps.support@anmolindustries.com\" />"
+                    + "</appSettings>");
+            var stripped = Apply(withTestMode, release);
+            expect(
+                Values(stripped, "ItsmNotificationMode").Count == 0
+                && Values(stripped, "ItsmNotificationTestRequesterEmail").Count == 0
+                && Values(stripped, "ItsmNotificationTestExecutorEmail").Count == 0,
+                "X-18 Release removes a Test mode and both test mailboxes inherited from the base file");
+            var liveOverTest = Apply(withTestMode, release, live);
+            expect(
+                Values(liveOverTest, "ItsmNotificationMode").SequenceEqual(new[] { "Live" })
+                && Values(liveOverTest, "ItsmNotificationTestRequesterEmail").Count == 0
+                && Values(liveOverTest, "ItsmNotificationTestExecutorEmail").Count == 0,
+                "X-19 Release then LIVE does not keep a Test mode inherited from the base file");
         }
 
         private static string Base(bool withVms, string itsmValue)

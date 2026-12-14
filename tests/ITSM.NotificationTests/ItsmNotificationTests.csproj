@@ -63,6 +63,7 @@
     <Compile Include="Program.cs" />
     <Compile Include="ScenarioRunner.cs" />
     <Compile Include="UrlPolicyTests.cs" />
+    <Compile Include="RecipientModeTests.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="App.config" />

@@ -381,7 +381,8 @@ namespace AnmolDristi.ITSM.BLL
                                 ticket.Id,
                                 requester.ReportingManagerCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
-                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.");
+                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.",
+                                ItsmNotificationAudience.Executor);
                         }
 
                         // ── IT Head approval row (CR WHO-1 / flag-driven) ─────
@@ -404,7 +405,8 @@ namespace AnmolDristi.ITSM.BLL
                                 ticket.Id,
                                 itHeadCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
-                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.");
+                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.",
+                                ItsmNotificationAudience.Executor);
                             OnEnd(onStageEnd, "IT Head approval");
                         }
 
@@ -665,6 +667,7 @@ namespace AnmolDristi.ITSM.BLL
         {
             var recipientEmail = requester.Email;
             var recipientName = requester.EmployeeName;
+            var audience = ItsmNotificationAudience.Requester;
 
             // Prefer notifying the assigned agent when one was resolved.
             if (!string.IsNullOrWhiteSpace(assigneeCode))
@@ -677,12 +680,8 @@ namespace AnmolDristi.ITSM.BLL
                 {
                     recipientEmail = assignee.Email;
                     recipientName = assignee.EmployeeName;
+                    audience = ItsmNotificationAudience.Executor;
                 }
-            }
-
-            if (string.IsNullOrWhiteSpace(recipientEmail))
-            {
-                return;
             }
 
             var ticketLink = ItsmNotification.TicketUrl(ticket.Id);
@@ -725,7 +724,8 @@ namespace AnmolDristi.ITSM.BLL
                 recipientEmail,
                 recipientName,
                 "ITSM Ticket Created: " + ticket.TicketNumber,
-                body.ToString());
+                body.ToString(),
+                audience);
         }
     }
 }

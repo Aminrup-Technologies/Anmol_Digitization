@@ -243,6 +243,24 @@ Publish package directories for UAT and LIVE are
 Evidence record:
 `docs/06-implementation/itsm-notification-url-remediation-20261208/REMEDIATION-AND-INDEPENDENT-REVIEW-EVIDENCE.md`.
 
+### 5.4 Test and Live recipient mode (`ItsmNotificationMode`)
+
+`ItsmNotificationMode` selects who receives an ITSM notice.
+
+| Value | Delivery |
+| :--- | :--- |
+| `Live`, or the key is missing | The employee address on `dbo.MST_UserMaster` |
+| `Test` | Requester-side mail to `ItsmNotificationTestRequesterEmail`, executor-side mail to `ItsmNotificationTestExecutorEmail`. The employee address is not used. A blank mailbox for that side skips the notice. |
+
+A notice already addressed to the ticket requester is requester-side. A notice addressed to an assignee or approver is executor-side.
+
+| Environment | How the keys are set | Mode |
+| :--- | :--- | :--- |
+| UAT publish | `Web.Release.config` removes the keys, then `Web.UAT.config` sets `Test` and both mailboxes | `Test` |
+| LIVE publish | `Web.Release.config` removes the keys, then `Web.LIVE.config` sets `Live` and removes both mailboxes | `Live` |
+| Generic Release | `Web.Release.config` removes the keys | missing → `Live` |
+| Local Debug (F5 / IIS Express) | Transforms do not run. The keys belong in the local `AnmolDristi/Web.config` when a developer wants `Test`. | whatever that file sets; missing → `Live` |
+
 ---
 
 ## Related Documents

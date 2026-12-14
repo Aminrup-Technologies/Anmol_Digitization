@@ -49,7 +49,8 @@ namespace AnmolDristi.ITSM.BLL
             int ticketId,
             string employeeCode,
             string subject,
-            string introText)
+            string introText,
+            ItsmNotificationAudience audience)
         {
             if (context == null || string.IsNullOrWhiteSpace(employeeCode))
             {
@@ -59,7 +60,7 @@ namespace AnmolDristi.ITSM.BLL
             var user = context.UserMasters
                 .AsNoTracking()
                 .FirstOrDefault(u => u.EmployeeCode == employeeCode);
-            if (user == null || string.IsNullOrWhiteSpace(user.Email))
+            if (user == null)
             {
                 return;
             }
@@ -73,7 +74,7 @@ namespace AnmolDristi.ITSM.BLL
 
             var body = "<p>" + WebUtility.HtmlEncode(introText ?? string.Empty) + "</p>"
                 + "<p><a href=\"" + url + "\">View ticket</a></p>";
-            Enqueue(context, ticketId, user.Email, user.EmployeeName, subject, body);
+            Enqueue(context, ticketId, user.Email, user.EmployeeName, subject, body, audience);
         }
 
         public static void Enqueue(
@@ -82,10 +83,28 @@ namespace AnmolDristi.ITSM.BLL
             string recipientEmail,
             string recipientName,
             string subject,
-            string body)
+            string body,
+            ItsmNotificationAudience audience)
         {
-            if (context == null || string.IsNullOrWhiteSpace(recipientEmail))
+            if (context == null)
             {
+                return;
+            }
+
+            var delivered = ItsmNotificationRecipientRules.ResolveDeliveryAddress(
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.ModeSettingName],
+                audience,
+                recipientEmail,
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.TestRequesterSettingName],
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.TestExecutorSettingName]);
+            if (delivered == null)
+            {
+                if (ItsmNotificationRecipientRules.IsTestMode(
+                    ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.ModeSettingName]))
+                {
+                    Trace.TraceWarning(TestMailboxWarning(ticketId, audience));
+                }
+
                 return;
             }
 
@@ -104,7 +123,7 @@ VALUES
             context.Database.ExecuteSqlCommand(
                 sql,
                 new SqlParameter("@FormSubmissionId", ticketId),
-                new SqlParameter("@RecipientEmail", recipientEmail),
+                new SqlParameter("@RecipientEmail", delivered),
                 new SqlParameter("@RecipientName", (object)recipientName ?? DBNull.Value),
                 new SqlParameter("@Subject", subject ?? string.Empty),
                 new SqlParameter("@Body", body ?? string.Empty));
@@ -133,6 +152,18 @@ VALUES
             return "ITSM notification skipped for ticket " + ticketId
                 + ". " + OriginSettingName
                 + " is missing or is not a valid absolute http or https origin.";
+        }
+
+        /// <summary>
+        /// Diagnostic for a Test-mode notice whose mailbox key is blank.
+        /// Names the side and the ticket only; neither address is written.
+        /// </summary>
+        internal static string TestMailboxWarning(int ticketId, ItsmNotificationAudience audience)
+        {
+            var side = audience == ItsmNotificationAudience.Requester ? "requester" : "executor";
+            return "ITSM notification skipped for ticket " + ticketId
+                + ". " + ItsmNotificationRecipientRules.ModeSettingName
+                + " is Test and the " + side + " test mailbox is missing.";
         }
     }
 }
