@@ -137,8 +137,16 @@
                                                 <label>Filter Branch:</label>
                                                 <asp:DropDownList ID="ddlBranchFilter" runat="server" CssClass="form-control" AutoPostBack="true" OnSelectedIndexChanged="ddlBranchFilter_SelectedIndexChanged"></asp:DropDownList>
                                             </div>
-                                            <div class="col-md-8 text-right" style="padding-top: 25px;">
-                                                <span class="text-danger"><i class="fa fa-bolt"></i><strong>Auto-Save Active:</strong> Type audit reason first, then change time.</span>
+                                            <div class="col-md-5" style="padding-top: 25px;">
+                                                <span class="text-danger"><i class="fa fa-bolt"></i> Pass validity still auto-saves. Attendance times use Correct.</span>
+                                            </div>
+                                            <div class="col-md-3" style="padding-top: 22px;">
+                                                <div class="input-group">
+                                                    <asp:TextBox ID="txtCorrectionLogId" runat="server" CssClass="form-control" placeholder="Log ID" MaxLength="10"></asp:TextBox>
+                                                    <span class="input-group-btn">
+                                                        <asp:Button ID="btnOpenCorrection" runat="server" CssClass="btn btn-primary" Text="Correct" OnClick="btnOpenCorrection_Click" />
+                                                    </span>
+                                                </div>
                                             </div>
                                         </div>
 
@@ -153,6 +161,7 @@
                                                         <ItemTemplate>
                                                             <strong style="color: #d9534f;">#<%# Eval("LogID") %></strong><br />
                                                             <asp:LinkButton ID="btnViewEmails" runat="server" CommandName="ViewEmails" CommandArgument='<%# Eval("LogID") %>' CssClass="btn btn-info btn-xs" ToolTip="View Email Logs" Style="margin-top: 5px;"><i class="fa fa-envelope"></i> Logs</asp:LinkButton>
+                                                            <asp:LinkButton ID="btnCorrectAttendance" runat="server" CommandName="CorrectAttendance" CommandArgument='<%# Eval("LogID") %>' CssClass="btn btn-primary btn-xs" Style="margin-top: 5px;">Correct</asp:LinkButton>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
@@ -196,15 +205,13 @@
 
                                                     <asp:TemplateField HeaderText="In-Time" ItemStyle-Width="150px">
                                                         <ItemTemplate>
-                                                            <asp:TextBox ID="txtInTime" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" Text='<%# Eval("ActualInTime") != DBNull.Value ? Convert.ToDateTime(Eval("ActualInTime")).ToString("yyyy-MM-ddTHH:mm") : "" %>' CssClass="form-control input-sm"></asp:TextBox>
-                                                            <%# RenderTimeSuggestion("IN", Eval("ActualInTime"), Eval("CreatedDate"), Eval("ApprovedOn"), Eval("ActualInTime")) %>
+                                                            <asp:Literal ID="litInTime" runat="server" Text='<%# Eval("ActualInTime") != DBNull.Value ? Convert.ToDateTime(Eval("ActualInTime")).ToString("dd MMM yyyy HH:mm") : "—" %>'></asp:Literal>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
                                                     <asp:TemplateField HeaderText="Out-Time" ItemStyle-Width="150px">
                                                         <ItemTemplate>
-                                                            <asp:TextBox ID="txtOutTime" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" Text='<%# Eval("ActualOutTime") != DBNull.Value ? Convert.ToDateTime(Eval("ActualOutTime")).ToString("yyyy-MM-ddTHH:mm") : "" %>' CssClass="form-control input-sm"></asp:TextBox>
-                                                            <%# RenderTimeSuggestion("OUT", Eval("ActualOutTime"), Eval("CreatedDate"), Eval("ApprovedOn"), Eval("ActualInTime")) %>
+                                                            <asp:Literal ID="litOutTime" runat="server" Text='<%# Eval("ActualOutTime") != DBNull.Value ? Convert.ToDateTime(Eval("ActualOutTime")).ToString("dd MMM yyyy HH:mm") : "—" %>'></asp:Literal>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
@@ -216,6 +223,29 @@
                                                     </asp:TemplateField>
                                                 </Columns>
                                             </asp:GridView>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="modal fade" id="attendanceCorrectionModal" tabindex="-1" role="dialog" aria-hidden="true">
+                                    <div class="modal-dialog modal-lg">
+                                        <div class="modal-content">
+                                            <div class="modal-header" style="background: #34495E; color: white;">
+                                                <button type="button" class="close" data-dismiss="modal" style="color: white;">&times;</button>
+                                                <h4 class="modal-title"><i class="fa fa-clock-o"></i> Correct attendance timestamp</h4>
+                                            </div>
+                                            <div class="modal-body">
+                                                <asp:Label ID="lblCorrectionCaption" runat="server" CssClass="text-muted"></asp:Label>
+                                                <asp:Repeater ID="rptCorrectionCandidates" runat="server" OnItemCommand="rptCorrectionCandidates_ItemCommand">
+                                                    <ItemTemplate>
+                                                        <div class="well well-sm" style="margin-top: 12px;">
+                                                            <p><%# Eval("Summary") %></p>
+                                                            <asp:TextBox ID="txtNewTime" runat="server" TextMode="DateTimeLocal" CssClass="form-control"></asp:TextBox>
+                                                            <asp:TextBox ID="txtCorrectionReason" runat="server" CssClass="form-control" MaxLength="500" placeholder="Reason (required)" Style="margin-top: 8px;"></asp:TextBox>
+                                                            <asp:Button ID="btnSaveCorrection" runat="server" CommandName="SaveCorrection" CommandArgument='<%# Container.ItemIndex %>' Text="Save" CssClass="btn btn-primary btn-sm" Style="margin-top: 8px;" />
+                                                        </div>
+                                                    </ItemTemplate>
+                                                </asp:Repeater>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>

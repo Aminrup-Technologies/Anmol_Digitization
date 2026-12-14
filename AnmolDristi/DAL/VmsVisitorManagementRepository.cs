@@ -86,24 +86,76 @@ namespace AnmolDristi.DAL
         public int LogId { get; set; }
     }
 
-    /// <summary>
-    /// Controlled failure reasons for Admin Inline Gate Override timestamp correction (AR-VMS-04).
-    /// </summary>
-    public enum AdminCorrectionFailureReason
+    public enum AttendanceCorrectionFailure
     {
         None = 0,
-        /// <summary>Expected VisitStatus/DayLog status did not match (stale or concurrent mutation).</summary>
-        StateChanged = 1,
-        /// <summary>Today's VisitDayLog exists but IsDayApproved = 0 — correction must fail closed.</summary>
-        UnapprovedToday = 2,
-        UnexpectedFailure = 3
+        NotAuthorized = 1,
+        Impersonated = 2,
+        NotEligible = 3,
+        PathMismatch = 4,
+        StaleValue = 5,
+        Chronology = 6,
+        OutOfBounds = 7,
+        OpenCycle = 8,
+        Inconsistent = 9,
+        ParentMismatch = 10,
+        Replay = 11,
+        AuditUnavailable = 12,
+        Unchanged = 13,
+        ReasonRequired = 14,
+        Unexpected = 15
     }
 
-    public class AdminCorrectionResult
+    public sealed class AttendanceCorrectionCandidate
+    {
+        public int LogId { get; set; }
+        public int DayLogId { get; set; }
+        public int HistoryId { get; set; }
+        public string Path { get; set; }
+        public string FieldName { get; set; }
+        public DateTime ExpectedOldValue { get; set; }
+        public DateTime CorrectionDate { get; set; }
+    }
+
+    public sealed class AttendanceCorrectionRequest
+    {
+        public int LogId { get; set; }
+        public int? DayLogId { get; set; }
+        public int? HistoryId { get; set; }
+        public string ExpectedPath { get; set; }
+        public string FieldName { get; set; }
+        public DateTime ExpectedOldValue { get; set; }
+        public DateTime NewValue { get; set; }
+        public Guid CorrectionRequestId { get; set; }
+        public int ActorUserId { get; set; }
+        public string ActorEmployeeCode { get; set; }
+        public string ActorDisplayName { get; set; }
+        public bool IsImpersonated { get; set; }
+        public string Reason { get; set; }
+        public string ClientIp { get; set; }
+        public string AppSessionId { get; set; }
+    }
+
+    public sealed class AttendanceCorrectionResult
     {
         public bool Succeeded { get; set; }
-        public AdminCorrectionFailureReason FailureReason { get; set; }
+        public AttendanceCorrectionFailure Failure { get; set; }
+        public bool HistoryUpdated { get; set; }
+        public bool DayLogUpdated { get; set; }
+        public bool ParentUpdated { get; set; }
+    }
+
+    [Serializable]
+    public sealed class AttendanceCorrectionTicket
+    {
         public int LogId { get; set; }
+        public int DayLogId { get; set; }
+        public int HistoryId { get; set; }
+        public string Path { get; set; }
+        public string FieldName { get; set; }
+        public long ExpectedTicks { get; set; }
+        public Guid RequestId { get; set; }
+        public string Summary { get; set; }
     }
 
     public class DigitalPassDetails
@@ -735,382 +787,273 @@ namespace AnmolDristi.DAL
             }
         }
 
-        /// <summary>
-        /// Admin Inline Gate Override — In-Time correction (AR-VMS-04).
-        /// Uses the Admin-supplied timestamp (not GETDATE). When today's DayLog is approved,
-        /// atomically corrects Parent + DayLog. When no today DayLog exists, guarded parent-only.
-        /// When today exists but unapproved: FAIL (no parent fallback). Does not call
-        /// CheckInDay / ManualCheckIn. No notifications.
-        /// </summary>
-        public AdminCorrectionResult AdminCorrectInTime(
-            int logId,
-            DateTime adminInTime,
-            string overrideReason,
-            string userName)
+        public bool IsAttendanceCorrectionAuthorized(int userId, string employeeCode)
         {
+            if (userId <= 0 || string.IsNullOrWhiteSpace(employeeCode))
+                return false;
+
+            using (SqlConnection con = new SqlConnection(_connectionString))
+            using (SqlCommand cmd = new SqlCommand(@"
+                SELECT CASE WHEN
+                    (SELECT COUNT(*) FROM dbo.Role WHERE RoleKey = N'VMS_Admin') = 1
+                    AND EXISTS (
+                        SELECT 1
+                        FROM dbo.MST_UserMaster u
+                        INNER JOIN dbo.UserRole ur ON ur.UserId = u.Id
+                        INNER JOIN dbo.Role r ON r.RoleId = ur.RoleId
+                        INNER JOIN dbo.RolePermission rp ON rp.RoleId = r.RoleId
+                        INNER JOIN dbo.Permission p ON p.PermissionId = rp.PermissionId
+                        WHERE u.Id = @UserId
+                          AND u.EmployeeCode = @EmployeeCode
+                          AND u.EmployeeStatus = N'Active'
+                          AND r.RoleKey = N'VMS_Admin'
+                          AND r.IsSystem = 1
+                          AND p.PermissionKey = N'VMS.AttendanceTimestamp.Correct'
+                          AND p.IsObsolete = 0
+                    )
+                THEN 1 ELSE 0 END", con))
+            {
+                cmd.Parameters.Add("@UserId", SqlDbType.Int).Value = userId;
+                cmd.Parameters.Add("@EmployeeCode", SqlDbType.VarChar, 50).Value = employeeCode.Trim();
+                con.Open();
+                object value = cmd.ExecuteScalar();
+                return value != null && value != DBNull.Value && Convert.ToInt32(value) == 1;
+            }
+        }
+
+        public List<AttendanceCorrectionCandidate> GetAttendanceCorrectionCandidates(int logId)
+        {
+            var results = new List<AttendanceCorrectionCandidate>();
+            if (logId <= 0)
+                return results;
+
             using (SqlConnection con = new SqlConnection(_connectionString))
             {
                 con.Open();
-                using (SqlTransaction trans = con.BeginTransaction())
+                string approvalStatus = null;
+                string visitStatus = null;
+                DateTime? parentIn = null;
+                DateTime? parentOut = null;
+                using (SqlCommand cmd = new SqlCommand(@"
+                    SELECT ApprovalStatus, VisitStatus, ActualInTime, ActualOutTime
+                    FROM dbo.VMS_VisitLog
+                    WHERE LogID = @LogID", con))
                 {
-                    try
+                    cmd.Parameters.Add("@LogID", SqlDbType.Int).Value = logId;
+                    using (SqlDataReader reader = cmd.ExecuteReader())
                     {
-                        VisitDayLogInfo todayLog = VmsVisitScheduleHelper.GetTodayDayLog(con, logId, trans);
-
-                        if (todayLog != null && todayLog.DayLogId > 0 && !todayLog.IsDayApproved)
-                        {
-                            try { trans.Rollback(); } catch { }
-                            return FailAdminCorrection(logId, AdminCorrectionFailureReason.UnapprovedToday);
-                        }
-
-                        DateTime? oldInTime = ReadParentActualInTime(con, trans, logId);
-
-                        bool useDayLogPath = todayLog != null && todayLog.DayLogId > 0 && todayLog.IsDayApproved;
-                        bool mutated;
-
-                        if (useDayLogPath)
-                        {
-                            mutated = AdminCorrectInTimeWithDayLog(
-                                con, trans, logId, todayLog.DayLogId, adminInTime);
-                        }
-                        else
-                        {
-                            mutated = AdminCorrectInTimeParentOnly(con, trans, logId, adminInTime);
-                        }
-
-                        if (!mutated)
-                        {
-                            try { trans.Rollback(); } catch { }
-                            return FailAdminCorrection(logId, AdminCorrectionFailureReason.StateChanged);
-                        }
-
-                        string oldRecord = oldInTime.HasValue
-                            ? oldInTime.Value.ToString("dd-MMM HH:mm")
-                            : "Empty";
-                        string auditName = string.IsNullOrWhiteSpace(userName) ? "Admin" : userName.Trim();
-                        string reason = overrideReason ?? string.Empty;
-                        string auditTrail =
-                            $" | [Check-In Time: {oldRecord}->{adminInTime:dd-MMM HH:mm} by {auditName}] Rsn: {reason}";
-
-                        AppendAdminCorrectionRemark(con, trans, logId, auditTrail);
-
-                        trans.Commit();
-                        return new AdminCorrectionResult
-                        {
-                            Succeeded = true,
-                            FailureReason = AdminCorrectionFailureReason.None,
-                            LogId = logId
-                        };
+                        if (!reader.Read())
+                            return results;
+                        approvalStatus = reader["ApprovalStatus"] as string;
+                        visitStatus = reader["VisitStatus"] as string;
+                        if (reader["ActualInTime"] != DBNull.Value)
+                            parentIn = reader.GetDateTime(reader.GetOrdinal("ActualInTime"));
+                        if (reader["ActualOutTime"] != DBNull.Value)
+                            parentOut = reader.GetDateTime(reader.GetOrdinal("ActualOutTime"));
                     }
-                    catch
+                }
+
+                if (!string.Equals(approvalStatus, "Approved", StringComparison.Ordinal)
+                    || (visitStatus != "Scheduled" && visitStatus != "Checked-In" && visitStatus != "Checked-Out"))
+                    return results;
+
+                var days = new List<CorrectionDayRow>();
+                using (SqlCommand cmd = new SqlCommand(@"
+                    SELECT DayLogID, VisitDate, VisitStatus, ActualInTime, ActualOutTime, IsDayApproved
+                    FROM dbo.VMS_VisitDayLog
+                    WHERE LogID = @LogID", con))
+                {
+                    cmd.Parameters.Add("@LogID", SqlDbType.Int).Value = logId;
+                    using (SqlDataReader reader = cmd.ExecuteReader())
                     {
-                        try { trans.Rollback(); } catch { }
-                        throw;
+                        while (reader.Read())
+                        {
+                            days.Add(new CorrectionDayRow
+                            {
+                                DayLogId = reader.GetInt32(0),
+                                VisitDate = reader.GetDateTime(1),
+                                VisitStatus = reader["VisitStatus"] as string,
+                                ActualIn = reader["ActualInTime"] == DBNull.Value ? (DateTime?)null : reader.GetDateTime(reader.GetOrdinal("ActualInTime")),
+                                ActualOut = reader["ActualOutTime"] == DBNull.Value ? (DateTime?)null : reader.GetDateTime(reader.GetOrdinal("ActualOutTime")),
+                                IsApproved = reader["IsDayApproved"] != DBNull.Value && Convert.ToBoolean(reader["IsDayApproved"])
+                            });
+                        }
                     }
+                }
+
+                var history = new List<CorrectionHistoryRow>();
+                using (SqlCommand cmd = new SqlCommand(@"
+                    SELECT HistoryID, DayLogID, CheckInTime, CheckOutTime
+                    FROM dbo.VMS_VisitAttendanceHistory
+                    WHERE LogID = @LogID", con))
+                {
+                    cmd.Parameters.Add("@LogID", SqlDbType.Int).Value = logId;
+                    using (SqlDataReader reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            history.Add(new CorrectionHistoryRow
+                            {
+                                HistoryId = reader.GetInt32(0),
+                                DayLogId = reader.GetInt32(1),
+                                CheckIn = reader.GetDateTime(2),
+                                CheckOut = reader["CheckOutTime"] == DBNull.Value ? (DateTime?)null : reader.GetDateTime(3)
+                            });
+                        }
+                    }
+                }
+
+                if (days.Count == 0 && history.Count == 0)
+                {
+                    if (parentIn.HasValue)
+                        results.Add(BuildCandidate(logId, 0, 0, "LegacyParent", "CheckIn", parentIn.Value, parentIn.Value.Date));
+                    if (parentOut.HasValue && visitStatus == "Checked-Out")
+                        results.Add(BuildCandidate(logId, 0, 0, "LegacyParent", "CheckOut", parentOut.Value, parentOut.Value.Date));
+                    return results;
+                }
+
+                foreach (CorrectionDayRow day in days)
+                {
+                    if (!day.IsApproved || string.Equals(day.VisitStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    List<CorrectionHistoryRow> rows = history.FindAll(h => h.DayLogId == day.DayLogId);
+                    if (rows.Count == 0)
+                    {
+                        if (day.ActualIn.HasValue)
+                            results.Add(BuildCandidate(logId, day.DayLogId, 0, "DayLogSnapshot", "CheckIn", day.ActualIn.Value, day.VisitDate.Date));
+                        if (day.ActualOut.HasValue && day.VisitStatus == "Checked-Out")
+                            results.Add(BuildCandidate(logId, day.DayLogId, 0, "DayLogSnapshot", "CheckOut", day.ActualOut.Value, day.VisitDate.Date));
+                    }
+                    else
+                    {
+                        foreach (CorrectionHistoryRow row in rows)
+                        {
+                            results.Add(BuildCandidate(logId, day.DayLogId, row.HistoryId, "DayLogHistory", "CheckIn", row.CheckIn, day.VisitDate.Date));
+                            if (row.CheckOut.HasValue)
+                                results.Add(BuildCandidate(logId, day.DayLogId, row.HistoryId, "DayLogHistory", "CheckOut", row.CheckOut.Value, day.VisitDate.Date));
+                        }
+                    }
+                }
+
+                return results;
+            }
+        }
+
+        public AttendanceCorrectionResult CorrectAttendanceTimestamp(AttendanceCorrectionRequest request)
+        {
+            if (request == null)
+                return FailCorrection(AttendanceCorrectionFailure.Unexpected);
+
+            using (SqlConnection con = new SqlConnection(_connectionString))
+            using (SqlCommand cmd = new SqlCommand("dbo.usp_VMS_CorrectAttendanceTimestamp", con))
+            {
+                cmd.CommandType = CommandType.StoredProcedure;
+                cmd.Parameters.Add("@LogID", SqlDbType.Int).Value = request.LogId;
+                cmd.Parameters.Add("@DayLogID", SqlDbType.Int).Value = (object)request.DayLogId ?? DBNull.Value;
+                cmd.Parameters.Add("@HistoryID", SqlDbType.Int).Value = (object)request.HistoryId ?? DBNull.Value;
+                cmd.Parameters.Add("@ExpectedPath", SqlDbType.VarChar, 20).Value = request.ExpectedPath ?? string.Empty;
+                cmd.Parameters.Add("@FieldName", SqlDbType.VarChar, 10).Value = request.FieldName ?? string.Empty;
+                cmd.Parameters.Add("@ExpectedOldValue", SqlDbType.DateTime).Value = request.ExpectedOldValue;
+                cmd.Parameters.Add("@NewValue", SqlDbType.DateTime).Value = request.NewValue;
+                cmd.Parameters.Add("@CorrectionRequestId", SqlDbType.UniqueIdentifier).Value = request.CorrectionRequestId;
+                cmd.Parameters.Add("@ActorUserId", SqlDbType.Int).Value = request.ActorUserId;
+                cmd.Parameters.Add("@ActorEmployeeCode", SqlDbType.VarChar, 50).Value = request.ActorEmployeeCode ?? string.Empty;
+                cmd.Parameters.Add("@ActorDisplayName", SqlDbType.NVarChar, 200).Value =
+                    (object)request.ActorDisplayName ?? DBNull.Value;
+                cmd.Parameters.Add("@IsImpersonated", SqlDbType.Bit).Value = request.IsImpersonated;
+                cmd.Parameters.Add("@Reason", SqlDbType.NVarChar, 500).Value = request.Reason ?? string.Empty;
+                cmd.Parameters.Add("@ClientIp", SqlDbType.VarChar, 64).Value = (object)request.ClientIp ?? DBNull.Value;
+                cmd.Parameters.Add("@AppSessionId", SqlDbType.NVarChar, 100).Value = (object)request.AppSessionId ?? DBNull.Value;
+                SqlParameter historyUpdated = cmd.Parameters.Add("@HistoryUpdated", SqlDbType.Bit);
+                historyUpdated.Direction = ParameterDirection.Output;
+                SqlParameter dayUpdated = cmd.Parameters.Add("@DayLogUpdated", SqlDbType.Bit);
+                dayUpdated.Direction = ParameterDirection.Output;
+                SqlParameter parentUpdated = cmd.Parameters.Add("@ParentUpdated", SqlDbType.Bit);
+                parentUpdated.Direction = ParameterDirection.Output;
+
+                try
+                {
+                    con.Open();
+                    cmd.ExecuteNonQuery();
+                    return new AttendanceCorrectionResult
+                    {
+                        Succeeded = true,
+                        Failure = AttendanceCorrectionFailure.None,
+                        HistoryUpdated = historyUpdated.Value != DBNull.Value && Convert.ToBoolean(historyUpdated.Value),
+                        DayLogUpdated = dayUpdated.Value != DBNull.Value && Convert.ToBoolean(dayUpdated.Value),
+                        ParentUpdated = parentUpdated.Value != DBNull.Value && Convert.ToBoolean(parentUpdated.Value)
+                    };
+                }
+                catch (SqlException ex)
+                {
+                    return FailCorrection(MapCorrectionError(ex));
                 }
             }
         }
 
-        /// <summary>
-        /// Admin Inline Gate Override — Out-Time correction (AR-VMS-04).
-        /// Uses the Admin-supplied timestamp (not GETDATE). Approved today DayLog: atomic
-        /// Parent+DayLog with MultiDay Parent→Scheduled when future approved days remain
-        /// (HasFutureApprovedDays). No today DayLog: guarded parent-only Checked-Out.
-        /// Unapproved today: FAIL. CheckedOutBy = ADMIN_INLINE. Does not call CheckOutDay.
-        /// </summary>
-        public AdminCorrectionResult AdminCorrectOutTime(
-            int logId,
-            DateTime adminOutTime,
-            string overrideReason,
-            string userName)
+        private static AttendanceCorrectionCandidate BuildCandidate(
+            int logId, int dayLogId, int historyId, string path, string fieldName, DateTime oldValue, DateTime correctionDate)
         {
-            using (SqlConnection con = new SqlConnection(_connectionString))
+            return new AttendanceCorrectionCandidate
             {
-                con.Open();
-                using (SqlTransaction trans = con.BeginTransaction())
-                {
-                    try
-                    {
-                        VisitDayLogInfo todayLog = VmsVisitScheduleHelper.GetTodayDayLog(con, logId, trans);
-
-                        if (todayLog != null && todayLog.DayLogId > 0 && !todayLog.IsDayApproved)
-                        {
-                            try { trans.Rollback(); } catch { }
-                            return FailAdminCorrection(logId, AdminCorrectionFailureReason.UnapprovedToday);
-                        }
-
-                        DateTime? oldOutTime = ReadParentActualOutTime(con, trans, logId);
-
-                        bool useDayLogPath = todayLog != null && todayLog.DayLogId > 0 && todayLog.IsDayApproved;
-                        bool mutated;
-
-                        if (useDayLogPath)
-                        {
-                            mutated = AdminCorrectOutTimeWithDayLog(
-                                con, trans, logId, todayLog.DayLogId, adminOutTime);
-                        }
-                        else
-                        {
-                            mutated = AdminCorrectOutTimeParentOnly(con, trans, logId, adminOutTime);
-                        }
-
-                        if (!mutated)
-                        {
-                            try { trans.Rollback(); } catch { }
-                            return FailAdminCorrection(logId, AdminCorrectionFailureReason.StateChanged);
-                        }
-
-                        string oldRecord = oldOutTime.HasValue
-                            ? oldOutTime.Value.ToString("dd-MMM HH:mm")
-                            : "Empty";
-                        string auditName = string.IsNullOrWhiteSpace(userName) ? "Admin" : userName.Trim();
-                        string reason = overrideReason ?? string.Empty;
-                        string auditTrail =
-                            $" | [Check-Out Time: {oldRecord}->{adminOutTime:dd-MMM HH:mm} by {auditName}] Rsn: {reason}";
-
-                        AppendAdminCorrectionRemark(con, trans, logId, auditTrail);
-
-                        trans.Commit();
-                        return new AdminCorrectionResult
-                        {
-                            Succeeded = true,
-                            FailureReason = AdminCorrectionFailureReason.None,
-                            LogId = logId
-                        };
-                    }
-                    catch
-                    {
-                        try { trans.Rollback(); } catch { }
-                        throw;
-                    }
-                }
-            }
-        }
-
-        private static AdminCorrectionResult FailAdminCorrection(
-            int logId,
-            AdminCorrectionFailureReason reason)
-        {
-            return new AdminCorrectionResult
-            {
-                Succeeded = false,
-                FailureReason = reason,
-                LogId = logId
+                LogId = logId,
+                DayLogId = dayLogId,
+                HistoryId = historyId,
+                Path = path,
+                FieldName = fieldName,
+                ExpectedOldValue = oldValue,
+                CorrectionDate = correctionDate
             };
         }
 
-        private static DateTime? ReadParentActualInTime(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId)
+        private static AttendanceCorrectionResult FailCorrection(AttendanceCorrectionFailure failure)
         {
-            using (SqlCommand cmd = new SqlCommand(
-                "SELECT ActualInTime FROM VMS_VisitLog WHERE LogID = @LogID", con, trans))
+            return new AttendanceCorrectionResult { Succeeded = false, Failure = failure };
+        }
+
+        private static AttendanceCorrectionFailure MapCorrectionError(SqlException ex)
+        {
+            switch (ex.Number)
             {
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                object value = cmd.ExecuteScalar();
-                if (value == null || value == DBNull.Value)
-                    return null;
-                return Convert.ToDateTime(value);
+                case 57701: return AttendanceCorrectionFailure.NotAuthorized;
+                case 57702: return AttendanceCorrectionFailure.Impersonated;
+                case 57703: return AttendanceCorrectionFailure.NotEligible;
+                case 57704: return AttendanceCorrectionFailure.PathMismatch;
+                case 57705: return AttendanceCorrectionFailure.StaleValue;
+                case 57706: return AttendanceCorrectionFailure.Chronology;
+                case 57707: return AttendanceCorrectionFailure.OutOfBounds;
+                case 57708: return AttendanceCorrectionFailure.OpenCycle;
+                case 57709: return AttendanceCorrectionFailure.Inconsistent;
+                case 57710: return AttendanceCorrectionFailure.ParentMismatch;
+                case 57714:
+                case 2601:
+                case 2627: return AttendanceCorrectionFailure.Replay;
+                case 57715:
+                case 208:
+                case 2812: return AttendanceCorrectionFailure.AuditUnavailable;
+                case 57716: return AttendanceCorrectionFailure.Unchanged;
+                case 57717: return AttendanceCorrectionFailure.ReasonRequired;
+                default: return AttendanceCorrectionFailure.Unexpected;
             }
         }
 
-        private static DateTime? ReadParentActualOutTime(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId)
+        private sealed class CorrectionDayRow
         {
-            using (SqlCommand cmd = new SqlCommand(
-                "SELECT ActualOutTime FROM VMS_VisitLog WHERE LogID = @LogID", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                object value = cmd.ExecuteScalar();
-                if (value == null || value == DBNull.Value)
-                    return null;
-                return Convert.ToDateTime(value);
-            }
+            public int DayLogId;
+            public DateTime VisitDate;
+            public string VisitStatus;
+            public DateTime? ActualIn;
+            public DateTime? ActualOut;
+            public bool IsApproved;
         }
 
-        /// <summary>
-        /// Approved today DayLog: atomic Parent + DayLog In-Time with Admin-supplied timestamp.
-        /// Both rows must transition Scheduled → Checked-In (rowsAffected == 1 each).
-        /// DayLogID must belong to the same LogID (AR-VMS-08A).
-        /// Requires today's approved DayLog and Parent ApprovalStatus='Approved' (AR-VMS-10).
-        /// </summary>
-        private static bool AdminCorrectInTimeWithDayLog(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId,
-            int dayLogId,
-            DateTime adminInTime)
+        private sealed class CorrectionHistoryRow
         {
-            int dayRows;
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE d
-                SET d.ActualInTime = @AdminInTime,
-                    d.VisitStatus = 'Checked-In'
-                FROM VMS_VisitDayLog d
-                INNER JOIN VMS_VisitLog v ON v.LogID = d.LogID
-                WHERE d.DayLogID = @DayLogID
-                  AND d.LogID = @LogID
-                  AND d.VisitDate = CAST(GETDATE() AS date)
-                  AND d.IsDayApproved = 1
-                  AND d.VisitStatus = 'Scheduled'
-                  AND v.ApprovalStatus = 'Approved'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminInTime", adminInTime);
-                cmd.Parameters.AddWithValue("@DayLogID", dayLogId);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                dayRows = cmd.ExecuteNonQuery();
-            }
-
-            if (dayRows != 1)
-                return false;
-
-            int visitRows;
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE VMS_VisitLog
-                SET ActualInTime = @AdminInTime,
-                    VisitStatus = 'Checked-In'
-                WHERE LogID = @LogID
-                  AND VisitStatus = 'Scheduled'
-                  AND ApprovalStatus = 'Approved'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminInTime", adminInTime);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                visitRows = cmd.ExecuteNonQuery();
-            }
-
-            return visitRows == 1;
-        }
-
-        /// <summary>
-        /// Legacy niche: no today VisitDayLog row — guarded parent-only In-Time correction.
-        /// Requires ApprovalStatus='Approved' (AR-VMS-07B).
-        /// </summary>
-        private static bool AdminCorrectInTimeParentOnly(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId,
-            DateTime adminInTime)
-        {
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE VMS_VisitLog
-                SET ActualInTime = @AdminInTime,
-                    VisitStatus = 'Checked-In'
-                WHERE LogID = @LogID
-                  AND ApprovalStatus = 'Approved'
-                  AND VisitStatus = 'Scheduled'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminInTime", adminInTime);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                return cmd.ExecuteNonQuery() == 1;
-            }
-        }
-
-        /// <summary>
-        /// Approved today DayLog: DayLog → Checked-Out with @AdminOutTime; Parent VisitStatus
-        /// Scheduled when HasFutureApprovedDays, else Checked-Out. CheckedOutBy = ADMIN_INLINE.
-        /// DayLogID must belong to the same LogID (AR-VMS-08A).
-        /// Requires today's approved DayLog and Parent ApprovalStatus='Approved' (AR-VMS-10).
-        /// </summary>
-        private static bool AdminCorrectOutTimeWithDayLog(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId,
-            int dayLogId,
-            DateTime adminOutTime)
-        {
-            int dayRows;
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE d
-                SET d.ActualOutTime = @AdminOutTime,
-                    d.VisitStatus = 'Checked-Out'
-                FROM VMS_VisitDayLog d
-                INNER JOIN VMS_VisitLog v ON v.LogID = d.LogID
-                WHERE d.DayLogID = @DayLogID
-                  AND d.LogID = @LogID
-                  AND d.VisitDate = CAST(GETDATE() AS date)
-                  AND d.IsDayApproved = 1
-                  AND d.VisitStatus = 'Checked-In'
-                  AND v.ApprovalStatus = 'Approved'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminOutTime", adminOutTime);
-                cmd.Parameters.AddWithValue("@DayLogID", dayLogId);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                dayRows = cmd.ExecuteNonQuery();
-            }
-
-            if (dayRows != 1)
-                return false;
-
-            bool hasFutureDays = VmsVisitScheduleHelper.HasFutureApprovedDays(
-                con, logId, DateTime.Now.Date, trans);
-            string nextVisitStatus = hasFutureDays ? "Scheduled" : "Checked-Out";
-
-            int visitRows;
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE VMS_VisitLog
-                SET ActualOutTime = @AdminOutTime,
-                    VisitStatus = @VisitStatus,
-                    CheckedOutBy = 'ADMIN_INLINE'
-                WHERE LogID = @LogID
-                  AND VisitStatus = 'Checked-In'
-                  AND ApprovalStatus = 'Approved'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminOutTime", adminOutTime);
-                cmd.Parameters.AddWithValue("@VisitStatus", nextVisitStatus);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                visitRows = cmd.ExecuteNonQuery();
-            }
-
-            return visitRows == 1;
-        }
-
-        /// <summary>
-        /// Legacy niche: no today VisitDayLog row — guarded parent-only Out-Time correction.
-        /// Requires ApprovalStatus='Approved' (AR-VMS-07B).
-        /// </summary>
-        private static bool AdminCorrectOutTimeParentOnly(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId,
-            DateTime adminOutTime)
-        {
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE VMS_VisitLog
-                SET ActualOutTime = @AdminOutTime,
-                    VisitStatus = 'Checked-Out',
-                    CheckedOutBy = 'ADMIN_INLINE'
-                WHERE LogID = @LogID
-                  AND ApprovalStatus = 'Approved'
-                  AND VisitStatus = 'Checked-In'", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AdminOutTime", adminOutTime);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                return cmd.ExecuteNonQuery() == 1;
-            }
-        }
-
-        /// <summary>
-        /// Append Admin correction audit remark after successful lifecycle mutation (same tx).
-        /// Preserves LEFT(..., 250) truncation used by Admin Inline Gate Override.
-        /// </summary>
-        private static void AppendAdminCorrectionRemark(
-            SqlConnection con,
-            SqlTransaction trans,
-            int logId,
-            string auditTrail)
-        {
-            using (SqlCommand cmd = new SqlCommand(@"
-                UPDATE VMS_VisitLog
-                SET ApprovalRemarks = LEFT(ISNULL(ApprovalRemarks, '') + @AuditTrail, 250)
-                WHERE LogID = @LogID", con, trans))
-            {
-                cmd.Parameters.AddWithValue("@AuditTrail", auditTrail);
-                cmd.Parameters.AddWithValue("@LogID", logId);
-                cmd.ExecuteNonQuery();
-            }
+            public int HistoryId;
+            public int DayLogId;
+            public DateTime CheckIn;
+            public DateTime? CheckOut;
         }
 
         /// <summary>

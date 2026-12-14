@@ -56,6 +56,14 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.GridView gvAdminGateOverride;
+
+        protected global::System.Web.UI.WebControls.TextBox txtCorrectionLogId;
+
+        protected global::System.Web.UI.WebControls.Button btnOpenCorrection;
+
+        protected global::System.Web.UI.WebControls.Label lblCorrectionCaption;
+
+        protected global::System.Web.UI.WebControls.Repeater rptCorrectionCandidates;
         
         /// <summary>
         /// upEmailLogs control.

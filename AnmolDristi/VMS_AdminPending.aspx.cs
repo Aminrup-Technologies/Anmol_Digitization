@@ -16,6 +16,38 @@ namespace AnmolDristi
         private readonly VmsVisitorManagementRepository _visitorManagementRepository =
             new VmsVisitorManagementRepository();
         private Dictionary<int, List<VisitDayLogInfo>> _dayLogsByVisit;
+        private const string CorrectionTicketKey = "VMS06_CorrectionTickets";
+        private bool _correctionDenied;
+
+        protected override void OnInit(EventArgs e)
+        {
+            base.OnInit(e);
+            if (Session[CorrectionTicketKey] == null)
+                return;
+
+            AttendanceActor actor;
+            bool impersonating;
+            if (!TryAuthorizeAttendanceCorrection(out actor, out impersonating))
+            {
+                _correctionDenied = true;
+                rptCorrectionCandidates.EnableViewState = false;
+                return;
+            }
+
+            List<AttendanceCorrectionTicket> tickets = Session[CorrectionTicketKey] as List<AttendanceCorrectionTicket>;
+            if (tickets != null && tickets.Count > 0)
+            {
+                rptCorrectionCandidates.DataSource = tickets;
+                rptCorrectionCandidates.DataBind();
+            }
+        }
+
+        protected override void LoadViewState(object savedState)
+        {
+            base.LoadViewState(savedState);
+            if (_correctionDenied)
+                ViewState.Remove(CorrectionTicketKey);
+        }
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -456,7 +488,6 @@ namespace AnmolDristi
                 return;
             }
 
-            DateTime? createdDate = null;
             DateTime? approvedOn = null;
             DateTime? currentInTime = null;
             DateTime? currentOutTime = null;
@@ -473,7 +504,6 @@ namespace AnmolDristi
                     {
                         if (sdr.Read())
                         {
-                            if (sdr["CreatedDate"] != DBNull.Value) createdDate = Convert.ToDateTime(sdr["CreatedDate"]);
                             if (sdr["ApprovedOn"] != DBNull.Value) approvedOn = Convert.ToDateTime(sdr["ApprovedOn"]);
                             if (sdr["ActualInTime"] != DBNull.Value) currentInTime = Convert.ToDateTime(sdr["ActualInTime"]);
                             if (sdr["ActualOutTime"] != DBNull.Value) currentOutTime = Convert.ToDateTime(sdr["ActualOutTime"]);
@@ -484,33 +514,6 @@ namespace AnmolDristi
             }
 
             string adminName = Session["UserName"] != null ? Session["UserName"].ToString() : "Admin";
-
-            // AR-VMS-04: In/Out corrections go through repository (timestamp-aware DayLog sync).
-            if (txtChanged.ID == "txtInTime")
-            {
-                if (approvedOn.HasValue && newTime < approvedOn.Value) { ShowValidationError($"Check-In ({newTime:HH:mm}) cannot be BEFORE Approval."); return; }
-                if (newTime > DateTime.Now) { ShowValidationError("Check-In cannot be set in the future."); return; }
-                if (currentOutTime.HasValue && newTime > currentOutTime.Value) { ShowValidationError("Check-In cannot be AFTER Check-Out."); return; }
-                if (currentValidUpto.HasValue && newTime > currentValidUpto.Value) { ShowValidationError("Check-In cannot be AFTER Pass Expiry."); return; }
-
-                AdminCorrectionResult result = _visitorManagementRepository.AdminCorrectInTime(
-                    logId, newTime, reason, adminName);
-                HandleAdminCorrectionResult(result, "Check-In Time", visName);
-                return;
-            }
-
-            if (txtChanged.ID == "txtOutTime")
-            {
-                if (!currentInTime.HasValue) { ShowValidationError("Cannot set Check-Out. Visitor has no Check-In time yet."); return; }
-                if (newTime < currentInTime.Value) { ShowValidationError("Check-Out cannot be BEFORE Check-In."); return; }
-                if (newTime > DateTime.Now) { ShowValidationError("Check-Out cannot be set in the future."); return; }
-                if (currentValidUpto.HasValue && newTime > currentValidUpto.Value) { ShowValidationError("Check-Out cannot be AFTER Pass Expiry."); return; }
-
-                AdminCorrectionResult result = _visitorManagementRepository.AdminCorrectOutTime(
-                    logId, newTime, reason, adminName);
-                HandleAdminCorrectionResult(result, "Check-Out Time", visName);
-                return;
-            }
 
             if (txtChanged.ID != "txtValidUpto")
             {
@@ -641,38 +644,6 @@ namespace AnmolDristi
             KeepTabActive("tabGateOverride");
         }
 
-        private void HandleAdminCorrectionResult(AdminCorrectionResult result, string friendlyName, string visName)
-        {
-            if (result != null && result.Succeeded)
-            {
-                lblMessage.ForeColor = System.Drawing.Color.Green;
-                lblMessage.Text = $"<i class='fa fa-check-circle'></i> Auto-Saved: {friendlyName} updated for {visName}.";
-                BindAllGrids();
-                KeepTabActive("tabGateOverride");
-                return;
-            }
-
-            string message;
-            AdminCorrectionFailureReason reason = result != null
-                ? result.FailureReason
-                : AdminCorrectionFailureReason.UnexpectedFailure;
-
-            switch (reason)
-            {
-                case AdminCorrectionFailureReason.UnapprovedToday:
-                    message = "Today's visit day is not approved. Admin time correction was rejected.";
-                    break;
-                case AdminCorrectionFailureReason.StateChanged:
-                    message = "Visit status changed or is not eligible for this correction (concurrent update or wrong lifecycle state).";
-                    break;
-                default:
-                    message = "Admin time correction failed unexpectedly.";
-                    break;
-            }
-
-            ShowValidationError(message);
-        }
-
         protected void gvAdminGateOverride_RowCommand(object sender, GridViewCommandEventArgs e)
         {
             if (e.CommandName == "ViewEmails")
@@ -681,6 +652,23 @@ namespace AnmolDristi
                 ViewEmailLogs(logId);
                 KeepTabActive("tabGateOverride");
             }
+            else if (e.CommandName == "CorrectAttendance")
+            {
+                int logId;
+                if (int.TryParse(Convert.ToString(e.CommandArgument), out logId) && logId > 0)
+                    OpenAttendanceCorrection(logId);
+            }
+        }
+
+        protected void btnOpenCorrection_Click(object sender, EventArgs e)
+        {
+            int logId;
+            if (!int.TryParse(txtCorrectionLogId.Text.Trim(), out logId) || logId <= 0)
+            {
+                ShowCorrectionMessage("Enter a valid Log ID.", false);
+                return;
+            }
+            OpenAttendanceCorrection(logId);
         }
 
         private void ShowValidationError(string message)
@@ -859,19 +847,289 @@ namespace AnmolDristi
 
             DateTime reqDate = createdDate != DBNull.Value ? Convert.ToDateTime(createdDate) : DateTime.Now;
             DateTime appDate = approvedOn != DBNull.Value ? Convert.ToDateTime(approvedOn) : reqDate;
-            DateTime? inTime = actualInTime != DBNull.Value ? (DateTime?)Convert.ToDateTime(actualInTime) : null;
 
             DateTime suggestedTime;
             switch (fieldType)
             {
-                case "IN": suggestedTime = appDate.AddMinutes(5); break;
-                case "OUT": suggestedTime = inTime.HasValue ? inTime.Value.AddHours(1) : appDate.AddHours(1); break;
                 case "VALID": suggestedTime = appDate.Date.AddHours(23).AddMinutes(59); break;
                 default: return "";
             }
 
             if (suggestedTime > DateTime.Now && fieldType != "VALID") { suggestedTime = DateTime.Now; }
             return $"<div style='margin-top:6px; text-align:center;'><span class='label label-info' style='cursor:pointer; display:inline-block; padding:5px 8px;' onclick=\"applySmartTime(this, '{suggestedTime:yyyy-MM-ddTHH:mm}')\"><i class='fa fa-magic'></i> {suggestedTime:dd MMM, HH:mm}</span></div>";
+        }
+
+        protected void rptCorrectionCandidates_ItemCommand(object source, RepeaterCommandEventArgs e)
+        {
+            if (e.CommandName != "SaveCorrection")
+                return;
+
+            AttendanceActor actor;
+            bool impersonating;
+            if (!TryAuthorizeAttendanceCorrection(out actor, out impersonating))
+                return;
+
+            int index;
+            AttendanceCorrectionTicket ticket;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out index) || !TryTakeCorrectionTicket(index, out ticket))
+            {
+                ShowCorrectionMessage("This correction expired. Open it again.", false);
+                return;
+            }
+
+            TextBox txtNewTime = e.Item.FindControl("txtNewTime") as TextBox;
+            TextBox txtReason = e.Item.FindControl("txtCorrectionReason") as TextBox;
+            string reason = txtReason == null ? string.Empty : txtReason.Text.Trim();
+            if (reason.Length == 0 || reason.Length > 500)
+            {
+                ShowCorrectionMessage("Enter a reason before saving.", false);
+                ShowCorrectionModal();
+                return;
+            }
+
+            DateTime newValue;
+            if (txtNewTime == null || !DateTime.TryParseExact(
+                    txtNewTime.Text.Trim(),
+                    new[] { "yyyy-MM-ddTHH:mm", "yyyy-MM-ddTHH:mm:ss" },
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None,
+                    out newValue))
+            {
+                ShowCorrectionMessage("Enter a valid new timestamp.", false);
+                ShowCorrectionModal();
+                return;
+            }
+
+            AttendanceCorrectionResult result = _visitorManagementRepository.CorrectAttendanceTimestamp(
+                new AttendanceCorrectionRequest
+                {
+                    LogId = ticket.LogId,
+                    DayLogId = ticket.DayLogId > 0 ? (int?)ticket.DayLogId : null,
+                    HistoryId = ticket.HistoryId > 0 ? (int?)ticket.HistoryId : null,
+                    ExpectedPath = ticket.Path,
+                    FieldName = ticket.FieldName,
+                    ExpectedOldValue = new DateTime(ticket.ExpectedTicks, DateTimeKind.Unspecified),
+                    NewValue = newValue,
+                    CorrectionRequestId = ticket.RequestId,
+                    ActorUserId = actor.UserId,
+                    ActorEmployeeCode = actor.EmployeeCode,
+                    ActorDisplayName = actor.DisplayName,
+                    IsImpersonated = impersonating,
+                    Reason = reason,
+                    ClientIp = Request.UserHostAddress,
+                    AppSessionId = Session.SessionID
+                });
+
+            if (result != null && result.Succeeded)
+            {
+                ClearCorrectionTickets();
+                ShowCorrectionMessage("Attendance timestamp corrected.", true);
+                BindAllGrids();
+                KeepTabActive("tabGateOverride");
+                return;
+            }
+
+            ShowCorrectionMessage(CorrectionFailureMessage(result == null ? AttendanceCorrectionFailure.Unexpected : result.Failure), false);
+            ShowCorrectionModal();
+        }
+
+        private void OpenAttendanceCorrection(int logId)
+        {
+            AttendanceActor actor;
+            bool impersonating;
+            if (!TryAuthorizeAttendanceCorrection(out actor, out impersonating) || impersonating)
+                return;
+
+            List<AttendanceCorrectionCandidate> candidates =
+                _visitorManagementRepository.GetAttendanceCorrectionCandidates(logId);
+            if (candidates == null || candidates.Count == 0)
+            {
+                ClearCorrectionTickets();
+                ShowCorrectionMessage("This visit has no correctable attendance timestamp.", false);
+                return;
+            }
+
+            var tickets = new List<AttendanceCorrectionTicket>();
+            foreach (AttendanceCorrectionCandidate candidate in candidates)
+            {
+                tickets.Add(new AttendanceCorrectionTicket
+                {
+                    LogId = candidate.LogId,
+                    DayLogId = candidate.DayLogId,
+                    HistoryId = candidate.HistoryId,
+                    Path = candidate.Path,
+                    FieldName = candidate.FieldName,
+                    ExpectedTicks = candidate.ExpectedOldValue.Ticks,
+                    RequestId = Guid.NewGuid(),
+                    Summary = candidate.Path + " / " + candidate.FieldName + " / "
+                        + candidate.CorrectionDate.ToString("yyyy-MM-dd") + " / current "
+                        + candidate.ExpectedOldValue.ToString("yyyy-MM-dd HH:mm:ss.fff")
+                });
+            }
+
+            Session[CorrectionTicketKey] = tickets;
+            ViewState[CorrectionTicketKey] = tickets;
+            lblCorrectionCaption.Text = "Log " + logId + ". Save uses the stored timestamp, not the minute shown on the grid.";
+            rptCorrectionCandidates.DataSource = tickets;
+            rptCorrectionCandidates.DataBind();
+            KeepTabActive("tabGateOverride");
+            ShowCorrectionModal();
+        }
+
+        private bool TryAuthorizeAttendanceCorrection(out AttendanceActor actor, out bool impersonating)
+        {
+            actor = null;
+            impersonating = false;
+            try
+            {
+                if (Session == null)
+                    return DenyCorrection("Your session has ended. Sign in again.");
+
+                string workman = Session["WORKMAN"] == null ? string.Empty : Convert.ToString(Session["WORKMAN"]).Trim();
+                if (workman.Length == 0)
+                    return DenyCorrection("Your session has ended. Sign in again.");
+
+                impersonating = SessionShowsImpersonation();
+                if (impersonating)
+                    return DenyCorrection("Attendance correction is not available during impersonation.");
+
+                int userId;
+                if (!TryReadCurrentUserId(out userId))
+                    return DenyCorrection("Your session has ended. Sign in again.");
+
+                if (!_visitorManagementRepository.IsAttendanceCorrectionAuthorized(userId, workman))
+                    return DenyCorrection("You are not allowed to correct attendance timestamps.");
+
+                string displayName = Session["UserName"] == null ? null : Convert.ToString(Session["UserName"]);
+                if (displayName != null && displayName.Length > 200)
+                    displayName = displayName.Substring(0, 200);
+                actor = new AttendanceActor
+                {
+                    UserId = userId,
+                    EmployeeCode = workman,
+                    DisplayName = displayName
+                };
+                return true;
+            }
+            catch
+            {
+                return DenyCorrection("Attendance correction is not available.");
+            }
+        }
+
+        private bool SessionShowsImpersonation()
+        {
+            object marker = Session["IsImpersonating"];
+            if (marker != null && string.Equals(Convert.ToString(marker), "true", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            foreach (string key in Session.Keys)
+            {
+                if (!string.IsNullOrEmpty(key) && key.StartsWith("Original_", StringComparison.Ordinal))
+                    return true;
+            }
+            return false;
+        }
+
+        private bool TryReadCurrentUserId(out int userId)
+        {
+            userId = 0;
+            object raw = Session["CurrentUserId"];
+            return raw != null && int.TryParse(Convert.ToString(raw), out userId) && userId > 0;
+        }
+
+        private bool TryTakeCorrectionTicket(int index, out AttendanceCorrectionTicket ticket)
+        {
+            ticket = null;
+            List<AttendanceCorrectionTicket> sessionTickets = Session[CorrectionTicketKey] as List<AttendanceCorrectionTicket>;
+            List<AttendanceCorrectionTicket> viewTickets = ViewState[CorrectionTicketKey] as List<AttendanceCorrectionTicket>;
+            if (sessionTickets == null || viewTickets == null || index < 0
+                || index >= sessionTickets.Count || index >= viewTickets.Count)
+                return false;
+
+            AttendanceCorrectionTicket sessionTicket = sessionTickets[index];
+            AttendanceCorrectionTicket viewTicket = viewTickets[index];
+            if (sessionTicket.RequestId != viewTicket.RequestId
+                || sessionTicket.ExpectedTicks != viewTicket.ExpectedTicks
+                || sessionTicket.LogId != viewTicket.LogId
+                || sessionTicket.DayLogId != viewTicket.DayLogId
+                || sessionTicket.HistoryId != viewTicket.HistoryId
+                || sessionTicket.Path != viewTicket.Path
+                || sessionTicket.FieldName != viewTicket.FieldName)
+                return false;
+
+            ticket = sessionTicket;
+            return true;
+        }
+
+        private bool DenyCorrection(string message)
+        {
+            ClearCorrectionTickets();
+            ShowCorrectionMessage(message, false);
+            return false;
+        }
+
+        private void ClearCorrectionTickets()
+        {
+            Session.Remove(CorrectionTicketKey);
+            ViewState.Remove(CorrectionTicketKey);
+        }
+
+        private void ShowCorrectionModal()
+        {
+            ScriptManager.RegisterStartupScript(this, GetType(), "ShowCorrection", "$('#attendanceCorrectionModal').modal('show');", true);
+        }
+
+        private void ShowCorrectionMessage(string message, bool success)
+        {
+            lblMessage.ForeColor = success ? Color.Green : Color.Red;
+            string icon = success ? "fa-check-circle" : "fa-exclamation-triangle";
+            lblMessage.Text = "<i class='fa " + icon + "'></i> " + Server.HtmlEncode(message);
+            KeepTabActive("tabGateOverride");
+        }
+
+        private static string CorrectionFailureMessage(AttendanceCorrectionFailure failure)
+        {
+            switch (failure)
+            {
+                case AttendanceCorrectionFailure.NotAuthorized:
+                    return "You are not allowed to correct attendance timestamps.";
+                case AttendanceCorrectionFailure.Impersonated:
+                    return "Attendance correction is not available during impersonation.";
+                case AttendanceCorrectionFailure.NotEligible:
+                    return "This visit is not eligible for timestamp correction.";
+                case AttendanceCorrectionFailure.PathMismatch:
+                    return "The attendance record changed. Open the correction again.";
+                case AttendanceCorrectionFailure.StaleValue:
+                    return "The timestamp changed. Open the correction again.";
+                case AttendanceCorrectionFailure.Chronology:
+                    return "The new time overlaps another attendance cycle.";
+                case AttendanceCorrectionFailure.OutOfBounds:
+                    return "The new time is outside the approved validity window.";
+                case AttendanceCorrectionFailure.OpenCycle:
+                    return "Check-out cannot be added to an open cycle.";
+                case AttendanceCorrectionFailure.Inconsistent:
+                    return "Attendance history does not match the day record.";
+                case AttendanceCorrectionFailure.ParentMismatch:
+                    return "The visit header time does not match this cycle.";
+                case AttendanceCorrectionFailure.Replay:
+                    return "This correction was already submitted.";
+                case AttendanceCorrectionFailure.AuditUnavailable:
+                    return "Attendance correction is unavailable.";
+                case AttendanceCorrectionFailure.Unchanged:
+                    return "The new time is the same as the current time.";
+                case AttendanceCorrectionFailure.ReasonRequired:
+                    return "Enter a reason before saving.";
+                default:
+                    return "Attendance correction could not be saved.";
+            }
+        }
+
+        private sealed class AttendanceActor
+        {
+            public int UserId;
+            public string EmployeeCode;
+            public string DisplayName;
         }
     }
 }
