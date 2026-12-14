@@ -34,6 +34,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalSeedingRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\CompanyItTeamRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalQueueVisibilityRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />

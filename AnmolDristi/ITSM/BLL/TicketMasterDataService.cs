@@ -244,9 +244,20 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Loads request types offered on Create Ticket.
+        /// Loads request types offered on Create Ticket when no employee is known.
+        /// Change Request stays off that list.
         /// </summary>
         public List<TicketLookupItemDto> GetRequestTypes()
+        {
+            return GetRequestTypes(null);
+        }
+
+        /// <summary>
+        /// IR and SR follow IsVisibleOnCreate. Change Request is added only for an
+        /// active Company-Wide IT Team member who is not the Global IT Head.
+        /// An enforced taxonomy catalog still hides a request type with no parent.
+        /// </summary>
+        public List<TicketLookupItemDto> GetRequestTypes(string employeeCode)
         {
             using (var context = new ItsmDbContext())
             {
@@ -264,6 +275,26 @@ namespace AnmolDristi.ITSM.BLL
                         Name = r.Code + " - " + r.Name
                     })
                     .ToList();
+
+                if (CompanyItTeamAccess.ChangeRequestBlockReason(
+                        context,
+                        employeeCode,
+                        ItsmTenantContext.ResolveCompanyId(employeeCode)) == null)
+                {
+                    var changeRequest = context.RequestTypes.AsNoTracking()
+                        .Where(r => r.IsActive && r.Code == ApprovalAuthorityRules.ChangeRequestCode)
+                        .Select(r => new TicketLookupItemDto
+                        {
+                            Id = r.Id,
+                            Name = r.Code + " - " + r.Name
+                        })
+                        .FirstOrDefault();
+                    if (changeRequest != null && !types.Any(type => type.Id == changeRequest.Id))
+                    {
+                        types.Add(changeRequest);
+                        types = types.OrderBy(type => type.Name).ToList();
+                    }
+                }
 
                 if (!enforced)
                 {
@@ -608,6 +639,16 @@ namespace AnmolDristi.ITSM.BLL
         public HierarchyValidationResult ValidateMasterDataIds(
             int impactId, int urgencyId, int requestTypeId)
         {
+            return ValidateMasterDataIds(impactId, urgencyId, requestTypeId, null);
+        }
+
+        /// <summary>
+        /// Same master-data check. <paramref name="employeeCode"/> is used only
+        /// for Change Request membership. A blank code leaves Change Request refused.
+        /// </summary>
+        public HierarchyValidationResult ValidateMasterDataIds(
+            int impactId, int urgencyId, int requestTypeId, string employeeCode)
+        {
             using (var context = new ItsmDbContext())
             {
                 if (!context.Impacts.AsNoTracking()
@@ -624,8 +665,28 @@ namespace AnmolDristi.ITSM.BLL
                         "The selected urgency level is not valid.");
                 }
 
-                if (!context.RequestTypes.AsNoTracking()
-                    .Any(r => r.Id == requestTypeId && r.IsActive && r.IsVisibleOnCreate))
+                var requestType = context.RequestTypes.AsNoTracking()
+                    .Where(r => r.Id == requestTypeId && r.IsActive)
+                    .Select(r => new { r.Code, r.IsVisibleOnCreate })
+                    .FirstOrDefault();
+                if (requestType == null)
+                {
+                    return HierarchyValidationResult.Fail(
+                        "The selected request type is not available.");
+                }
+
+                if (ApprovalAuthorityRules.IsChangeRequest(requestType.Code))
+                {
+                    if (CompanyItTeamAccess.ChangeRequestBlockReason(
+                            context,
+                            employeeCode,
+                            ItsmTenantContext.ResolveCompanyId(employeeCode)) != null)
+                    {
+                        return HierarchyValidationResult.Fail(
+                            "The selected request type is not available.");
+                    }
+                }
+                else if (!requestType.IsVisibleOnCreate)
                 {
                     return HierarchyValidationResult.Fail(
                         "The selected request type is not available.");

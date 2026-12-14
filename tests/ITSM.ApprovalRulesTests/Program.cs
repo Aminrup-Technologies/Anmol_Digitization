@@ -15,6 +15,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
         private static int Main()
         {
             ExistingApprovalAuthorityPolicy();
+            CompanyItTeamChangeRequestGate();
             RejectionTerminalStatusResolution();
             Auth1ApprovalsTabDiscovery();
             FinalApprovalLifecycleStatus();
@@ -49,6 +50,27 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Expect(
                 ApprovalAuthorityRules.IsOwnRequest("AHO464", "AHO464"),
                 "configured-approver SoD still blocks the requester");
+        }
+
+        private static void CompanyItTeamChangeRequestGate()
+        {
+            Expect(
+                CompanyItTeamRules.ChangeRequestBlockReason(false, true) == null,
+                "an active member who is not the IT Head may create a Change Request");
+            Expect(
+                CompanyItTeamRules.ChangeRequestBlockReason(false, false)
+                    == CompanyItTeamRules.CrNotEligibleMessage,
+                "membership is required for a Change Request");
+            Expect(
+                CompanyItTeamRules.ChangeRequestBlockReason(true, true)
+                    == ApprovalSeedingRules.GlobalItHeadCrProhibitedMessage,
+                "the Global IT Head cannot create a Change Request even as a member");
+            Expect(
+                !CompanyItTeamRules.IsEligibleCrCreator(true, "Inactive", 10, 10)
+                && !CompanyItTeamRules.IsEligibleCrCreator(true, "Active", 20, 10)
+                && !CompanyItTeamRules.IsEligibleCrCreator(false, "Active", 10, 10)
+                && CompanyItTeamRules.IsEligibleCrCreator(true, "Active", 10, 10),
+                "only an active same-company membership row is eligible");
         }
 
         private static void RejectionTerminalStatusResolution()

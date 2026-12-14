@@ -151,9 +151,27 @@ namespace AnmolDristi.ITSM.BLL
                         OnBegin(onStageBegin, "Priority/SLA/dispatch");
                         var requestType = context.RequestTypes
                             .AsNoTracking()
-                            .FirstOrDefault(r => r.Id == requestTypeId && r.IsActive && r.IsVisibleOnCreate);
+                            .FirstOrDefault(r => r.Id == requestTypeId && r.IsActive);
 
                         if (requestType == null)
+                        {
+                            throw new InvalidOperationException(
+                                "Request type was not found, is inactive, or is not available for ticket creation: "
+                                + requestTypeId);
+                        }
+
+                        if (ApprovalAuthorityRules.IsChangeRequest(requestType.Code))
+                        {
+                            var block = CompanyItTeamAccess.ChangeRequestBlockReason(
+                                context,
+                                requester.EmployeeCode,
+                                requester.CompanyId.Value);
+                            if (block != null)
+                            {
+                                throw new InvalidOperationException(block);
+                            }
+                        }
+                        else if (!requestType.IsVisibleOnCreate)
                         {
                             throw new InvalidOperationException(
                                 "Request type was not found, is inactive, or is not available for ticket creation: "
@@ -207,15 +225,30 @@ namespace AnmolDristi.ITSM.BLL
                             context, requestType, createdOn);
                         OnEnd(onStageEnd, "Ticket number generation");
 
-                        // ── Status resolution (WHO-1 seeding flags) ───────────
+                        // ── Status resolution (WHO-1 flags, then QUEUE-1 / C3) ─
                         bool seedManagerApproval;
                         bool seedItHeadApproval;
-                        ApprovalAuthorityRules.ResolveSeedingFlags(
+                        string seedFailure;
+                        var managerValidity = ClassifyReportingManager(context, requester);
+                        ApprovalSeedingRules.ResolveRuntimeSeeds(
                             requestType.Code,
                             requestType.RequiresManagerApproval,
                             requestType.RequiresItHeadApproval,
+                            IsRequesterGlobalItHead(context, requester.EmployeeCode),
+                            managerValidity,
                             out seedManagerApproval,
-                            out seedItHeadApproval);
+                            out seedItHeadApproval,
+                            out seedFailure);
+                        if (seedFailure != null)
+                        {
+                            throw new InvalidOperationException(seedFailure);
+                        }
+
+                        var managerRowOmitted = ApprovalAuthorityRules.IsServiceRequest(requestType.Code)
+                            && requestType.RequiresManagerApproval
+                            && !seedManagerApproval
+                            && seedItHeadApproval
+                            && managerValidity != ReportingManagerValidity.Valid;
 
                         string itHeadCode = null;
                         var skipDuplicateItHead = false;
@@ -290,6 +323,11 @@ namespace AnmolDristi.ITSM.BLL
                         {
                             createDetail = ticket.TicketNumber
                                 + "; IT Head row skipped because that employee is already the Manager approver.";
+                        }
+                        else if (managerRowOmitted)
+                        {
+                            createDetail = ticket.TicketNumber
+                                + "; Manager row omitted because the reporting manager is not an active employee of the requester company.";
                         }
 
                         context.TicketAuditLogs.Add(new TicketAuditLog
@@ -436,6 +474,48 @@ namespace AnmolDristi.ITSM.BLL
         /// Returns the EmployeeCode of the single active IT Head.
         /// Throws if no active configuration exists.
         /// </summary>
+        private static bool IsRequesterGlobalItHead(ItsmDbContext context, string requesterCode)
+        {
+            var head = context.ApprovalConfigurations
+                .AsNoTracking()
+                .Where(row => row.IsActive)
+                .Select(row => row.ItHeadApproverCode)
+                .FirstOrDefault();
+            var normalizedHead = SupportGroupRules.NormalizeEmployeeCode(head);
+            var normalizedRequester = SupportGroupRules.NormalizeEmployeeCode(requesterCode);
+            return normalizedHead != null
+                && string.Equals(normalizedHead, normalizedRequester, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static ReportingManagerValidity ClassifyReportingManager(
+            ItsmDbContext context,
+            UserMaster requester)
+        {
+            string status = null;
+            int? companyId = null;
+            if (!string.IsNullOrWhiteSpace(requester.ReportingManagerCode))
+            {
+                var managerCode = requester.ReportingManagerCode.Trim();
+                var manager = context.UserMasters
+                    .AsNoTracking()
+                    .Where(u => u.EmployeeCode == managerCode)
+                    .Select(u => new { u.EmployeeStatus, u.CompanyId })
+                    .FirstOrDefault();
+                if (manager != null)
+                {
+                    status = manager.EmployeeStatus;
+                    companyId = manager.CompanyId;
+                }
+            }
+
+            return ApprovalSeedingRules.ClassifyReportingManager(
+                requester.EmployeeCode,
+                requester.CompanyId.Value,
+                requester.ReportingManagerCode,
+                status,
+                companyId);
+        }
+
         private static string ResolveActiveItHead(ItsmDbContext context)
         {
             var config = context.ApprovalConfigurations

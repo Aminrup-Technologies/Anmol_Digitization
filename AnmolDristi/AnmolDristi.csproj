@@ -258,6 +258,7 @@
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />
     <Content Include="ITSM\UI\CategoryConfig.aspx" />
     <Content Include="ITSM\UI\SupportGroupConfig.aspx" />
+    <Content Include="ITSM\UI\CompanyItTeamConfig.aspx" />
     <Content Include="ITSM\UI\SlaConfig.aspx" />
     <Content Include="ITSM\MENU_INTEGRATION.md" />
     <Content Include="datamastering_home.aspx" />
@@ -1666,6 +1667,10 @@
     <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityAdminService.cs" />
+    <Compile Include="ITSM\BLL\CompanyItTeamRules.cs" />
+    <Compile Include="ITSM\BLL\CompanyItTeamAccess.cs" />
+    <Compile Include="ITSM\BLL\CompanyItTeamAdminService.cs" />
+    <Compile Include="ITSM\DAL\Entities\CompanyItTeamMember.cs" />
     <Compile Include="ITSM\BLL\ApprovalSeedingRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalPendingSelectionRules.cs" />
     <Compile Include="ITSM\BLL\ImpersonationAuditRules.cs" />
@@ -1717,6 +1722,13 @@
     </Compile>
     <Compile Include="ITSM\UI\SupportGroupConfig.aspx.designer.cs">
       <DependentUpon>SupportGroupConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\CompanyItTeamConfig.aspx.cs">
+      <DependentUpon>CompanyItTeamConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\CompanyItTeamConfig.aspx.designer.cs">
+      <DependentUpon>CompanyItTeamConfig.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\SlaConfig.aspx.cs">
       <DependentUpon>SlaConfig.aspx</DependentUpon>

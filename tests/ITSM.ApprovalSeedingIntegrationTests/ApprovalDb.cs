@@ -187,9 +187,18 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
         public static void ResetData()
         {
             Exec(
-                "DELETE FROM dbo.NotificationQueue; DELETE FROM itsm.MST_RequestTypeTaxonomyAvailability; "
+                "DELETE FROM dbo.NotificationQueue; DELETE FROM itsm.MST_CompanyItTeamMember; "
+                + "DELETE FROM itsm.MST_RequestTypeTaxonomyAvailability; "
                 + "DELETE FROM itsm.TicketApprovals; "
                 + "DELETE FROM itsm.TicketAuditLog; DELETE FROM itsm.TicketSlaClock; DELETE FROM itsm.Tickets;");
+        }
+
+        public static void SetEmployeeStatus(string employeeCode, string status)
+        {
+            Exec(
+                "UPDATE dbo.MST_UserMaster SET EmployeeStatus = @s WHERE EmployeeCode = @e",
+                new SqlParameter("@s", status),
+                new SqlParameter("@e", employeeCode));
         }
 
         public static void SetRequesterReportingManager(string requesterCode, string reportingManagerCode)
@@ -198,6 +207,17 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 "UPDATE dbo.MST_UserMaster SET ReportingManagerCode = @m WHERE EmployeeCode = @r",
                 new SqlParameter("@m", (object)reportingManagerCode ?? DBNull.Value),
                 new SqlParameter("@r", requesterCode));
+        }
+
+        public static void AddCompanyItTeamMember(int companyId, string employeeCode, bool isActive)
+        {
+            Exec(
+                "INSERT itsm.MST_CompanyItTeamMember (CompanyId, EmployeeCode, IsActive, CreatedOn, CreatedByCode) "
+                + "VALUES (@c, @e, @a, GETDATE(), @by)",
+                new SqlParameter("@c", companyId),
+                new SqlParameter("@e", employeeCode),
+                new SqlParameter("@a", isActive),
+                new SqlParameter("@by", "TEST"));
         }
 
         public static void SetRequestTypeFlags(int requestTypeId, bool requiresManager, bool requiresItHead)

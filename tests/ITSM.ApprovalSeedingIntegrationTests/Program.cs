@@ -31,11 +31,13 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 SrFlagsDisabledStillCreatesTwoRows();
                 CrFlagsDisabledCreatesOnlyItHeadRow();
                 HiddenChangeRequestIsRejectedAndOmittedFromCreateList();
+                CompanyItTeamMemberCanCreateHiddenChangeRequest();
                 MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory();
                 AdminParentSplitSaveHidesUnmappedRequestType();
                 SharedParentKeepsDifferentItems();
                 MissingReportingManagerRollsBack();
                 MissingActiveItHeadRollsBack();
+                InvalidReportingManagerServiceRequestSeedsItHeadOnly();
                 IrFlagsDisabledCreatesNoApprovalRows();
                 SameEmployeeSequentialApprovalCompletesBothLevels();
                 DetailSameEmployeeBothPendingShowsManagerApprove();
@@ -123,6 +125,7 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
+            ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.Requester, true);
 
             var id = new TicketService().CreateTicket(
                 ApprovalDb.Requester,
@@ -181,6 +184,105 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 && caught != null
                 && ApprovalDb.CountTickets() == ticketsBefore,
                 "CR hidden on create → omitted from the list, submit refused, no ticket written");
+        }
+
+        private static void CompanyItTeamMemberCanCreateHiddenChangeRequest()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, false);
+            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+            ApprovalDb.SetItHeadActive(true);
+            ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.Requester, true);
+            ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.ItHead, true);
+            ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.OtherCompanyEmployee, true);
+            ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.UnassignedEmployee, false);
+
+            var memberTypes = new TicketMasterDataService().GetRequestTypes(ApprovalDb.Requester);
+            var anonymousTypes = new TicketMasterDataService().GetRequestTypes();
+            var memberSeesCr = false;
+            var anonymousSeesCr = false;
+            foreach (var type in memberTypes)
+            {
+                if (type.Id == ApprovalDb.RequestTypeCr) memberSeesCr = true;
+            }
+
+            foreach (var type in anonymousTypes)
+            {
+                if (type.Id == ApprovalDb.RequestTypeCr) anonymousSeesCr = true;
+            }
+
+            var allowed = new TicketMasterDataService().ValidateMasterDataIds(
+                1, 1, ApprovalDb.RequestTypeCr, ApprovalDb.Requester);
+            var refused = new TicketMasterDataService().ValidateMasterDataIds(
+                1, 1, ApprovalDb.RequestTypeCr, ApprovalDb.UnassignedEmployee);
+
+            var created = new TicketService().CreateTicket(
+                ApprovalDb.Requester,
+                ApprovalDb.RequestTypeCr,
+                "CR member",
+                "Hidden flag, active membership",
+                1, 1, null, 1, 1);
+
+            var ticketsAfterMember = ApprovalDb.CountTickets();
+            Exception outsider = null;
+            Exception itHead = null;
+            Exception inactive = null;
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.OtherCompanyEmployee,
+                    ApprovalDb.RequestTypeCr,
+                    "CR other company",
+                    "Membership company does not match the employee",
+                    1, 1, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                outsider = ex;
+            }
+
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.ItHead,
+                    ApprovalDb.RequestTypeCr,
+                    "CR IT Head",
+                    "Global IT Head remains prohibited",
+                    1, 1, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                itHead = ex;
+            }
+
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.UnassignedEmployee,
+                    ApprovalDb.RequestTypeCr,
+                    "CR inactive member",
+                    "Inactive membership does not grant CR",
+                    1, 1, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                inactive = ex;
+            }
+
+            Expect(
+                memberSeesCr
+                && !anonymousSeesCr
+                && allowed.IsValid
+                && !refused.IsValid
+                && created > 0
+                && outsider != null
+                && outsider.Message == CompanyItTeamRules.CrNotEligibleMessage
+                && itHead != null
+                && itHead.Message == ApprovalSeedingRules.GlobalItHeadCrProhibitedMessage
+                && inactive != null
+                && inactive.Message == CompanyItTeamRules.CrNotEligibleMessage
+                && ApprovalDb.CountTickets() == ticketsAfterMember,
+                "Active company IT team member can create a hidden CR; IT Head, other company, and inactive member cannot");
         }
 
         private static void MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory()
@@ -519,6 +621,50 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 && ApprovalDb.CountApprovals() == approvalsBefore
                 && ApprovalDb.CountAudits() == auditsBefore,
                 "Missing Reporting Manager → rollback leaves no ticket, approval, or audit row");
+        }
+
+        private static void InvalidReportingManagerServiceRequestSeedsItHeadOnly()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
+            ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetEmployeeStatus(ApprovalDb.ManagerDistinct, "Inactive");
+                ExpectItHeadOnly(
+                    "SR inactive reporting manager → IT Head row only");
+
+                ApprovalDb.ResetData();
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.OtherCompanyEmployee);
+                ExpectItHeadOnly(
+                    "SR reporting manager in another company → IT Head row only");
+            }
+            finally
+            {
+                ApprovalDb.SetEmployeeStatus(ApprovalDb.ManagerDistinct, "Active");
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
+        }
+
+        private static void ExpectItHeadOnly(string name)
+        {
+            var id = new TicketService().CreateTicket(
+                ApprovalDb.Requester,
+                ApprovalDb.RequestTypeSr,
+                name,
+                "QUEUE-1 fallback",
+                1, 1, null, 1, 1);
+
+            Expect(
+                id > 0
+                && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval
+                && ApprovalDb.CountApprovalsForTicket(id) == 1
+                && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1
+                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ManagerDistinct) == 0
+                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.OtherCompanyEmployee) == 0,
+                name);
         }
 
         private static void MissingActiveItHeadRollsBack()

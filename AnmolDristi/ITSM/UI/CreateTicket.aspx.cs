@@ -162,7 +162,7 @@ namespace AnmolDristi.ITSM.UI
                 // ── Master-data validation ───────────────────────────────────
                 diag.BeginStage("ValidateMasterDataIds");
                 var masterDataResult = masterService.ValidateMasterDataIds(
-                    impactId, urgencyId, requestTypeId);
+                    impactId, urgencyId, requestTypeId, requesterCode);
 
                 if (!masterDataResult.IsValid)
                 {
@@ -270,13 +270,13 @@ namespace AnmolDristi.ITSM.UI
         private void EnsureMasterDataControls()
         {
             var masterService = new TicketMasterDataService();
+            var workman = Session["WORKMAN"] != null
+                ? Session["WORKMAN"].ToString()
+                : string.Empty;
 
             List<TicketCategoryDto> categories = TryReadPostedCategoryData();
             if (categories == null)
             {
-                var workman = Session["WORKMAN"] != null
-                    ? Session["WORKMAN"].ToString()
-                    : string.Empty;
                 int companyId = masterService.ResolveCompanyId(workman);
                 categories = masterService.GetCategoryHierarchy(companyId);
                 hfCategoryData.Value = _serializer.Serialize(categories);
@@ -288,7 +288,7 @@ namespace AnmolDristi.ITSM.UI
             int selectedUrgencyId = ParseHiddenId(hfSelectedUrgencyId.Value);
 
             RenderCategoryCards(categories, selectedCategoryId);
-            RenderRequestTypeCards(masterService.GetRequestTypes(), selectedRequestTypeId);
+            RenderRequestTypeCards(masterService.GetRequestTypes(workman), selectedRequestTypeId);
             var availability = masterService.GetEnforcedParentCategoriesByRequestType();
             hfTaxonomyAvailability.Value = availability == null
                 ? string.Empty

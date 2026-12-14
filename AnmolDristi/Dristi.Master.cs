@@ -286,6 +286,15 @@ namespace AnmolDristi
                 ITSM_SupportGroupConfig.Visible = PermissionHelper.CurrentUserHasPermission(
                     "ITSM.ApprovalConfig.Manage");
             }
+
+            // Company IT Team has no dedicated UI.*.View key. The page requires
+            // ITSM.CategoryConfig.Manage. Gate the menu on that key after the
+            // module force-show, same pattern as Support Group Config.
+            if (ITSM_CompanyItTeam != null)
+            {
+                ITSM_CompanyItTeam.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.CategoryConfig.Manage");
+            }
         }
 
         /// <summary>

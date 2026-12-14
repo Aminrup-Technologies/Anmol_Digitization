@@ -82,6 +82,12 @@ namespace AnmolDristi.ITSM.DAL
         /// </summary>
         public DbSet<RequestTypeTaxonomyAvailability> RequestTypeTaxonomyAvailability { get; set; }
 
+        /// <summary>
+        /// C2 / C6. Company-Wide IT Team membership for Change Request creation.
+        /// Not a Support Group and not RoleKey ITSM_Manager.
+        /// </summary>
+        public DbSet<CompanyItTeamMember> CompanyItTeamMembers { get; set; }
+
         public DbSet<Impact> Impacts { get; set; }
 
         public DbSet<Urgency> Urgencies { get; set; }
