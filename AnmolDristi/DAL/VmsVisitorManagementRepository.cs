@@ -133,6 +133,26 @@ namespace AnmolDristi.DAL
         public string OperatorMessage { get; set; }
     }
 
+    /// <summary>
+    /// Result of the expired-visit nightly-style backflush (ValidUpto / existing Out timestamps).
+    /// </summary>
+    public class ExpiredVisitBackflushResult
+    {
+        public int CandidateCount { get; set; }
+        public int ClosedCount { get; set; }
+        public int SkippedCount { get; set; }
+        public int DaysMarkedNoShow { get; set; }
+        public int DaysForcedOut { get; set; }
+        public IList<int> ClosedLogIds { get; set; }
+        public IList<string> Failures { get; set; }
+
+        public ExpiredVisitBackflushResult()
+        {
+            ClosedLogIds = new List<int>();
+            Failures = new List<string>();
+        }
+    }
+
     public class DigitalPassDetails
     {
         public int LogId { get; set; }
@@ -156,8 +176,17 @@ namespace AnmolDristi.DAL
         private readonly string _connectionString;
 
         public VmsVisitorManagementRepository()
+            : this(ConfigurationManager.ConnectionStrings["DbConn"] != null
+                ? ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString
+                : null)
         {
-            _connectionString = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
+        }
+
+        public VmsVisitorManagementRepository(string connectionString)
+        {
+            if (string.IsNullOrWhiteSpace(connectionString))
+                throw new InvalidOperationException("DbConn connection string is not configured.");
+            _connectionString = connectionString;
         }
 
         public DataTable GetPendingVisits(string empCode)
@@ -794,9 +823,11 @@ namespace AnmolDristi.DAL
 
         /// <summary>
         /// Admin Inline Gate Override — In-Time correction (AR-VMS-04).
-        /// Uses the Admin-supplied timestamp (not GETDATE). When today's DayLog is approved,
-        /// atomically corrects Parent + DayLog. When no today DayLog exists, guarded parent-only.
-        /// When today exists but unapproved: FAIL (no parent fallback). Does not call
+        /// Uses the Admin-supplied timestamp (not GETDATE). Resolves the DayLog for
+        /// <paramref name="adminInTime"/>.Date (not calendar today). When that day is approved,
+        /// atomically corrects Parent + DayLog. Parent-only remains only when the visit has no
+        /// VisitDayLog rows. When day rows exist but none match the In-Time date, or the matched
+        /// day is unapproved: FAIL (no parent fallback that desyncs DayLog). Does not call
         /// CheckInDay / ManualCheckIn. No notifications.
         /// </summary>
         public AdminCorrectionResult AdminCorrectInTime(
@@ -818,32 +849,46 @@ namespace AnmolDristi.DAL
                             try { trans.Rollback(); } catch { }
                             return FailAdminCorrection(logId, AdminCorrectionFailureReason.StateChanged);
                         }
-                        DateTime today = DateTime.Now.Date;
-                        VisitDayLogInfo todayLog = null;
+
+                        DateTime targetDate = adminInTime.Date;
+                        VisitDayLogInfo targetLog = null;
                         for (int i = 0; i < lockedDays.Count; i++)
                         {
-                            if (lockedDays[i].VisitDate.Date == today)
+                            if (lockedDays[i].VisitDate.Date == targetDate)
                             {
-                                todayLog = lockedDays[i];
+                                targetLog = lockedDays[i];
                                 break;
                             }
                         }
 
-                        if (todayLog != null && todayLog.DayLogId > 0 && !todayLog.IsDayApproved)
+                        if (targetLog != null && targetLog.DayLogId > 0 && !targetLog.IsDayApproved)
                         {
                             try { trans.Rollback(); } catch { }
                             return FailAdminCorrection(logId, AdminCorrectionFailureReason.UnapprovedToday);
                         }
 
+                        if (targetLog == null && lockedDays.Count > 0)
+                        {
+                            try { trans.Rollback(); } catch { }
+                            return new AdminCorrectionResult
+                            {
+                                Succeeded = false,
+                                FailureReason = AdminCorrectionFailureReason.StateChanged,
+                                LogId = logId,
+                                OperatorMessage =
+                                    "In-Time correction was rejected because no visit day exists for the selected date. No other day was changed."
+                            };
+                        }
+
                         DateTime? oldInTime = ReadParentActualInTime(con, trans, logId);
 
-                        bool useDayLogPath = todayLog != null && todayLog.DayLogId > 0 && todayLog.IsDayApproved;
+                        bool useDayLogPath = targetLog != null && targetLog.DayLogId > 0 && targetLog.IsDayApproved;
                         bool mutated;
 
                         if (useDayLogPath)
                         {
                             mutated = AdminCorrectInTimeWithDayLog(
-                                con, trans, logId, todayLog.DayLogId, adminInTime);
+                                con, trans, logId, targetLog.DayLogId, targetDate, adminInTime);
                         }
                         else
                         {
@@ -881,6 +926,345 @@ namespace AnmolDristi.DAL
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Nightly-style backflush.
+        /// Day policy (VisitDate &lt; as-of date, approved): In present → Checked-Out at 23:59
+        /// that day; neither In nor Out → NoShow. Parent close when ValidUpto &lt; as-of and
+        /// still Scheduled/Checked-In (Out = existing or ValidUpto). Still-valid parents stay
+        /// open after past-day cleanup.
+        /// </summary>
+        public ExpiredVisitBackflushResult BackflushExpiredOpenVisits(
+            DateTime? asOf = null,
+            string actor = null)
+        {
+            DateTime asOfLocal = asOf ?? DateTime.Now;
+            DateTime asOfDate = asOfLocal.Date;
+            string resolvedActor = string.IsNullOrWhiteSpace(actor) ? "NIGHTLY_BACKFLUSH" : actor.Trim();
+            var result = new ExpiredVisitBackflushResult();
+
+            var candidates = new List<int>();
+            using (SqlConnection con = new SqlConnection(_connectionString))
+            {
+                con.Open();
+                using (SqlCommand listCmd = new SqlCommand(@"
+                    SELECT LogID FROM (
+                        SELECT v.LogID
+                        FROM VMS_VisitLog v
+                        WHERE v.ApprovalStatus = 'Approved'
+                          AND v.VisitStatus IN ('Scheduled', 'Checked-In')
+                          AND v.ValidUpto IS NOT NULL
+                          AND v.ValidUpto < @AsOf
+                        UNION
+                        SELECT DISTINCT d.LogID
+                        FROM VMS_VisitDayLog d
+                        INNER JOIN VMS_VisitLog v ON v.LogID = d.LogID
+                        WHERE v.ApprovalStatus = 'Approved'
+                          AND d.IsDayApproved = 1
+                          AND d.VisitDate < @AsOfDate
+                          AND (
+                                (d.ActualInTime IS NOT NULL
+                                 AND (d.ActualOutTime IS NULL
+                                      OR ISNULL(d.VisitStatus, '') = 'Checked-In'))
+                             OR (d.ActualInTime IS NULL
+                                 AND d.ActualOutTime IS NULL
+                                 AND ISNULL(d.VisitStatus, 'Scheduled') = 'Scheduled')
+                              )
+                    ) x
+                    ORDER BY LogID", con))
+                {
+                    listCmd.Parameters.AddWithValue("@AsOf", asOfLocal);
+                    listCmd.Parameters.AddWithValue("@AsOfDate", asOfDate);
+                    using (SqlDataReader reader = listCmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                            candidates.Add(Convert.ToInt32(reader["LogID"]));
+                    }
+                }
+
+                result.CandidateCount = candidates.Count;
+
+                foreach (int logId in candidates)
+                {
+                    using (SqlTransaction trans = con.BeginTransaction())
+                    {
+                        try
+                        {
+                            int daysNoShow;
+                            int daysForcedOut;
+                            bool parentClosed;
+                            if (!TryBackflushOneVisit(
+                                con,
+                                trans,
+                                logId,
+                                asOfLocal,
+                                asOfDate,
+                                resolvedActor,
+                                out daysNoShow,
+                                out daysForcedOut,
+                                out parentClosed))
+                            {
+                                try { trans.Rollback(); } catch { }
+                                result.SkippedCount++;
+                                result.Failures.Add("LogID " + logId + ": not eligible or concurrent change.");
+                                continue;
+                            }
+
+                            trans.Commit();
+                            result.DaysMarkedNoShow += daysNoShow;
+                            result.DaysForcedOut += daysForcedOut;
+                            if (parentClosed)
+                            {
+                                result.ClosedCount++;
+                                result.ClosedLogIds.Add(logId);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            try { trans.Rollback(); } catch { }
+                            result.SkippedCount++;
+                            result.Failures.Add("LogID " + logId + ": " + ex.GetType().Name);
+                        }
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Applies past-day NoShow / 23:59 Out policy, then closes the parent when expired.
+        /// Returns false only when the visit parent lock fails or a guarded day update misses.
+        /// </summary>
+        private static bool TryBackflushOneVisit(
+            SqlConnection con,
+            SqlTransaction trans,
+            int logId,
+            DateTime asOf,
+            DateTime asOfDate,
+            string actor,
+            out int daysNoShow,
+            out int daysForcedOut,
+            out bool parentClosed)
+        {
+            daysNoShow = 0;
+            daysForcedOut = 0;
+            parentClosed = false;
+
+            LockVisitDayRange(con, trans, logId);
+            if (!LockVisitParent(con, trans, logId))
+                return false;
+
+            string visitStatus = null;
+            DateTime? actualInTime = null;
+            DateTime? actualOutTime = null;
+            DateTime? validUpto = null;
+            string scheduleType = "SingleDay";
+            bool parentExpiredOpen = false;
+
+            using (SqlCommand readCmd = new SqlCommand(@"
+                SELECT VisitStatus, ActualInTime, ActualOutTime, ValidUpto,
+                       ISNULL(ScheduleType, 'SingleDay') AS ScheduleType,
+                       CASE
+                         WHEN ApprovalStatus = 'Approved'
+                          AND VisitStatus IN ('Scheduled', 'Checked-In')
+                          AND ValidUpto IS NOT NULL
+                          AND ValidUpto < @AsOf
+                         THEN 1 ELSE 0
+                       END AS ParentExpiredOpen
+                FROM VMS_VisitLog WITH (UPDLOCK)
+                WHERE LogID = @LogID
+                  AND ApprovalStatus = 'Approved'", con, trans))
+            {
+                readCmd.Parameters.AddWithValue("@LogID", logId);
+                readCmd.Parameters.AddWithValue("@AsOf", asOf);
+                using (SqlDataReader reader = readCmd.ExecuteReader())
+                {
+                    if (!reader.Read())
+                        return false;
+
+                    visitStatus = Convert.ToString(reader["VisitStatus"]);
+                    actualInTime = reader["ActualInTime"] == DBNull.Value
+                        ? (DateTime?)null
+                        : Convert.ToDateTime(reader["ActualInTime"]);
+                    actualOutTime = reader["ActualOutTime"] == DBNull.Value
+                        ? (DateTime?)null
+                        : Convert.ToDateTime(reader["ActualOutTime"]);
+                    validUpto = reader["ValidUpto"] == DBNull.Value
+                        ? (DateTime?)null
+                        : Convert.ToDateTime(reader["ValidUpto"]);
+                    scheduleType = Convert.ToString(reader["ScheduleType"]);
+                    parentExpiredOpen = Convert.ToInt32(reader["ParentExpiredOpen"]) == 1;
+                }
+            }
+
+            List<VisitDayLogInfo> days = LockVisitDayLogs(con, trans, logId);
+            if (!ApplyExpiredDayAttendancePolicy(
+                con, trans, logId, days, asOfDate, actor, out daysNoShow, out daysForcedOut))
+                return false;
+
+            bool isSingleDay = string.Equals(scheduleType, "SingleDay", StringComparison.OrdinalIgnoreCase)
+                || days.Count == 1;
+            if (parentExpiredOpen && isSingleDay && days.Count == 1
+                && days[0].IsDayApproved
+                && string.Equals(days[0].VisitStatus, "Scheduled", StringComparison.OrdinalIgnoreCase)
+                && actualInTime.HasValue
+                && !days[0].ActualInTime.HasValue)
+            {
+                VisitDayLogInfo onlyDay = days[0];
+                DateTime dayIn = actualInTime.Value;
+                DateTime dayOut = EndOfDayLocal(dayIn.Date);
+                if (dayOut < dayIn)
+                    dayOut = dayIn;
+
+                using (SqlCommand healCmd = new SqlCommand(@"
+                    UPDATE VMS_VisitDayLog
+                    SET VisitStatus = 'Checked-Out',
+                        ActualInTime = @InTime,
+                        ActualOutTime = @OutTime,
+                        CheckedOutBy = @Actor
+                    WHERE DayLogID = @DayLogID
+                      AND LogID = @LogID
+                      AND IsDayApproved = 1
+                      AND ISNULL(VisitStatus, 'Scheduled') = 'Scheduled'
+                      AND ActualInTime IS NULL
+                      AND ActualOutTime IS NULL", con, trans))
+                {
+                    healCmd.Parameters.AddWithValue("@InTime", dayIn);
+                    healCmd.Parameters.AddWithValue("@OutTime", dayOut);
+                    healCmd.Parameters.AddWithValue("@Actor", actor);
+                    healCmd.Parameters.AddWithValue("@DayLogID", onlyDay.DayLogId);
+                    healCmd.Parameters.AddWithValue("@LogID", logId);
+                    if (healCmd.ExecuteNonQuery() != 1)
+                        return false;
+                    daysForcedOut++;
+                }
+            }
+
+            if (!parentExpiredOpen)
+                return true;
+
+            DateTime outTime = actualOutTime ?? validUpto.Value;
+            if (actualInTime.HasValue && outTime < actualInTime.Value)
+                outTime = actualInTime.Value;
+
+            string auditTrail = string.Format(
+                CultureInfo.InvariantCulture,
+                " | [NIGHTLY_BACKFLUSH {0}->{1:dd-MMM HH:mm} by {2}]",
+                visitStatus,
+                outTime,
+                actor);
+
+            using (SqlCommand parentCmd = new SqlCommand(@"
+                UPDATE VMS_VisitLog
+                SET VisitStatus = 'Checked-Out',
+                    ActualOutTime = @OutTime,
+                    CheckedOutBy = @Actor,
+                    ApprovalRemarks = LEFT(ISNULL(ApprovalRemarks, '') + @AuditTrail, 250)
+                WHERE LogID = @LogID
+                  AND ApprovalStatus = 'Approved'
+                  AND VisitStatus IN ('Scheduled', 'Checked-In')
+                  AND ValidUpto IS NOT NULL
+                  AND ValidUpto < @AsOf", con, trans))
+            {
+                parentCmd.Parameters.AddWithValue("@OutTime", outTime);
+                parentCmd.Parameters.AddWithValue("@Actor", actor);
+                parentCmd.Parameters.AddWithValue("@AuditTrail", auditTrail);
+                parentCmd.Parameters.AddWithValue("@LogID", logId);
+                parentCmd.Parameters.AddWithValue("@AsOf", asOf);
+                parentClosed = parentCmd.ExecuteNonQuery() == 1;
+                return parentClosed;
+            }
+        }
+
+        /// <summary>
+        /// Past approved days: In present → Out at 23:59; neither In nor Out → NoShow.
+        /// </summary>
+        private static bool ApplyExpiredDayAttendancePolicy(
+            SqlConnection con,
+            SqlTransaction trans,
+            int logId,
+            List<VisitDayLogInfo> days,
+            DateTime asOfDate,
+            string actor,
+            out int daysNoShow,
+            out int daysForcedOut)
+        {
+            daysNoShow = 0;
+            daysForcedOut = 0;
+            if (days == null)
+                return true;
+
+            for (int i = 0; i < days.Count; i++)
+            {
+                VisitDayLogInfo day = days[i];
+                if (!day.IsDayApproved || day.VisitDate.Date >= asOfDate)
+                    continue;
+
+                string status = string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim();
+
+                if (day.ActualInTime.HasValue
+                    && (!day.ActualOutTime.HasValue
+                        || string.Equals(status, "Checked-In", StringComparison.OrdinalIgnoreCase)))
+                {
+                    DateTime dayOut = EndOfDayLocal(day.VisitDate.Date);
+                    if (dayOut < day.ActualInTime.Value)
+                        dayOut = day.ActualInTime.Value;
+
+                    using (SqlCommand dayCmd = new SqlCommand(@"
+                        UPDATE VMS_VisitDayLog
+                        SET VisitStatus = 'Checked-Out',
+                            ActualOutTime = @OutTime,
+                            CheckedOutBy = @Actor
+                        WHERE DayLogID = @DayLogID
+                          AND LogID = @LogID
+                          AND IsDayApproved = 1
+                          AND ActualInTime IS NOT NULL
+                          AND (ActualOutTime IS NULL OR VisitStatus = 'Checked-In')", con, trans))
+                    {
+                        dayCmd.Parameters.AddWithValue("@OutTime", dayOut);
+                        dayCmd.Parameters.AddWithValue("@Actor", actor);
+                        dayCmd.Parameters.AddWithValue("@DayLogID", day.DayLogId);
+                        dayCmd.Parameters.AddWithValue("@LogID", logId);
+                        if (dayCmd.ExecuteNonQuery() != 1)
+                            return false;
+                        daysForcedOut++;
+                    }
+                    continue;
+                }
+
+                if (!day.ActualInTime.HasValue
+                    && !day.ActualOutTime.HasValue
+                    && string.Equals(status, "Scheduled", StringComparison.OrdinalIgnoreCase))
+                {
+                    using (SqlCommand noShowCmd = new SqlCommand(@"
+                        UPDATE VMS_VisitDayLog
+                        SET VisitStatus = 'NoShow',
+                            CheckedOutBy = @Actor
+                        WHERE DayLogID = @DayLogID
+                          AND LogID = @LogID
+                          AND IsDayApproved = 1
+                          AND ActualInTime IS NULL
+                          AND ActualOutTime IS NULL
+                          AND ISNULL(VisitStatus, 'Scheduled') = 'Scheduled'", con, trans))
+                    {
+                        noShowCmd.Parameters.AddWithValue("@Actor", actor);
+                        noShowCmd.Parameters.AddWithValue("@DayLogID", day.DayLogId);
+                        noShowCmd.Parameters.AddWithValue("@LogID", logId);
+                        if (noShowCmd.ExecuteNonQuery() != 1)
+                            return false;
+                        daysNoShow++;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static DateTime EndOfDayLocal(DateTime date)
+        {
+            return date.Date.AddHours(23).AddMinutes(59);
         }
 
         /// <summary>
@@ -1175,16 +1559,17 @@ namespace AnmolDristi.DAL
         }
 
         /// <summary>
-        /// Approved today DayLog: atomic Parent + DayLog In-Time with Admin-supplied timestamp.
+        /// Approved target-date DayLog: atomic Parent + DayLog In-Time with Admin-supplied timestamp.
         /// Both rows must transition Scheduled → Checked-In (rowsAffected == 1 each).
         /// DayLogID must belong to the same LogID (AR-VMS-08A).
-        /// Requires today's approved DayLog and Parent ApprovalStatus='Approved' (AR-VMS-10).
+        /// Requires the matched approved DayLog and Parent ApprovalStatus='Approved' (AR-VMS-10).
         /// </summary>
         private static bool AdminCorrectInTimeWithDayLog(
             SqlConnection con,
             SqlTransaction trans,
             int logId,
             int dayLogId,
+            DateTime targetDate,
             DateTime adminInTime)
         {
             int dayRows;
@@ -1196,7 +1581,7 @@ namespace AnmolDristi.DAL
                 INNER JOIN VMS_VisitLog v ON v.LogID = d.LogID
                 WHERE d.DayLogID = @DayLogID
                   AND d.LogID = @LogID
-                  AND d.VisitDate = CAST(GETDATE() AS date)
+                  AND d.VisitDate = @VisitDate
                   AND d.IsDayApproved = 1
                   AND d.VisitStatus = 'Scheduled'
                   AND v.ApprovalStatus = 'Approved'", con, trans))
@@ -1204,6 +1589,7 @@ namespace AnmolDristi.DAL
                 cmd.Parameters.AddWithValue("@AdminInTime", adminInTime);
                 cmd.Parameters.AddWithValue("@DayLogID", dayLogId);
                 cmd.Parameters.AddWithValue("@LogID", logId);
+                cmd.Parameters.AddWithValue("@VisitDate", targetDate.Date);
                 dayRows = cmd.ExecuteNonQuery();
             }
 

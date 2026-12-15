@@ -409,8 +409,29 @@ namespace AnmolDristi
                 }
                 else if (day.IsDayApproved)
                 {
-                    statusText = "Approved";
-                    statusCss = "badge-approved";
+                    string dayStatus = string.IsNullOrWhiteSpace(day.VisitStatus)
+                        ? "Scheduled"
+                        : day.VisitStatus.Trim();
+                    if (string.Equals(dayStatus, "NoShow", StringComparison.OrdinalIgnoreCase))
+                    {
+                        statusText = "NoShow";
+                        statusCss = "badge-rejected";
+                    }
+                    else if (string.Equals(dayStatus, "Checked-Out", StringComparison.OrdinalIgnoreCase))
+                    {
+                        statusText = "Checked-Out";
+                        statusCss = "badge-approved";
+                    }
+                    else if (string.Equals(dayStatus, "Checked-In", StringComparison.OrdinalIgnoreCase))
+                    {
+                        statusText = "Checked-In";
+                        statusCss = "badge-pending";
+                    }
+                    else
+                    {
+                        statusText = "Approved";
+                        statusCss = "badge-approved";
+                    }
                 }
                 else
                 {
