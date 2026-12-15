@@ -218,6 +218,22 @@
             font-weight: 700;
         }
 
+        .vms-email-logs-btn {
+            margin-left: 2px;
+            border-radius: 7px !important;
+        }
+
+        .email-body-preview {
+            background: #f9f9f9;
+            padding: 10px;
+            border: 1px solid #ddd;
+            font-size: 12px;
+            max-height: 250px;
+            overflow-y: auto;
+            border-radius: 4px;
+            margin-top: 10px;
+        }
+
         .vms-status {
             display: inline-block;
             border-radius: 999px;
@@ -515,6 +531,13 @@
                                                             <div>
                                                                 <div class="vms-visitor-head">
                                                                     <span class="vms-id-pill">#<%# Eval("LogID") %></span>
+                                                                    <asp:LinkButton ID="btnViewEmails" runat="server"
+                                                                        CommandName="ViewEmails"
+                                                                        CommandArgument='<%# Eval("LogID") %>'
+                                                                        CssClass="btn btn-info btn-xs vms-email-logs-btn"
+                                                                        ToolTip="View Email Logs for this visit">
+                                                                        <i class="fa fa-envelope"></i> Logs
+                                                                    </asp:LinkButton>
                                                                     <strong><%# Eval("VisitorName") %></strong>
                                                                     <span class="label label-info"><%# Eval("PassCategory") %></span>
                                                                 </div>
@@ -608,6 +631,58 @@
                             </asp:UpdatePanel>
                         </div>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="emailLogsModal" tabindex="-1" role="dialog" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header" style="background: #2A3F54; color: #fff;">
+                    <button type="button" class="close" data-dismiss="modal" style="color: #fff; opacity: 0.9;">&times;</button>
+                    <h4 class="modal-title">
+                        <i class="fa fa-envelope"></i> Email Delivery Logs
+                        <asp:Label ID="lblEmailLogVisitId" runat="server" CssClass="label label-default" style="margin-left:8px;"></asp:Label>
+                    </h4>
+                </div>
+                <div class="modal-body" style="background: #f4f6f9;">
+                    <asp:UpdatePanel ID="upEmailLogs" runat="server" UpdateMode="Conditional">
+                        <ContentTemplate>
+                            <asp:Repeater ID="rptEmailLogs" runat="server">
+                                <HeaderTemplate><ul class="list-group"></HeaderTemplate>
+                                <ItemTemplate>
+                                    <li class="list-group-item" style="margin-bottom: 10px; border-radius: 5px; box-shadow: 0 1px 3px rgba(0,0,0,0.08);">
+                                        <div class="row">
+                                            <div class="col-md-7 col-sm-7 col-xs-12">
+                                                <strong>To:</strong> <span class="text-primary"><%# Eval("RecipientName") %></span> (<%# Eval("RecipientEmail") %>)<br />
+                                                <strong>Subject:</strong> <%# Eval("Subject") %>
+                                            </div>
+                                            <div class="col-md-5 col-sm-5 col-xs-12 text-right">
+                                                <span class='label <%# Eval("Status").ToString() == "Sent" || Eval("Status").ToString() == "Processed" ? "label-success" : (Eval("Status").ToString() == "Failed" ? "label-danger" : "label-warning") %>'>
+                                                    <%# Eval("Status") %>
+                                                </span>
+                                                <div style="margin-top: 8px; font-size: 11px; color: #73879C; text-align: right; line-height: 1.5;">
+                                                    <div><i class="fa fa-clock-o"></i> Queued: <b><%# Eval("CreatedOn", "{0:dd MMM yyyy, hh:mm tt}") %></b></div>
+                                                    <div><i class="fa fa-paper-plane"></i> Sent: <b><%# Eval("SentOn") != DBNull.Value ? Eval("SentOn", "{0:dd MMM yyyy, hh:mm tt}") : "<span style='color:#f0ad4e;'>Pending Dispatch...</span>" %></b></div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="email-body-preview">
+                                            <%# Eval("Body") %>
+                                        </div>
+                                    </li>
+                                </ItemTemplate>
+                                <FooterTemplate></ul></FooterTemplate>
+                            </asp:Repeater>
+                            <asp:Label ID="lblNoEmails" runat="server" Visible="false" CssClass="alert alert-warning" style="display:block; text-align:center;">
+                                <i class="fa fa-info-circle"></i> No emails found for this visit.
+                            </asp:Label>
+                        </ContentTemplate>
+                    </asp:UpdatePanel>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-default" data-dismiss="modal">Close</button>
                 </div>
             </div>
         </div>
@@ -759,6 +834,10 @@
 
         function showModal() {
             $('#detailsModal').modal('show');
+        }
+
+        function showEmailLogsModal() {
+            $('#emailLogsModal').modal('show');
         }
     </script>
 </asp:Content>

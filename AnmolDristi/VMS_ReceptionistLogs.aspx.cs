@@ -389,12 +389,27 @@ namespace AnmolDristi
 
         protected void gvVisitorLogs_RowCommand(object sender, GridViewCommandEventArgs e)
         {
-            int logId = Convert.ToInt32(e.CommandArgument);
+            if (e.CommandName != "ViewDetails"
+                && e.CommandName != "ViewEmails"
+                && e.CommandName != "ApproveVisit"
+                && e.CommandName != "CheckInVisit"
+                && e.CommandName != "CheckOutVisit")
+            {
+                return;
+            }
+
+            int logId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out logId) || logId <= 0)
+                return;
 
             if (e.CommandName == "ViewDetails")
             {
                 PopulateModal(logId);
                 ScriptManager.RegisterStartupScript(this, GetType(), "ShowModal", "showModal();", true);
+            }
+            else if (e.CommandName == "ViewEmails")
+            {
+                ViewEmailLogs(logId);
             }
             else if (e.CommandName == "ApproveVisit")
             {
@@ -408,6 +423,42 @@ namespace AnmolDristi
             {
                 ExecuteAction(logId, "CheckOut");
             }
+        }
+
+        private void ViewEmailLogs(int logId)
+        {
+            lblEmailLogVisitId.Text = "#" + logId.ToString(CultureInfo.InvariantCulture);
+
+            using (SqlConnection con = new SqlConnection(connStr))
+            {
+                string q = @"
+SELECT RecipientEmail, RecipientName, Subject, Body, Status, CreatedOn, SentOn
+FROM NotificationQueue
+WHERE FormSubmissionId = @LogId
+  AND SourceModule LIKE '%VMS_%'
+ORDER BY CreatedOn DESC";
+                using (SqlDataAdapter sda = new SqlDataAdapter(q, con))
+                {
+                    sda.SelectCommand.Parameters.AddWithValue("@LogId", logId);
+                    DataTable dt = new DataTable();
+                    sda.Fill(dt);
+                    if (dt.Rows.Count > 0)
+                    {
+                        rptEmailLogs.DataSource = dt;
+                        rptEmailLogs.DataBind();
+                        rptEmailLogs.Visible = true;
+                        lblNoEmails.Visible = false;
+                    }
+                    else
+                    {
+                        rptEmailLogs.Visible = false;
+                        lblNoEmails.Visible = true;
+                    }
+                }
+            }
+
+            upEmailLogs.Update();
+            ScriptManager.RegisterStartupScript(this, GetType(), "ShowEmailLogsModal", "showEmailLogsModal();", true);
         }
 
         private void ExecuteAction(int logId, string actionType)

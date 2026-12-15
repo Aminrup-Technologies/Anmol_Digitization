@@ -63,7 +63,7 @@
                                                     <asp:TemplateField HeaderText="Log ID" ItemStyle-Width="60px" ItemStyle-CssClass="text-center">
                                                         <ItemTemplate>
                                                             <strong>#<%# Eval("LogID") %></strong><br />
-                                                            <asp:LinkButton ID="btnViewEmails" runat="server" CommandName="ViewEmails" CssClass="btn btn-info btn-xs" ToolTip="View Email Logs" Style="margin-top: 5px;"><i class="fa fa-envelope"></i> Logs</asp:LinkButton>
+                                                            <asp:LinkButton ID="btnViewEmails" runat="server" CommandName="ViewEmails" CommandArgument='<%# Eval("LogID") %>' CssClass="btn btn-info btn-xs" ToolTip="View Email Logs" Style="margin-top: 5px;"><i class="fa fa-envelope"></i> Logs</asp:LinkButton>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
