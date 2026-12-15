@@ -466,6 +466,7 @@ namespace AnmolDristi
                 return;
 
             BindScheduleCell(e.Row);
+            BindAttendanceCells(e.Row);
 
             LinkButton lnkApprove = e.Row.FindControl("lnkApprove") as LinkButton;
             if (lnkApprove == null || !lnkApprove.Visible)
@@ -515,6 +516,179 @@ namespace AnmolDristi
                 ReadDate(DataBinder.Eval(row.DataItem, "ValidFrom")),
                 ReadDate(DataBinder.Eval(row.DataItem, "ValidUpto")),
                 days);
+        }
+
+        protected string GetCycleStatusCss(object cycleStatusObj)
+        {
+            string status = Convert.ToString(cycleStatusObj) ?? string.Empty;
+            if (string.Equals(status, "Active", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "Checked-In", StringComparison.OrdinalIgnoreCase))
+                return "vms-status-active";
+            if (string.Equals(status, "Checked-Out", StringComparison.OrdinalIgnoreCase))
+                return "vms-status-out";
+            if (string.Equals(status, "Scheduled", StringComparison.OrdinalIgnoreCase))
+                return "vms-status-scheduled";
+            return string.Empty;
+        }
+
+        private void BindAttendanceCells(GridViewRow row)
+        {
+            Literal litAttendance = row.FindControl("litAttendance") as Literal;
+            if (litAttendance == null)
+                return;
+
+            object logIdObj = DataBinder.Eval(row.DataItem, "LogID");
+            object scheduleType = DataBinder.Eval(row.DataItem, "ScheduleType");
+            DateTime? focusDate = ReadDate(DataBinder.Eval(row.DataItem, "AttendanceDate"));
+            List<VisitDayLogInfo> days = null;
+            if (logIdObj != null && logIdObj != DBNull.Value)
+            {
+                int logId = Convert.ToInt32(logIdObj);
+                if (_dayLogsByVisit != null)
+                    _dayLogsByVisit.TryGetValue(logId, out days);
+            }
+
+            if (days != null
+                && days.Count > 0
+                && VmsVisitScheduleHelper.IsMultiDaySchedule(Convert.ToString(scheduleType), days))
+            {
+                litAttendance.Text = BuildMultiDayAttendanceHtml(days, focusDate);
+                return;
+            }
+
+            litAttendance.Text = BuildSingleAttendanceHtml(
+                ReadDate(DataBinder.Eval(row.DataItem, "ActualInTime")),
+                ReadDate(DataBinder.Eval(row.DataItem, "ActualOutTime")),
+                Convert.ToString(DataBinder.Eval(row.DataItem, "CycleStatus")));
+        }
+
+        private static string BuildMultiDayAttendanceHtml(IList<VisitDayLogInfo> days, DateTime? focusDate)
+        {
+            var sb = new StringBuilder();
+            sb.Append("<div class='vms-att'><div class='vms-att-scroll'><table class='vms-att-table'><thead><tr>");
+            sb.Append("<th>Day</th><th>In</th><th>Out</th></tr></thead><tbody>");
+
+            foreach (VisitDayLogInfo day in days)
+            {
+                bool isFocus = focusDate.HasValue && day.VisitDate.Date == focusDate.Value.Date;
+                string status = FormatDayAttendanceStatus(day);
+                sb.Append(isFocus ? "<tr class='is-focus'>" : "<tr>");
+                sb.AppendFormat(
+                    CultureInfo.InvariantCulture,
+                    "<td><span class='vms-att-day'>{0:dd MMM}</span><span class='vms-att-status'>{1}</span></td>",
+                    day.VisitDate,
+                    status);
+
+                if (day.ActualInTime.HasValue)
+                {
+                    sb.AppendFormat(
+                        CultureInfo.InvariantCulture,
+                        "<td><span class='vms-att-time'>{0:HH:mm}</span></td>",
+                        day.ActualInTime.Value);
+                }
+                else
+                {
+                    sb.Append("<td><span class='vms-att-blank'>--:--</span>");
+                    if (ShouldSuggestDayTimes(day))
+                    {
+                        sb.AppendFormat(
+                            CultureInfo.InvariantCulture,
+                            "<span class='vms-att-suggest' title='Tentative IN'><i class='fa fa-magic'></i> {0:HH:mm}</span>",
+                            SuggestDayInTime(day));
+                    }
+                    sb.Append("</td>");
+                }
+
+                if (day.ActualOutTime.HasValue)
+                {
+                    sb.AppendFormat(
+                        CultureInfo.InvariantCulture,
+                        "<td><span class='vms-att-time'>{0:HH:mm}</span></td>",
+                        day.ActualOutTime.Value);
+                }
+                else
+                {
+                    sb.Append("<td><span class='vms-att-blank'>--:--</span>");
+                    if (ShouldSuggestDayTimes(day) && day.ActualInTime.HasValue)
+                    {
+                        sb.AppendFormat(
+                            CultureInfo.InvariantCulture,
+                            "<span class='vms-att-suggest' title='Tentative OUT'><i class='fa fa-magic'></i> {0:HH:mm}</span>",
+                            SuggestDayOutTime(day));
+                    }
+                    sb.Append("</td>");
+                }
+
+                sb.Append("</tr>");
+            }
+
+            sb.Append("</tbody></table></div></div>");
+            return sb.ToString();
+        }
+
+        private static string BuildSingleAttendanceHtml(DateTime? inTime, DateTime? outTime, string cycleStatus)
+        {
+            string inHtml = inTime.HasValue
+                ? string.Format(CultureInfo.InvariantCulture, "<strong>{0:dd MMM, HH:mm}</strong>", inTime.Value)
+                : "<strong class='vms-att-blank'>--:--</strong>";
+
+            string outHtml;
+            if (outTime.HasValue)
+                outHtml = string.Format(CultureInfo.InvariantCulture, "<strong>{0:dd MMM, HH:mm}</strong>", outTime.Value);
+            else if (string.Equals(cycleStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                outHtml = "<strong style='color:#0E8C74;'>Active</strong>";
+            else
+                outHtml = "<strong class='vms-att-blank'>--:--</strong>";
+
+            return "<div class='vms-att-single'>"
+                + "<div class='vms-att-chip'><span>In</span>" + inHtml + "</div>"
+                + "<div class='vms-att-chip'><span>Out</span>" + outHtml + "</div>"
+                + "</div>";
+        }
+
+        private static string FormatDayAttendanceStatus(VisitDayLogInfo day)
+        {
+            if (day == null || !day.IsDayApproved)
+                return "Not approved";
+            return string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim();
+        }
+
+        private static bool ShouldSuggestDayTimes(VisitDayLogInfo day)
+        {
+            return day != null && day.IsDayApproved;
+        }
+
+        private static DateTime SuggestDayInTime(VisitDayLogInfo day)
+        {
+            DateTime suggested = day.DayValidFrom;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.Add(day.DayValidFrom.TimeOfDay);
+            if (suggested > DateTime.Now)
+                suggested = DateTime.Now;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.AddHours(9);
+            return suggested;
+        }
+
+        private static DateTime SuggestDayOutTime(VisitDayLogInfo day)
+        {
+            DateTime suggested;
+            if (day.ActualInTime.HasValue)
+                suggested = day.ActualInTime.Value.AddHours(1);
+            else
+            {
+                suggested = day.DayValidUpto;
+                if (suggested.Date != day.VisitDate.Date)
+                    suggested = day.VisitDate.Date.Add(day.DayValidUpto.TimeOfDay);
+            }
+
+            if (suggested > DateTime.Now)
+                suggested = DateTime.Now;
+            if (day.ActualInTime.HasValue && suggested < day.ActualInTime.Value)
+                suggested = day.ActualInTime.Value;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.AddHours(18);
+            return suggested;
         }
 
         private static DateTime? ReadDate(object value)
