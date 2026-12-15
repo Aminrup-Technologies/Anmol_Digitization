@@ -1240,8 +1240,17 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            var lines = TicketShareExport.BuildLines(dto);
-            var bytes = pdf ? TicketShareExport.ToPdf(lines) : TicketShareExport.ToPng(lines);
+            TicketTatMeasurement tat = null;
+            IList<TicketSlaClockDto> clocks = null;
+            if (dto.CompanyId.HasValue && dto.CompanyId.Value > 0)
+            {
+                tat = new TicketTatService().MeasureForTicket(dto.Id, dto.CompanyId.Value);
+                clocks = new SlaClockService().GetClocksForTicket(dto.Id, dto.CompanyId.Value);
+            }
+
+            var bytes = pdf
+                ? TicketShareExport.ToPdf(dto, tat, clocks)
+                : TicketShareExport.ToPng(dto, tat, clocks);
             var extension = pdf ? "pdf" : "png";
             Response.Clear();
             Response.ContentType = pdf ? "application/pdf" : "image/png";

@@ -1083,7 +1083,7 @@
                                 <i class="fa fa-file-pdf-o"></i> Export PDF
                             </asp:LinkButton>
                             <span style="margin-left: 10px; color: #64748b; font-size: 12px;">
-                                Shareable copy. Internal notes and mail addresses are left out.
+                                Shareable sheet with the TAT clocks. Internal notes and mail addresses are left out.
                             </span>
                         </div>
 

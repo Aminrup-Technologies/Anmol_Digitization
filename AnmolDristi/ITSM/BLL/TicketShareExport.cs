@@ -1,154 +1,51 @@
 // ========================================================================
 // When: 2026-12-15
-// What: Build a shareable PNG and PDF of one ticket from the detail the
-//       viewer is allowed to open. Internal notes and the mail log stay out.
-// Why:  An agent needs a file to pass on, without a new library and without
-//       copying addresses or notes that were not meant to be forwarded.
+// What: Draw a shareable ticket sheet. The two TAT clocks sit in the
+//       middle, with the facts, approvals, public comments, and audit
+//       around them. The PDF is that same sheet.
+// Why:  A plain text list was too thin to hand to someone else. Internal
+//       notes and mail addresses stay off the sheet.
 // ========================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace AnmolDristi.ITSM.BLL
 {
     public static class TicketShareExport
     {
-        public static IList<string> BuildLines(TicketDetailDto ticket)
+        public static byte[] ToPng(
+            TicketDetailDto ticket,
+            TicketTatMeasurement tat,
+            IList<TicketSlaClockDto> clocks)
         {
-            var lines = new List<string>();
-            if (ticket == null)
+            using (var sheet = Sheet.Draw(ticket, tat, clocks))
+            using (var stream = new MemoryStream())
             {
-                lines.Add("Ticket is not available.");
-                return lines;
+                sheet.Save(stream, ImageFormat.Png);
+                return stream.ToArray();
             }
+        }
 
-            lines.Add(Text(ticket.TicketNumber));
-            lines.Add(JoinPair("Status", ticket.StatusName));
-            lines.Add(JoinPair("Priority", ticket.PriorityName));
-            lines.Add(JoinPair("Request type", ticket.RequestTypeName));
-            lines.Add(JoinPair("Category", CategoryPath(ticket)));
-            lines.Add(JoinPair("Impact / Urgency", JoinSlash(ticket.ImpactName, ticket.UrgencyName)));
-            lines.Add(JoinPair("Requester", AuditTrailDisplay.ActorLabel(ticket.RequesterName, ticket.RequesterCode)));
-            lines.Add(JoinPair(
-                "Assignee",
-                string.IsNullOrWhiteSpace(ticket.AssigneeCode)
-                    ? "Unassigned"
-                    : AuditTrailDisplay.ActorLabel(ticket.AssigneeName, ticket.AssigneeCode)));
-            lines.Add(JoinPair("Branch", ticket.BranchName));
-            lines.Add(JoinPair("Company", ticket.CompanyName));
-            lines.Add(JoinPair("Opened", When(ticket.CreatedOn)));
-            lines.Add(JoinPair("Resolved", When(ticket.ResolvedOn)));
-            lines.Add(JoinPair("Closed", When(ticket.ClosedOn)));
-            lines.Add(string.Empty);
-            lines.Add("Title");
-            lines.Add(Text(ticket.Title));
-            lines.Add(string.Empty);
-            lines.Add("Description");
-            lines.Add(string.IsNullOrWhiteSpace(ticket.Description)
-                ? "(No description provided)"
-                : ticket.Description.Trim());
-            if (!string.IsNullOrWhiteSpace(ticket.ResolutionText))
+        public static byte[] ToPdf(
+            TicketDetailDto ticket,
+            TicketTatMeasurement tat,
+            IList<TicketSlaClockDto> clocks)
+        {
+            using (var sheet = Sheet.Draw(ticket, tat, clocks))
+            using (var jpeg = new MemoryStream())
             {
-                lines.Add(string.Empty);
-                lines.Add("Resolution");
-                lines.Add(ticket.ResolutionText.Trim());
+                SaveJpeg(sheet, jpeg);
+                return PdfPage(jpeg.ToArray(), sheet.Width, sheet.Height);
             }
-
-            lines.Add(string.Empty);
-            lines.Add("Approvals");
-            if (ticket.Approvals == null || ticket.Approvals.Count == 0)
-            {
-                lines.Add("None");
-            }
-            else
-            {
-                foreach (var approval in ticket.Approvals)
-                {
-                    lines.Add(
-                        Text(approval.ApprovalLevel)
-                        + " — "
-                        + Text(approval.ApproverName)
-                        + " — "
-                        + Text(approval.ApprovalStatus)
-                        + " — "
-                        + When(approval.ActionedOn));
-                    if (!string.IsNullOrWhiteSpace(approval.Comments))
-                    {
-                        lines.Add(approval.Comments.Trim());
-                    }
-                }
-            }
-
-            lines.Add(string.Empty);
-            lines.Add("Comments");
-            var anyPublic = false;
-            if (ticket.Comments != null)
-            {
-                foreach (var comment in ticket.Comments)
-                {
-                    if (comment == null || comment.IsInternal)
-                    {
-                        continue;
-                    }
-
-                    anyPublic = true;
-                    lines.Add(
-                        When(comment.CreatedOn)
-                        + " — "
-                        + AuditTrailDisplay.ActorLabel(comment.CreatedByName, comment.CreatedByCode));
-                    lines.Add(string.IsNullOrWhiteSpace(comment.CommentText)
-                        ? "(empty)"
-                        : comment.CommentText.Trim());
-                }
-            }
-
-            if (!anyPublic)
-            {
-                lines.Add("No public comments");
-            }
-
-            lines.Add(string.Empty);
-            lines.Add("Audit");
-            if (ticket.AuditHistory == null || ticket.AuditHistory.Count == 0)
-            {
-                lines.Add("None");
-            }
-            else
-            {
-                foreach (var row in ticket.AuditHistory)
-                {
-                    if (row == null)
-                    {
-                        continue;
-                    }
-
-                    var change = Text(row.OldValue);
-                    if (change.Length > 0 || !string.IsNullOrWhiteSpace(row.NewValue))
-                    {
-                        change = (change.Length == 0 ? "—" : change) + " → " + Text(row.NewValue);
-                    }
-
-                    lines.Add(
-                        When(row.ActionedOn)
-                        + " — "
-                        + Text(row.ActionType)
-                        + (change.Length == 0 ? string.Empty : " — " + change)
-                        + " — "
-                        + AuditTrailDisplay.ActorLabel(row.ActorName, row.ActorCode));
-                    if (!string.IsNullOrWhiteSpace(row.Detail))
-                    {
-                        lines.Add(row.Detail.Trim());
-                    }
-                }
-            }
-
-            return lines;
         }
 
         public static string FileName(string ticketNumber, string extension)
@@ -170,365 +67,881 @@ namespace AnmolDristi.ITSM.BLL
             return safe + "." + extension;
         }
 
-        public static byte[] ToPng(IList<string> lines)
+        private static void SaveJpeg(Image image, Stream stream)
         {
-            const int width = 1000;
-            const int margin = 36;
-            var wrapped = WrapForPng(lines, width - (margin * 2));
-            var height = 88 + (wrapped.Count * 22);
-            if (height < 200)
+            var codec = ImageCodecInfo.GetImageEncoders()
+                .First(c => c.FormatID == ImageFormat.Jpeg.Guid);
+            using (var quality = new EncoderParameters(1))
             {
-                height = 200;
-            }
-
-            using (var bitmap = new Bitmap(width, height))
-            using (var canvas = Graphics.FromImage(bitmap))
-            using (var titleFont = new Font("Arial", 16f, FontStyle.Bold, GraphicsUnit.Point))
-            using (var bodyFont = new Font("Arial", 11f, FontStyle.Regular, GraphicsUnit.Point))
-            using (var headingFont = new Font("Arial", 12f, FontStyle.Bold, GraphicsUnit.Point))
-            {
-                canvas.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                canvas.Clear(Color.White);
-                using (var header = new SolidBrush(Color.FromArgb(30, 58, 95)))
-                {
-                    canvas.FillRectangle(header, 0, 0, width, 48);
-                }
-                canvas.DrawString("ITSM ticket", titleFont, Brushes.White, margin, 12);
-
-                var y = 64f;
-                foreach (var line in wrapped)
-                {
-                    var font = IsHeading(line) ? headingFont : bodyFont;
-                    var brush = IsHeading(line) ? Brushes.Black : new SolidBrush(Color.FromArgb(30, 41, 59));
-                    canvas.DrawString(line, font, brush, margin, y);
-                    if (!IsHeading(line))
-                    {
-                        brush.Dispose();
-                    }
-
-                    y += 22f;
-                }
-
-                using (var stream = new MemoryStream())
-                {
-                    bitmap.Save(stream, ImageFormat.Png);
-                    return stream.ToArray();
-                }
+                quality.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
+                image.Save(stream, codec, quality);
             }
         }
 
-        public static byte[] ToPdf(IList<string> lines)
+        private static byte[] PdfPage(byte[] jpeg, int pixelWidth, int pixelHeight)
         {
-            var wrapped = new List<string>();
-            foreach (var line in lines ?? new List<string>())
-            {
-                wrapped.AddRange(WrapChars(line, 92));
-            }
+            var pageWidth = 595f;
+            var pageHeight = pageWidth * pixelHeight / pixelWidth;
+            var content = "q\n" + Format(pageWidth) + " 0 0 " + Format(pageHeight) + " 0 0 cm\n/Im1 Do\nQ\n";
+            var objects = new List<byte[]>();
+            objects.Add(Ascii("<< /Type /Catalog /Pages 2 0 R >>"));
+            objects.Add(Ascii("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"));
+            objects.Add(Ascii(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "
+                + Format(pageWidth) + " " + Format(pageHeight)
+                + "] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>"));
+            objects.Add(Ascii("<< /Length " + Encoding.ASCII.GetByteCount(content) + " >>\nstream\n" + content + "endstream"));
 
-            if (wrapped.Count == 0)
-            {
-                wrapped.Add("Ticket is not available.");
-            }
-
-            const int linesPerPage = 46;
-            var pageCount = (wrapped.Count + linesPerPage - 1) / linesPerPage;
-            var pageStreams = new List<string>();
-            for (var page = 0; page < pageCount; page++)
-            {
-                var stream = new StringBuilder();
-                stream.Append("BT\n/F2 14 Tf\n40 800 Td\n(ITSM ticket) Tj\n/F1 9 Tf\n0 -16 Td\n(Page ");
-                stream.Append(page + 1).Append(" of ").Append(pageCount).Append(") Tj\n/F1 11 Tf\n0 -22 Td\n");
-                var start = page * linesPerPage;
-                var end = Math.Min(start + linesPerPage, wrapped.Count);
-                for (var i = start; i < end; i++)
-                {
-                    if (i > start)
-                    {
-                        stream.Append("0 -14 Td\n");
-                    }
-
-                    stream.Append('(').Append(PdfEscape(wrapped[i])).Append(") Tj\n");
-                }
-
-                stream.Append("ET\n");
-                pageStreams.Add(stream.ToString());
-            }
-
-            // Objects: 1 catalog, 2 pages, 3 Helvetica, 4 Helvetica-Bold,
-            // then each page is a pair (page, contents).
-            var objects = new List<string>();
-            objects.Add(string.Empty);
-            objects.Add(string.Empty);
-            objects.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
-            objects.Add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>");
-
-            var kids = new StringBuilder();
-            for (var page = 0; page < pageStreams.Count; page++)
-            {
-                var pageObject = objects.Count + 1;
-                var contentsObject = pageObject + 1;
-                if (kids.Length > 0)
-                {
-                    kids.Append(' ');
-                }
-
-                kids.Append(pageObject).Append(" 0 R");
-                objects.Add(
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents "
-                    + contentsObject + " 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>");
-                objects.Add(
-                    "<< /Length " + Encoding.ASCII.GetByteCount(pageStreams[page]) + " >>\nstream\n"
-                    + pageStreams[page] + "endstream");
-            }
-
-            objects[0] = "<< /Type /Catalog /Pages 2 0 R >>";
-            objects[1] = "<< /Type /Pages /Count " + pageCount + " /Kids [" + kids + "] >>";
+            var imageHead = Ascii(
+                "<< /Type /XObject /Subtype /Image /Width " + pixelWidth
+                + " /Height " + pixelHeight
+                + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length "
+                + jpeg.Length + " >>\nstream\n");
+            var imageObject = new byte[imageHead.Length + jpeg.Length + Ascii("\nendstream").Length];
+            Buffer.BlockCopy(imageHead, 0, imageObject, 0, imageHead.Length);
+            Buffer.BlockCopy(jpeg, 0, imageObject, imageHead.Length, jpeg.Length);
+            Buffer.BlockCopy(Ascii("\nendstream"), 0, imageObject, imageHead.Length + jpeg.Length, Ascii("\nendstream").Length);
+            objects.Add(imageObject);
 
             using (var output = new MemoryStream())
             {
-                WriteAscii(output, "%PDF-1.4\n");
+                Write(output, "%PDF-1.4\n");
                 var offsets = new int[objects.Count + 1];
                 for (var i = 0; i < objects.Count; i++)
                 {
                     offsets[i + 1] = (int)output.Length;
-                    WriteAscii(output, (i + 1) + " 0 obj\n");
-                    WriteAscii(output, objects[i]);
-                    WriteAscii(output, "\nendobj\n");
+                    Write(output, (i + 1) + " 0 obj\n");
+                    output.Write(objects[i], 0, objects[i].Length);
+                    Write(output, "\nendobj\n");
                 }
 
                 var xref = (int)output.Length;
-                WriteAscii(output, "xref\n0 " + (objects.Count + 1) + "\n");
-                WriteAscii(output, "0000000000 65535 f \n");
+                Write(output, "xref\n0 " + (objects.Count + 1) + "\n");
+                Write(output, "0000000000 65535 f \n");
                 for (var i = 1; i <= objects.Count; i++)
                 {
-                    WriteAscii(output, offsets[i].ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n");
+                    Write(output, offsets[i].ToString("D10", CultureInfo.InvariantCulture) + " 00000 n \n");
                 }
 
-                WriteAscii(output, "trailer\n<< /Size " + (objects.Count + 1) + " /Root 1 0 R >>\n");
-                WriteAscii(output, "startxref\n" + xref.ToString(CultureInfo.InvariantCulture) + "\n%%EOF\n");
+                Write(output, "trailer\n<< /Size " + (objects.Count + 1) + " /Root 1 0 R >>\n");
+                Write(output, "startxref\n" + xref.ToString(CultureInfo.InvariantCulture) + "\n%%EOF\n");
                 return output.ToArray();
             }
         }
 
-        private static bool IsHeading(string line)
+        private sealed class Sheet : IDisposable
         {
-            return line == "Title"
-                || line == "Description"
-                || line == "Resolution"
-                || line == "Approvals"
-                || line == "Comments"
-                || line == "Audit";
-        }
+            private const int Width = 1240;
+            private const int Margin = 36;
+            private readonly Bitmap _tall;
+            private readonly Graphics _g;
+            private readonly Font _numberFont;
+            private readonly Font _titleFont;
+            private readonly Font _sectionFont;
+            private readonly Font _bodyFont;
+            private readonly Font _smallFont;
+            private readonly Font _kickerFont;
+            private readonly Font _figureFont;
+            private readonly Brush _ink = new SolidBrush(Color.FromArgb(15, 23, 42));
+            private readonly Brush _muted = new SolidBrush(Color.FromArgb(100, 116, 139));
+            private readonly Brush _slate = new SolidBrush(Color.FromArgb(51, 65, 85));
+            private readonly Brush _body = new SolidBrush(Color.FromArgb(30, 41, 59));
+            private readonly Brush _teal = new SolidBrush(Color.FromArgb(14, 116, 144));
+            private int _y;
 
-        private static List<string> WrapForPng(IList<string> lines, int width)
-        {
-            var wrapped = new List<string>();
-            using (var bitmap = new Bitmap(1, 1))
-            using (var canvas = Graphics.FromImage(bitmap))
-            using (var font = new Font("Arial", 12f, FontStyle.Bold, GraphicsUnit.Point))
+            private Sheet()
             {
-                foreach (var line in lines ?? new List<string>())
+                _tall = new Bitmap(Width, 7600);
+                _g = Graphics.FromImage(_tall);
+                _g.SmoothingMode = SmoothingMode.AntiAlias;
+                _g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                _g.Clear(Color.FromArgb(232, 238, 245));
+                _numberFont = new Font("Segoe UI", 28f, FontStyle.Bold, GraphicsUnit.Point);
+                _titleFont = new Font("Segoe UI", 14f, FontStyle.Regular, GraphicsUnit.Point);
+                _sectionFont = new Font("Segoe UI", 15f, FontStyle.Bold, GraphicsUnit.Point);
+                _bodyFont = new Font("Segoe UI", 11f, FontStyle.Regular, GraphicsUnit.Point);
+                _smallFont = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
+                _kickerFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+                _figureFont = new Font("Segoe UI", 26f, FontStyle.Bold, GraphicsUnit.Point);
+            }
+
+            public static Bitmap Draw(
+                TicketDetailDto ticket,
+                TicketTatMeasurement tat,
+                IList<TicketSlaClockDto> clocks)
+            {
+                using (var sheet = new Sheet())
                 {
-                    wrapped.AddRange(WrapMeasured(canvas, font, line ?? string.Empty, width));
+                    sheet.Paint(ticket, tat, clocks);
+                    var height = Math.Max(480, Math.Min(sheet._y + 28, sheet._tall.Height));
+                    return sheet._tall.Clone(
+                        new Rectangle(0, 0, Width, height),
+                        PixelFormat.Format24bppRgb);
                 }
             }
 
-            if (wrapped.Count == 0)
+            private void Paint(
+                TicketDetailDto ticket,
+                TicketTatMeasurement tat,
+                IList<TicketSlaClockDto> clocks)
             {
-                wrapped.Add("Ticket is not available.");
-            }
-
-            if (wrapped.Count > 400)
-            {
-                wrapped.RemoveRange(400, wrapped.Count - 400);
-                wrapped.Add("Further lines are in the PDF export.");
-            }
-
-            return wrapped;
-        }
-
-        private static List<string> WrapMeasured(Graphics canvas, Font font, string text, int width)
-        {
-            var result = new List<string>();
-            var source = (text ?? string.Empty).Replace("\r", string.Empty);
-            var paragraphs = source.Split('\n');
-            foreach (var paragraph in paragraphs)
-            {
-                if (paragraph.Length == 0)
+                if (ticket == null)
                 {
-                    result.Add(string.Empty);
-                    continue;
+                    ticket = new TicketDetailDto { TicketNumber = "Ticket", Title = "Not available" };
                 }
 
-                var current = new StringBuilder();
-                foreach (var word in BreakLongWords(paragraph, 40))
+                var response = FindClock(clocks, "Response");
+                var resolution = FindClock(clocks, "Resolution");
+                var closureFace = Face(
+                    response,
+                    tat == null ? null : tat.ClosureBusinessHours);
+                var resolutionFace = Face(
+                    resolution,
+                    tat == null ? null : tat.ResolutionBusinessHours);
+
+                _y = DrawHeader(ticket);
+                _y += 22;
+                _y = DrawFacts(ticket);
+                _y += 18;
+                _y = DrawClocks(ticket, tat, response, resolution, closureFace, resolutionFace);
+                _y += 18;
+                _y = DrawProse("Description", string.IsNullOrWhiteSpace(ticket.Description)
+                    ? "(No description provided)"
+                    : ticket.Description.Trim());
+                if (!string.IsNullOrWhiteSpace(ticket.ResolutionText))
                 {
-                    var candidate = current.Length == 0 ? word : current + " " + word;
-                    if (canvas.MeasureString(candidate, font).Width <= width)
+                    _y += 14;
+                    _y = DrawProse("Resolution note", ticket.ResolutionText.Trim());
+                }
+
+                _y += 14;
+                _y = DrawApprovals(ticket);
+                _y += 14;
+                _y = DrawComments(ticket);
+                _y += 14;
+                _y = DrawAudit(ticket);
+                if (ticket.Attachments != null && ticket.Attachments.Count > 0)
+                {
+                    _y += 14;
+                    _y = DrawAttachments(ticket);
+                }
+
+                _y += 16;
+                DrawFooter();
+            }
+
+            private int DrawHeader(TicketDetailDto ticket)
+            {
+                var title = string.IsNullOrWhiteSpace(ticket.Title) ? "Untitled" : ticket.Title.Trim();
+                var titleSize = _g.MeasureString(title, _titleFont, Width - 280);
+                var height = (int)Math.Ceiling(136 + titleSize.Height);
+                using (var ink = new SolidBrush(Color.FromArgb(14, 39, 68)))
+                {
+                    _g.FillRectangle(ink, 0, 0, Width, height);
+                }
+
+                using (var gold = new SolidBrush(Color.FromArgb(228, 177, 90)))
+                {
+                    _g.FillRectangle(gold, 0, height - 6, Width, 6);
+                }
+
+                _g.DrawString(Shown(ticket.TicketNumber, "Ticket"), _numberFont, Brushes.White, Margin, 22);
+                var pills = Margin;
+                pills = DrawPill(pills, 78, Shown(ticket.StatusName, "Status"), StatusColor(ticket.StatusName), Color.White);
+                pills = DrawPill(pills + 8, 78, Shown(ticket.PriorityName, "Priority"), PriorityColor(ticket.PriorityName), Color.White);
+                DrawPill(pills + 8, 78, Shown(ticket.RequestTypeName, "Request"), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42));
+                _g.DrawString(title, _titleFont, Brushes.White, new RectangleF(Margin, 112, Width - 280, titleSize.Height));
+                var opened = "Opened " + When(ticket.CreatedOn);
+                var openedSize = _g.MeasureString(opened, _smallFont);
+                _g.DrawString(opened, _smallFont, Brushes.White, Width - Margin - openedSize.Width, 36);
+                return height;
+            }
+
+            private int DrawFacts(TicketDetailDto ticket)
+            {
+                var cards = new[]
+                {
+                    new[] { "Requester", Person(ticket.RequesterName, ticket.RequesterCode) },
+                    new[] { "Assignee", string.IsNullOrWhiteSpace(ticket.AssigneeCode) ? "Unassigned" : Person(ticket.AssigneeName, ticket.AssigneeCode) },
+                    new[] { "Category", Category(ticket) },
+                    new[] { "Impact / Urgency", Slash(ticket.ImpactName, ticket.UrgencyName) },
+                    new[] { "Opened", When(ticket.CreatedOn) },
+                    new[] { "Resolved", When(ticket.ResolvedOn) },
+                    new[] { "Closed", When(ticket.ClosedOn) },
+                    new[] { "Branch", Shown(ticket.BranchName, Shown(ticket.CompanyName, "—")) }
+                };
+
+                var gap = 14;
+                var cardW = (Width - (Margin * 2) - (gap * 3)) / 4;
+                var cardH = 84;
+                for (var i = 0; i < cards.Length; i++)
+                {
+                    var col = i % 4;
+                    var row = i / 4;
+                    var x = Margin + (col * (cardW + gap));
+                    var y = _y + (row * (cardH + gap));
+                    DrawCard(x, y, cardW, cardH, cards[i][0], cards[i][1]);
+                }
+
+                return _y + (2 * cardH) + gap;
+            }
+
+            private int DrawClocks(
+                TicketDetailDto ticket,
+                TicketTatMeasurement tat,
+                TicketSlaClockDto response,
+                TicketSlaClockDto resolution,
+                TatClockFace closureFace,
+                TatClockFace resolutionFace)
+            {
+                var panelH = 520;
+                var panel = new Rectangle(Margin, _y, Width - (Margin * 2), panelH);
+                FillRound(panel, Color.White, 18);
+                _g.DrawString("Turnaround", _sectionFont, Brushes.Black, panel.X + 22, panel.Y + 16);
+                _g.DrawString(
+                    "Business hours, Monday to Friday. The hand shows how much of the window is used.",
+                    _smallFont,
+                    _muted,
+                    panel.X + 22,
+                    panel.Y + 44);
+
+                var now = DateTime.Now;
+                DrawOneClock(
+                    panel.X + 24,
+                    panel.Y + 78,
+                    (panel.Width / 2) - 36,
+                    "Closure",
+                    "Assigned to Closed",
+                    closureFace,
+                    ClockFacts(response, tat == null ? null : tat.ClosureBusinessHours, "Assigned", tat == null ? null : tat.AssignmentStart, "Closed", tat == null ? null : tat.ClosedOn),
+                    TatMilestoneRail.Closure(
+                        tat == null ? null : tat.AssignmentStart,
+                        tat == null ? null : tat.ClosedOn,
+                        response == null ? null : response.WarningDue,
+                        response == null ? null : (DateTime?)response.TargetDue,
+                        response != null,
+                        response != null && response.StoppedAt.HasValue,
+                        response != null && string.Equals(response.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
+                        now));
+                DrawOneClock(
+                    panel.X + (panel.Width / 2) + 12,
+                    panel.Y + 78,
+                    (panel.Width / 2) - 36,
+                    "Resolution",
+                    "In Progress to Resolved",
+                    resolutionFace,
+                    ClockFacts(resolution, tat == null ? null : tat.ResolutionBusinessHours, "In Progress", tat == null ? null : tat.ProcessingStart, "Resolved", tat == null ? null : tat.ResolvedOn),
+                    TatMilestoneRail.Resolution(
+                        tat == null ? null : tat.ProcessingStart,
+                        tat == null ? null : tat.ResolvedOn,
+                        resolution == null ? null : resolution.WarningDue,
+                        resolution == null ? null : (DateTime?)resolution.TargetDue,
+                        resolution != null,
+                        resolution != null && resolution.StoppedAt.HasValue,
+                        resolution != null && string.Equals(resolution.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
+                        now));
+
+                var journey = TatMilestoneRail.Journey(
+                    ticket.CreatedOn,
+                    ticket.StatusName,
+                    (ticket.AuditHistory ?? new List<TicketAuditLogDto>()).Select(row => new TatMilestoneAudit
                     {
-                        current.Clear();
-                        current.Append(candidate);
-                        continue;
+                        ActionType = row.ActionType,
+                        OldValue = row.OldValue,
+                        NewValue = row.NewValue,
+                        ActionedOn = row.ActionedOn
+                    }));
+                var chipX = panel.X + 22;
+                var chipY = panel.Bottom - 46;
+                foreach (var mark in journey.Take(8))
+                {
+                    chipX = DrawChip(chipX, chipY, mark.Label + "  " + mark.WhenText, MarkColor(mark.State)) + 8;
+                    if (chipX > panel.Right - 160)
+                    {
+                        break;
                     }
-
-                    if (current.Length > 0)
-                    {
-                        result.Add(current.ToString());
-                        current.Clear();
-                    }
-
-                    current.Append(word);
                 }
 
-                if (current.Length > 0)
-                {
-                    result.Add(current.ToString());
-                }
+                return panel.Bottom;
             }
 
-            return result;
-        }
-
-        private static List<string> WrapChars(string text, int maxChars)
-        {
-            var result = new List<string>();
-            var source = (text ?? string.Empty).Replace("\r", string.Empty);
-            foreach (var paragraph in source.Split('\n'))
+            private void DrawOneClock(
+                int x,
+                int y,
+                int width,
+                string title,
+                string subtitle,
+                TatClockFace face,
+                IList<string> facts,
+                IList<TatMilestoneMark> marks)
             {
-                if (paragraph.Length == 0)
+                var box = new Rectangle(x, y, width, 360);
+                FillRound(box, Color.FromArgb(248, 250, 252), 16);
+                _g.DrawString(title, _sectionFont, _ink, x + 18, y + 12);
+                _g.DrawString(subtitle, _smallFont, _muted, x + 18, y + 38);
+
+                var color = FaceColor(face.State);
+                var diameter = 156;
+                var cx = x + (width / 2);
+                var cy = y + 142;
+                var arc = new Rectangle(cx - (diameter / 2), cy - (diameter / 2), diameter, diameter);
+                using (var track = new Pen(Color.FromArgb(226, 232, 240), 16))
                 {
-                    result.Add(string.Empty);
-                    continue;
+                    track.StartCap = LineCap.Round;
+                    track.EndCap = LineCap.Round;
+                    _g.DrawArc(track, arc, 0, 360);
                 }
 
-                var current = new StringBuilder();
-                foreach (var word in BreakLongWords(paragraph, 40))
+                var fraction = Math.Min(1d, Math.Max(0d, face.ConsumedFraction));
+                if (face.ShowHand && fraction > 0)
                 {
-                    if (current.Length == 0)
+                    using (var pen = new Pen(color, 16))
                     {
-                        current.Append(word);
-                        continue;
-                    }
-
-                    if (current.Length + 1 + word.Length <= maxChars)
-                    {
-                        current.Append(' ').Append(word);
-                        continue;
-                    }
-
-                    result.Add(current.ToString());
-                    current.Clear();
-                    current.Append(word);
-                }
-
-                if (current.Length > 0)
-                {
-                    result.Add(current.ToString());
-                }
-            }
-
-            if (result.Count == 0)
-            {
-                result.Add(string.Empty);
-            }
-
-            return result;
-        }
-
-        private static IEnumerable<string> BreakLongWords(string paragraph, int maxWord)
-        {
-            var word = new StringBuilder();
-            foreach (var ch in paragraph)
-            {
-                if (ch == ' ' || ch == '\t')
-                {
-                    if (word.Length > 0)
-                    {
-                        foreach (var piece in SplitWord(word.ToString(), maxWord))
+                        pen.StartCap = LineCap.Round;
+                        pen.EndCap = LineCap.Round;
+                        var sweep = (float)(fraction * 360d);
+                        if (sweep < 10f)
                         {
-                            yield return piece;
+                            sweep = 10f;
                         }
 
-                        word.Clear();
+                        _g.DrawArc(pen, arc, -90, sweep);
+                    }
+                }
+
+                var radius = diameter / 2f;
+                using (var tick = new Pen(Color.FromArgb(203, 213, 225), 2f))
+                {
+                    for (var i = 0; i < 12; i++)
+                    {
+                        var theta = (i / 12d * Math.PI * 2d) - (Math.PI / 2d);
+                        var inner = radius - 18f;
+                        var outer = radius - 12f;
+                        _g.DrawLine(
+                            tick,
+                            cx + (float)(Math.Cos(theta) * inner),
+                            cy + (float)(Math.Sin(theta) * inner),
+                            cx + (float)(Math.Cos(theta) * outer),
+                            cy + (float)(Math.Sin(theta) * outer));
+                    }
+                }
+
+                if (face.ShowHand)
+                {
+                    var theta = (fraction * Math.PI * 2d) - (Math.PI / 2d);
+                    var near = radius - 40f;
+                    var far = radius - 20f;
+                    using (var hand = new Pen(color, 3.5f))
+                    {
+                        hand.StartCap = LineCap.Round;
+                        hand.EndCap = LineCap.Round;
+                        _g.DrawLine(
+                            hand,
+                            cx + (float)(Math.Cos(theta) * near),
+                            cy + (float)(Math.Sin(theta) * near),
+                            cx + (float)(Math.Cos(theta) * far),
+                            cy + (float)(Math.Sin(theta) * far));
+                    }
+                }
+
+                using (var ink = new SolidBrush(color))
+                {
+                    DrawCentered(face.Figure ?? "—", _figureFont, ink, cx, cy - 14);
+                    DrawCentered(string.IsNullOrWhiteSpace(face.Unit) ? FaceLabel(face.State) : face.Unit, _kickerFont, ink, cx, cy + 20);
+                }
+
+                var factY = y + 236;
+                var colW = (width - 36) / 2;
+                for (var i = 0; i < facts.Count && i < 4; i++)
+                {
+                    var fx = x + 16 + ((i % 2) * colW);
+                    var fy = factY + ((i / 2) * 32);
+                    _g.DrawString(facts[i], _smallFont, _slate, new RectangleF(fx, fy, colW - 8, 30));
+                }
+
+                var markX = x + 16;
+                var markLimit = x + width - 16;
+                foreach (var mark in marks ?? new List<TatMilestoneMark>())
+                {
+                    var next = DrawChip(markX, y + 308, mark.Label, MarkColor(mark.State));
+                    if (next > markLimit)
+                    {
+                        break;
                     }
 
-                    continue;
+                    markX = next + 6;
                 }
-
-                word.Append(ch);
             }
 
-            if (word.Length > 0)
+            private int DrawProse(string heading, string text)
             {
-                foreach (var piece in SplitWord(word.ToString(), maxWord))
+                var inner = Width - (Margin * 2) - 36;
+                var size = _g.MeasureString(text ?? string.Empty, _bodyFont, inner);
+                var height = (int)Math.Ceiling(58 + Math.Min(size.Height, 220));
+                var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
+                FillRound(box, Color.White, 16);
+                _g.DrawString(heading, _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
+                _g.DrawString(
+                    text ?? string.Empty,
+                    _bodyFont,
+                    _body,
+                    new RectangleF(box.X + 18, box.Y + 46, inner, height - 58));
+                return box.Bottom;
+            }
+
+            private int DrawApprovals(TicketDetailDto ticket)
+            {
+                var rows = ticket.Approvals ?? new List<TicketApprovalDto>();
+                var height = 58 + (Math.Max(1, rows.Count) * 48);
+                var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
+                FillRound(box, Color.White, 16);
+                _g.DrawString("Approvals", _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
+                if (rows.Count == 0)
                 {
-                    yield return piece;
+                    _g.DrawString("No approval rows", _bodyFont, _muted, box.X + 18, box.Y + 48);
+                    return box.Bottom;
                 }
+
+                var y = box.Y + 52;
+                foreach (var approval in rows)
+                {
+                    using (var dot = new SolidBrush(string.Equals(approval.ApprovalStatus, "Approved", StringComparison.OrdinalIgnoreCase)
+                        ? Color.FromArgb(21, 128, 61)
+                        : Color.FromArgb(180, 83, 9)))
+                    {
+                        _g.FillEllipse(dot, box.X + 20, y + 6, 10, 10);
+                    }
+
+                    var line = Shown(approval.ApprovalLevel, "Approval")
+                        + "  ·  " + Shown(approval.ApproverName, "—")
+                        + "  ·  " + Shown(approval.ApprovalStatus, "—")
+                        + "  ·  " + When(approval.ActionedOn);
+                    _g.DrawString(line, _bodyFont, _ink, box.X + 40, y);
+                    if (!string.IsNullOrWhiteSpace(approval.Comments))
+                    {
+                        _g.DrawString(approval.Comments.Trim(), _smallFont, _slate, box.X + 40, y + 20);
+                    }
+
+                    y += 48;
+                }
+
+                return box.Bottom;
+            }
+
+            private int DrawComments(TicketDetailDto ticket)
+            {
+                var comments = new List<TicketCommentDto>();
+                if (ticket.Comments != null)
+                {
+                    foreach (var comment in ticket.Comments)
+                    {
+                        if (comment != null && !comment.IsInternal)
+                        {
+                            comments.Add(comment);
+                        }
+                    }
+                }
+
+                var shown = Math.Min(comments.Count, 8);
+                var height = 58 + (Math.Max(1, shown) * 52);
+                var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
+                FillRound(box, Color.White, 16);
+                _g.DrawString("Public comments", _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
+                if (shown == 0)
+                {
+                    _g.DrawString("No public comments", _bodyFont, _muted, box.X + 18, box.Y + 48);
+                    return box.Bottom;
+                }
+
+                var y = box.Y + 50;
+                for (var i = 0; i < shown; i++)
+                {
+                    var comment = comments[i];
+                    _g.DrawString(
+                        When(comment.CreatedOn) + "  ·  " + Person(comment.CreatedByName, comment.CreatedByCode),
+                        _kickerFont,
+                        _teal,
+                        box.X + 18,
+                        y);
+                    _g.DrawString(
+                        Shown(comment.CommentText, "(empty)"),
+                        _bodyFont,
+                        _body,
+                        new RectangleF(box.X + 18, y + 16, box.Width - 36, 32));
+                    y += 52;
+                }
+
+                return box.Bottom;
+            }
+
+            private int DrawAudit(TicketDetailDto ticket)
+            {
+                var rows = ticket.AuditHistory ?? new List<TicketAuditLogDto>();
+                var shown = Math.Min(rows.Count, 12);
+                var height = 58 + (Math.Max(1, shown) * 28);
+                var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
+                FillRound(box, Color.White, 16);
+                _g.DrawString("Audit", _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
+                if (shown == 0)
+                {
+                    _g.DrawString("No audit rows", _bodyFont, _muted, box.X + 18, box.Y + 48);
+                    return box.Bottom;
+                }
+
+                var y = box.Y + 50;
+                for (var i = 0; i < shown; i++)
+                {
+                    var row = rows[i];
+                    if (row == null)
+                    {
+                        continue;
+                    }
+
+                    var change = Shown(row.OldValue, string.Empty);
+                    if (change.Length > 0 || !string.IsNullOrWhiteSpace(row.NewValue))
+                    {
+                        change = (change.Length == 0 ? "—" : change) + " → " + Shown(row.NewValue, "—");
+                    }
+
+                    var line = When(row.ActionedOn)
+                        + "   " + Shown(row.ActionType, "Step")
+                        + (change.Length == 0 ? string.Empty : "   " + change)
+                        + "   " + Person(row.ActorName, row.ActorCode);
+                    _g.DrawString(line, _smallFont, _body, new RectangleF(box.X + 18, y, box.Width - 36, 24));
+                    y += 28;
+                }
+
+                return box.Bottom;
+            }
+
+            private int DrawAttachments(TicketDetailDto ticket)
+            {
+                var rows = ticket.Attachments;
+                var shown = Math.Min(rows.Count, 6);
+                var height = 58 + (shown * 26);
+                var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
+                FillRound(box, Color.White, 16);
+                _g.DrawString("Files", _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
+                var y = box.Y + 48;
+                for (var i = 0; i < shown; i++)
+                {
+                    var file = rows[i];
+                    if (file == null)
+                    {
+                        continue;
+                    }
+
+                    var line = Shown(file.FileName, "File")
+                        + "   " + Shown(file.AttachmentPurpose, string.Empty)
+                        + "   " + When(file.UploadedOn)
+                        + "   " + Shown(file.UploadedByName, string.Empty);
+                    _g.DrawString(line, _smallFont, _body, new RectangleF(box.X + 18, y, box.Width - 36, 22));
+                    y += 26;
+                }
+
+                return box.Bottom;
+            }
+
+            private void DrawFooter()
+            {
+                _g.DrawString(
+                    "Internal notes and mail addresses are not on this sheet.",
+                    _smallFont,
+                    _muted,
+                    Margin,
+                    _y);
+                _y += 28;
+            }
+
+            private void DrawCard(int x, int y, int width, int height, string kicker, string value)
+            {
+                var box = new Rectangle(x, y, width, height);
+                FillRound(box, Color.White, 14);
+                _g.DrawString(kicker.ToUpperInvariant(), _kickerFont, _muted, x + 14, y + 12);
+                _g.DrawString(Shown(value, "—"), _bodyFont, _ink, new RectangleF(x + 14, y + 34, width - 28, 40));
+            }
+
+            private int DrawPill(int x, int y, string text, Color back, Color ink)
+            {
+                var size = _g.MeasureString(text, _smallFont);
+                var width = (int)Math.Ceiling(size.Width) + 22;
+                FillRound(new Rectangle(x, y, width, 28), back, 14);
+                using (var brush = new SolidBrush(ink))
+                {
+                    _g.DrawString(text, _smallFont, brush, x + 11, y + 5);
+                }
+                return x + width;
+            }
+
+            private int DrawChip(int x, int y, string text, Color ink)
+            {
+                var size = _g.MeasureString(text, _kickerFont);
+                var width = (int)Math.Ceiling(size.Width) + 18;
+                FillRound(new Rectangle(x, y, width, 22), Color.White, 11);
+                using (var dot = new SolidBrush(ink))
+                {
+                    _g.FillEllipse(dot, x + 6, y + 6, 8, 8);
+                }
+
+                _g.DrawString(text, _kickerFont, _slate, x + 18, y + 3);
+                return x + width;
+            }
+
+            private void DrawCentered(string text, Font font, Brush brush, int cx, int cy)
+            {
+                var size = _g.MeasureString(text ?? string.Empty, font);
+                _g.DrawString(text ?? string.Empty, font, brush, cx - (size.Width / 2f), cy - (size.Height / 2f));
+            }
+
+            private void FillRound(Rectangle box, Color color, int radius)
+            {
+                using (var path = Round(box, radius))
+                using (var brush = new SolidBrush(color))
+                {
+                    _g.FillPath(brush, path);
+                }
+            }
+
+            public void Dispose()
+            {
+                _numberFont.Dispose();
+                _titleFont.Dispose();
+                _sectionFont.Dispose();
+                _bodyFont.Dispose();
+                _smallFont.Dispose();
+                _kickerFont.Dispose();
+                _figureFont.Dispose();
+                _ink.Dispose();
+                _muted.Dispose();
+                _slate.Dispose();
+                _body.Dispose();
+                _teal.Dispose();
+                _g.Dispose();
+                _tall.Dispose();
             }
         }
 
-        private static IEnumerable<string> SplitWord(string word, int maxWord)
+        private static IList<string> ClockFacts(
+            TicketSlaClockDto clock,
+            double? measuredHours,
+            string startLabel,
+            DateTime? started,
+            string endLabel,
+            DateTime? ended)
         {
-            if (word.Length <= maxWord)
-            {
-                yield return word;
-                yield break;
-            }
-
-            for (var i = 0; i < word.Length; i += maxWord)
-            {
-                var take = Math.Min(maxWord, word.Length - i);
-                yield return word.Substring(i, take);
-            }
+            var window = clock != null && clock.WindowBusinessHours.HasValue
+                ? clock.WindowBusinessHours.Value.ToString("0.#", CultureInfo.InvariantCulture) + " h window"
+                : "No window";
+            var due = clock == null ? "Due —" : "Due " + When(clock.TargetDue);
+            var measured = measuredHours.HasValue
+                ? measuredHours.Value.ToString("0.#", CultureInfo.InvariantCulture) + " h measured"
+                : startLabel + " " + When(started);
+            var end = endLabel + " " + When(ended);
+            return new[] { window, due, measured, end };
         }
 
-        private static string PdfEscape(string text)
+        private static TatClockFace Face(TicketSlaClockDto clock, double? measuredHours)
         {
-            var escaped = new StringBuilder();
-            foreach (var ch in text ?? string.Empty)
+            if (clock == null)
             {
-                if (ch == '\\' || ch == '(' || ch == ')')
+                return measuredHours.HasValue
+                    ? TatClockFace.Measured(measuredHours.Value, null, null)
+                    : TatClockFace.NotStarted();
+            }
+
+            if (clock.StoppedAt.HasValue)
+            {
+                return measuredHours.HasValue
+                    ? TatClockFace.Measured(measuredHours.Value, clock.BreachState, clock.WindowBusinessHours)
+                    : TatClockFace.Stopped(clock.BreachState);
+            }
+
+            if (clock.PausedAt.HasValue)
+            {
+                return TatClockFace.Paused();
+            }
+
+            return TatClockFace.Running(clock.BreachState, clock.RemainingBusinessHours, clock.WindowBusinessHours);
+        }
+
+        private static TicketSlaClockDto FindClock(IList<TicketSlaClockDto> clocks, string metric)
+        {
+            if (clocks == null)
+            {
+                return null;
+            }
+
+            foreach (var clock in clocks)
+            {
+                if (clock != null && string.Equals(clock.MetricCode, metric, StringComparison.OrdinalIgnoreCase))
                 {
-                    escaped.Append('\\').Append(ch);
-                }
-                else if (ch >= 32 && ch <= 126)
-                {
-                    escaped.Append(ch);
-                }
-                else
-                {
-                    escaped.Append('?');
+                    return clock;
                 }
             }
 
-            return escaped.ToString();
+            return null;
         }
 
-        private static string CategoryPath(TicketDetailDto ticket)
+        private static Color FaceColor(string state)
         {
-            var path = Text(ticket.CategoryName);
+            if (state == "breached")
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            if (state == "at-risk")
+            {
+                return Color.FromArgb(180, 83, 9);
+            }
+
+            if (state == "done")
+            {
+                return Color.FromArgb(21, 128, 61);
+            }
+
+            if (state == "paused" || state == "not-started")
+            {
+                return Color.FromArgb(100, 116, 139);
+            }
+
+            return Color.FromArgb(14, 116, 144);
+        }
+
+        private static string FaceLabel(string state)
+        {
+            if (state == "breached")
+            {
+                return "BREACHED";
+            }
+
+            if (state == "at-risk")
+            {
+                return "AT RISK";
+            }
+
+            if (state == "done")
+            {
+                return "ON TIME";
+            }
+
+            if (state == "paused")
+            {
+                return "PAUSED";
+            }
+
+            if (state == "not-started")
+            {
+                return "NOT STARTED";
+            }
+
+            return "ON TRACK";
+        }
+
+        private static Color MarkColor(string state)
+        {
+            if (state == "missed" || state == "alert")
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            if (state == "current" || state == "held")
+            {
+                return Color.FromArgb(180, 83, 9);
+            }
+
+            if (state == "reached")
+            {
+                return Color.FromArgb(21, 128, 61);
+            }
+
+            return Color.FromArgb(148, 163, 184);
+        }
+
+        private static Color StatusColor(string status)
+        {
+            if (string.Equals(status, "Closed", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(21, 128, 61);
+            }
+
+            if (string.Equals(status, "Resolved", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "In Progress", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(14, 116, 144);
+            }
+
+            if (string.Equals(status, "Pending Approval", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(180, 83, 9);
+            }
+
+            if (string.Equals(status, "Rejected", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            return Color.FromArgb(51, 65, 85);
+        }
+
+        private static Color PriorityColor(string priority)
+        {
+            var text = priority ?? string.Empty;
+            if (text.StartsWith("P1", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            if (text.StartsWith("P2", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(194, 65, 12);
+            }
+
+            if (text.StartsWith("P3", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(29, 78, 216);
+            }
+
+            return Color.FromArgb(71, 85, 105);
+        }
+
+        private static GraphicsPath Round(Rectangle box, int radius)
+        {
+            var path = new GraphicsPath();
+            var d = radius * 2;
+            path.AddArc(box.X, box.Y, d, d, 180, 90);
+            path.AddArc(box.Right - d, box.Y, d, d, 270, 90);
+            path.AddArc(box.Right - d, box.Bottom - d, d, d, 0, 90);
+            path.AddArc(box.X, box.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        private static string Category(TicketDetailDto ticket)
+        {
+            var path = Shown(ticket.CategoryName, string.Empty);
             if (!string.IsNullOrWhiteSpace(ticket.SubCategoryName))
             {
-                path = path + " > " + ticket.SubCategoryName.Trim();
+                path = (path.Length == 0 ? string.Empty : path + "  >  ") + ticket.SubCategoryName.Trim();
             }
 
             if (!string.IsNullOrWhiteSpace(ticket.ItemName))
             {
-                path = path + " > " + ticket.ItemName.Trim();
+                path = (path.Length == 0 ? string.Empty : path + "  >  ") + ticket.ItemName.Trim();
             }
 
-            return path;
+            return path.Length == 0 ? "—" : path;
         }
 
-        private static string JoinPair(string label, string value)
+        private static string Person(string name, string code)
         {
-            var shown = Text(value);
-            return label + ": " + (shown.Length == 0 ? "—" : shown);
+            var label = AuditTrailDisplay.ActorLabel(name, code);
+            return label.Length == 0 ? "—" : label;
         }
 
-        private static string JoinSlash(string left, string right)
+        private static string Slash(string left, string right)
         {
-            return Text(left) + " / " + Text(right);
+            return Shown(left, "—") + "  /  " + Shown(right, "—");
         }
 
         private static string When(DateTime value)
@@ -541,14 +954,24 @@ namespace AnmolDristi.ITSM.BLL
             return value.HasValue ? When(value.Value) : "—";
         }
 
-        private static string Text(string value)
+        private static string Shown(string value, string fallback)
         {
-            return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim();
+            return string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
         }
 
-        private static void WriteAscii(Stream output, string text)
+        private static string Format(float value)
         {
-            var bytes = Encoding.ASCII.GetBytes(text);
+            return value.ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        private static byte[] Ascii(string text)
+        {
+            return Encoding.ASCII.GetBytes(text);
+        }
+
+        private static void Write(Stream output, string text)
+        {
+            var bytes = Ascii(text);
             output.Write(bytes, 0, bytes.Length);
         }
     }
