@@ -106,21 +106,34 @@
         .sla-analysis { white-space: pre-line; display: block; font-weight: 500; }
         .tat-clock {
             position: relative;
-            width: 132px;
-            height: 132px;
+            width: 188px;
+            height: 188px;
             margin: 8px 0 6px;
         }
-        .tat-dial { width: 132px; height: 132px; display: block; }
+        .tat-dial { width: 188px; height: 188px; display: block; }
         .tat-ring { fill: none; stroke: #e6ebf2; stroke-width: 8; }
         .tat-arc { fill: none; stroke-width: 8; stroke-linecap: round; }
         .tat-hand { stroke-width: 2.5; stroke-linecap: round; }
         .tat-tick { stroke: #94a3b8; stroke-width: 2; stroke-linecap: round; }
         .tat-tick-major { stroke: #475569; stroke-width: 3; }
+        .tat-scale {
+            font-size: 9px;
+            font-weight: 700;
+            fill: #64748b;
+            font-family: "Segoe UI", sans-serif;
+        }
+        .tat-scale-hot { font-size: 13px; font-weight: 800; }
+        .tat-pop-text {
+            font-size: 8px;
+            font-weight: 800;
+            fill: #fff;
+            font-family: "Segoe UI", sans-serif;
+        }
         .tat-readout {
             position: absolute;
-            left: 18px;
-            right: 18px;
-            top: 50px;
+            left: 58px;
+            right: 58px;
+            top: 78px;
             text-align: center;
             line-height: 1.1;
         }
@@ -242,15 +255,19 @@
         .meta-focus-alert .meta-card-body { color: #991b1b; }
         .meta-focus-mine { border-color: #c7d2fe; border-left-color: #4f46e5; }
         .meta-focus-mine .meta-card-head { background: #eef2ff; color: #3730a3; }
-        .tat-on-track .tat-arc, .tat-on-track .tat-hand { stroke: #16a34a; }
-        .tat-on-track .tat-figure { color: #15803d; }
-        .tat-at-risk .tat-arc, .tat-at-risk .tat-hand { stroke: #d97706; }
-        .tat-at-risk .tat-figure { color: #b45309; }
-        .tat-breached .tat-arc, .tat-breached .tat-hand { stroke: #dc2626; }
-        .tat-breached .tat-figure { color: #dc2626; }
+        .tat-on-track .tat-arc, .tat-on-track .tat-hand, .tat-on-track .tat-tick-hot { stroke: #16a34a; }
+        .tat-on-track .tat-figure, .tat-on-track .tat-scale-hot { color: #15803d; fill: #15803d; }
+        .tat-on-track .tat-pop { fill: #15803d; }
+        .tat-at-risk .tat-arc, .tat-at-risk .tat-hand, .tat-at-risk .tat-tick-hot { stroke: #d97706; }
+        .tat-at-risk .tat-figure, .tat-at-risk .tat-scale-hot { color: #b45309; fill: #b45309; }
+        .tat-at-risk .tat-pop { fill: #b45309; }
+        .tat-breached .tat-arc, .tat-breached .tat-hand, .tat-breached .tat-tick-hot { stroke: #dc2626; }
+        .tat-breached .tat-figure, .tat-breached .tat-scale-hot { color: #dc2626; fill: #dc2626; }
+        .tat-breached .tat-pop { fill: #b91c1c; }
         .tat-paused .tat-figure { color: #475569; }
-        .tat-done .tat-arc, .tat-done .tat-hand { stroke: #2f6fed; }
-        .tat-done .tat-figure { color: #1d4ed8; }
+        .tat-done .tat-arc, .tat-done .tat-hand, .tat-done .tat-tick-hot { stroke: #2f6fed; }
+        .tat-done .tat-figure, .tat-done .tat-scale-hot { color: #1d4ed8; fill: #1d4ed8; }
+        .tat-done .tat-pop { fill: #1d4ed8; }
         .tat-not-started .tat-figure { color: #94a3b8; }
         .itsm-stage {
             background: #fff;

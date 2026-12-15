@@ -233,7 +233,7 @@ namespace AnmolDristi.ITSM.BLL
             body.Append("<tr><td style=\"padding:10px 18px 0;\">");
             body.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#ffffff;border:1px solid #e2e8f0;\"><tr><td style=\"padding:16px 16px 12px;font-family:").Append(Font).Append(";\">");
             body.Append("<p style=\"margin:0;font-size:16px;font-weight:bold;color:#0f172a;\">Turnaround</p>");
-            body.Append("<p style=\"margin:4px 0 12px;font-size:12px;color:#64748b;\">Business hours, Monday to Friday. Closure is assigned to closed. Resolution is in progress to resolved.</p>");
+            body.Append("<p style=\"margin:4px 0 12px;font-size:12px;color:#64748b;\">Business hours, Monday to Friday. Closure is assigned to closed. Resolution is in progress to resolved. The dial numbers are the window, and the highlighted figure is the hours already used.</p>");
             body.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>");
             AppendOneClock(
                 body,
@@ -311,6 +311,7 @@ namespace AnmolDristi.ITSM.BLL
             body.Append("<td align=\"center\" valign=\"middle\" width=\"108\" height=\"108\" style=\"width:108px;height:108px;border:10px solid ").Append(ring).Append(";border-radius:54px;color:").Append(ink).Append(";font-family:").Append(Font).Append(";font-size:18px;font-weight:bold;line-height:1.15;text-align:center;\">");
             body.Append(Encode(figure)).Append("<br/><span style=\"font-size:10px;font-weight:bold;letter-spacing:0.04em;\">").Append(Encode(unit.ToUpperInvariant())).Append("</span>");
             body.Append("</td></tr></table>");
+            AppendScale(body, face, ink);
             var windowLine = clock == null ? "No window" : "Clock " + When(clock.ClockStart);
             var dueLine = clock != null
                 ? "Due " + When(clock.TargetDue)
@@ -534,6 +535,41 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             ClosePanel(body);
+        }
+
+        private static void AppendScale(StringBuilder body, TatClockFace face, string ink)
+        {
+            if (face == null || !face.HasScale)
+            {
+                return;
+            }
+
+            var hot = face.HotMajor(4);
+            body.Append("<p style=\"margin:8px 0 0;text-align:center;font-size:12px;line-height:1.6;color:#64748b;font-family:").Append(Font).Append(";\">");
+            for (var i = 0; i < 4; i++)
+            {
+                if (i > 0)
+                {
+                    body.Append(" &middot; ");
+                }
+
+                if (i == hot)
+                {
+                    body.Append("<span style=\"color:").Append(ink).Append(";font-size:15px;font-weight:bold;\">")
+                        .Append(Encode(face.MarkText(i, 4)))
+                        .Append("</span>");
+                }
+                else
+                {
+                    body.Append(Encode(face.MarkText(i, 4)));
+                }
+            }
+
+            body.Append("<br/><span style=\"display:inline-block;margin-top:4px;padding:3px 10px;border-radius:12px;background-color:")
+                .Append(ink)
+                .Append(";color:#ffffff;font-size:13px;font-weight:bold;\">")
+                .Append(Encode(face.TraversedText))
+                .Append(" used</span></p>");
         }
 
         private static void AppendLink(StringBuilder body, string ticketUrl)

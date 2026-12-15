@@ -947,25 +947,27 @@ namespace AnmolDristi.ITSM.UI
 
         private static string RenderTatClock(TatClockFace face)
         {
+            const double cx = 90;
+            const double cy = 90;
             const double radius = 46;
             var circumference = 2 * Math.PI * radius;
             var dash = face.ShowHand ? face.ConsumedFraction * circumference : 0;
             var offset = circumference * 0.25;
             var theta = face.ConsumedFraction * 2 * Math.PI;
-            var x1 = 60 + (16 * Math.Sin(theta));
-            var y1 = 60 - (16 * Math.Cos(theta));
-            var x2 = 60 + (40 * Math.Sin(theta));
-            var y2 = 60 - (40 * Math.Cos(theta));
+            var x1 = cx + (18 * Math.Sin(theta));
+            var y1 = cy - (18 * Math.Cos(theta));
+            var x2 = cx + (38 * Math.Sin(theta));
+            var y2 = cy - (38 * Math.Cos(theta));
             var word = face.Figure.Length == 0 || !char.IsDigit(face.Figure[0]);
             var title = HttpUtility.HtmlEncode(face.Figure + " " + face.Unit);
             var figure = HttpUtility.HtmlEncode(face.Figure);
             var unit = HttpUtility.HtmlEncode(face.Unit);
 
             return "<div class=\"" + ClockCssClass(face.State) + "\" title=\"" + title + "\">"
-                + "<svg viewBox=\"0 0 120 120\" class=\"tat-dial\" aria-hidden=\"true\">"
-                + TatDialTicks
-                + "<circle class=\"tat-ring\" cx=\"60\" cy=\"60\" r=\"46\" />"
-                + "<circle class=\"tat-arc\" cx=\"60\" cy=\"60\" r=\"46\" stroke-dasharray=\""
+                + "<svg viewBox=\"0 0 180 180\" class=\"tat-dial\" aria-hidden=\"true\">"
+                + RenderDialMarks(face)
+                + "<circle class=\"tat-ring\" cx=\"90\" cy=\"90\" r=\"46\" />"
+                + "<circle class=\"tat-arc\" cx=\"90\" cy=\"90\" r=\"46\" stroke-dasharray=\""
                 + dash.ToString("0.###", CultureInfo.InvariantCulture) + " "
                 + circumference.ToString("0.###", CultureInfo.InvariantCulture)
                 + "\" stroke-dashoffset=\""
@@ -975,10 +977,78 @@ namespace AnmolDristi.ITSM.UI
                 + "\" x2=\"" + x2.ToString("0.##", CultureInfo.InvariantCulture)
                 + "\" y2=\"" + y2.ToString("0.##", CultureInfo.InvariantCulture)
                 + "\"" + (face.ShowHand ? "" : " visibility=\"hidden\"") + " />"
+                + RenderTraversedPop(face)
                 + "</svg>"
                 + "<div class=\"tat-readout\"><span class=\"tat-figure"
                 + (word ? " tat-word" : "") + "\">" + figure + "</span>"
                 + "<span class=\"tat-unit\">" + unit + "</span></div></div>";
+        }
+
+        private static string RenderDialMarks(TatClockFace face)
+        {
+            var html = new StringBuilder();
+            var hot = face.HotMajor(4);
+            for (var i = 0; i < 12; i++)
+            {
+                var angle = i / 12d * 2 * Math.PI;
+                var major = i % 3 == 0;
+                var inner = major ? 54d : 56d;
+                var outer = major ? 68d : 63d;
+                var slot = i / 3;
+                var markHot = major && slot == hot;
+                html.Append("<line class=\"tat-tick")
+                    .Append(major ? " tat-tick-major" : "")
+                    .Append(markHot ? " tat-tick-hot" : "")
+                    .Append("\" x1=\"").Append(DialX(inner, angle))
+                    .Append("\" y1=\"").Append(DialY(inner, angle))
+                    .Append("\" x2=\"").Append(DialX(outer, angle))
+                    .Append("\" y2=\"").Append(DialY(outer, angle))
+                    .Append("\" />");
+                if (!major || !face.HasScale)
+                {
+                    continue;
+                }
+
+                html.Append("<text class=\"tat-scale")
+                    .Append(markHot ? " tat-scale-hot" : "")
+                    .Append("\" x=\"").Append(DialX(78, angle))
+                    .Append("\" y=\"").Append(DialY(78, angle))
+                    .Append("\" text-anchor=\"middle\" dominant-baseline=\"central\">")
+                    .Append(HttpUtility.HtmlEncode(face.MarkText(slot, 4)))
+                    .Append("</text>");
+            }
+
+            return html.ToString();
+        }
+
+        private static string RenderTraversedPop(TatClockFace face)
+        {
+            if (!face.HasScale)
+            {
+                return string.Empty;
+            }
+
+            var angle = face.ConsumedFraction * 2 * Math.PI;
+            var wide = face.TraversedText.Length > 3;
+            return "<ellipse class=\"tat-pop\" cx=\"" + DialX(46, angle)
+                + "\" cy=\"" + DialY(46, angle)
+                + "\" rx=\"" + (wide ? "17" : "12")
+                + "\" ry=\"11\" />"
+                + "<text class=\"tat-pop-text\" x=\"" + DialX(46, angle)
+                + "\" y=\"" + DialY(46, angle)
+                + "\" text-anchor=\"middle\" dominant-baseline=\"central\">"
+                + HttpUtility.HtmlEncode(face.TraversedText)
+                + "</text>";
+        }
+
+        private static string DialX(double radius, double angle)
+        {
+            return (90 + (radius * Math.Sin(angle))).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        private static string DialY(double radius, double angle)
+        {
+            return (90 - (radius * Math.Cos(angle))).ToString("0.##", CultureInfo.InvariantCulture);
         }
 
         private static string ClockCssClass(string state)
@@ -996,20 +1066,6 @@ namespace AnmolDristi.ITSM.UI
                     return "tat-clock tat-not-started";
             }
         }
-
-        private const string TatDialTicks =
-            "<line class=\"tat-tick tat-tick-major\" x1=\"60\" y1=\"18\" x2=\"60\" y2=\"6\" />"
-            + "<line class=\"tat-tick\" x1=\"84\" y1=\"18.4\" x2=\"87\" y2=\"13.2\" />"
-            + "<line class=\"tat-tick\" x1=\"101.6\" y1=\"36\" x2=\"106.8\" y2=\"33\" />"
-            + "<line class=\"tat-tick tat-tick-major\" x1=\"102\" y1=\"60\" x2=\"114\" y2=\"60\" />"
-            + "<line class=\"tat-tick\" x1=\"101.6\" y1=\"84\" x2=\"106.8\" y2=\"87\" />"
-            + "<line class=\"tat-tick\" x1=\"84\" y1=\"101.6\" x2=\"87\" y2=\"106.8\" />"
-            + "<line class=\"tat-tick tat-tick-major\" x1=\"60\" y1=\"102\" x2=\"60\" y2=\"114\" />"
-            + "<line class=\"tat-tick\" x1=\"36\" y1=\"101.6\" x2=\"33\" y2=\"106.8\" />"
-            + "<line class=\"tat-tick\" x1=\"18.4\" y1=\"84\" x2=\"13.2\" y2=\"87\" />"
-            + "<line class=\"tat-tick tat-tick-major\" x1=\"18\" y1=\"60\" x2=\"6\" y2=\"60\" />"
-            + "<line class=\"tat-tick\" x1=\"18.4\" y1=\"36\" x2=\"13.2\" y2=\"33\" />"
-            + "<line class=\"tat-tick\" x1=\"36\" y1=\"18.4\" x2=\"33\" y2=\"13.2\" />";
 
         private static string FormatClosureTat(TicketTatMeasurement tat)
         {

@@ -29,6 +29,62 @@ namespace AnmolDristi.ITSM.BLL
 
         public bool ShowHand { get; private set; }
 
+        /// <summary>Business-hour length of the dial. Null when the face has no scale.</summary>
+        public double? WindowHours { get; private set; }
+
+        public bool HasScale
+        {
+            get { return ShowHand && WindowHours.HasValue && WindowHours.Value > 0; }
+        }
+
+        public string TraversedText
+        {
+            get
+            {
+                if (!HasScale)
+                {
+                    return string.Empty;
+                }
+
+                return FormatHours(ConsumedFraction * WindowHours.Value) + "h";
+            }
+        }
+
+        public string MarkText(int index, int marks)
+        {
+            if (!WindowHours.HasValue || marks <= 0)
+            {
+                return string.Empty;
+            }
+
+            return FormatHours(WindowHours.Value * index / marks);
+        }
+
+        /// <summary>
+        /// Index of the last scale mark the hand has reached.
+        /// A full window returns -1 so the start mark is not treated as the end.
+        /// </summary>
+        public int HotMajor(int majors)
+        {
+            if (!HasScale || majors <= 0 || ConsumedFraction >= 0.995)
+            {
+                return -1;
+            }
+
+            var index = (int)Math.Floor((ConsumedFraction * majors) + 0.0001);
+            if (index < 0)
+            {
+                return 0;
+            }
+
+            if (index >= majors)
+            {
+                return majors - 1;
+            }
+
+            return index;
+        }
+
         public static TatClockFace NotStarted()
         {
             return new TatClockFace
@@ -61,7 +117,10 @@ namespace AnmolDristi.ITSM.BLL
                 Figure = remainingBusinessHours.HasValue ? FormatHours(remainingBusinessHours.Value) : "—",
                 Unit = "hours left",
                 ConsumedFraction = 0,
-                ShowHand = false
+                ShowHand = false,
+                WindowHours = windowBusinessHours.HasValue && windowBusinessHours.Value > 0
+                    ? windowBusinessHours
+                    : null
             };
 
             if (remainingBusinessHours.HasValue && remainingBusinessHours.Value <= 0)
@@ -130,7 +189,10 @@ namespace AnmolDristi.ITSM.BLL
                 Figure = FormatHours(businessHours),
                 Unit = "hrs used",
                 ConsumedFraction = consumed,
-                ShowHand = true
+                ShowHand = true,
+                WindowHours = windowBusinessHours.HasValue && windowBusinessHours.Value > 0
+                    ? windowBusinessHours
+                    : null
             };
         }
 

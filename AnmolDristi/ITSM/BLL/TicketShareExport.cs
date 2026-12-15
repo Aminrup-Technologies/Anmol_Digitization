@@ -305,7 +305,7 @@ namespace AnmolDristi.ITSM.BLL
                 FillRound(panel, Color.White, 18);
                 _g.DrawString("Turnaround", _sectionFont, Brushes.Black, panel.X + 22, panel.Y + 16);
                 _g.DrawString(
-                    "Business hours, Monday to Friday. The hand shows how much of the window is used.",
+                    "Business hours, Monday to Friday. Dial numbers are the window. The popped figure is the hours already used.",
                     _smallFont,
                     _muted,
                     panel.X + 22,
@@ -416,21 +416,7 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 var radius = diameter / 2f;
-                using (var tick = new Pen(Color.FromArgb(203, 213, 225), 2f))
-                {
-                    for (var i = 0; i < 12; i++)
-                    {
-                        var theta = (i / 12d * Math.PI * 2d) - (Math.PI / 2d);
-                        var inner = radius - 18f;
-                        var outer = radius - 12f;
-                        _g.DrawLine(
-                            tick,
-                            cx + (float)(Math.Cos(theta) * inner),
-                            cy + (float)(Math.Sin(theta) * inner),
-                            cx + (float)(Math.Cos(theta) * outer),
-                            cy + (float)(Math.Sin(theta) * outer));
-                    }
-                }
+                DrawDialMarks(cx, cy, radius, face, color);
 
                 if (face.ShowHand)
                 {
@@ -449,6 +435,8 @@ namespace AnmolDristi.ITSM.BLL
                             cy + (float)(Math.Sin(theta) * far));
                     }
                 }
+
+                DrawTraversedPop(cx, cy, radius, face, color);
 
                 using (var ink = new SolidBrush(color))
                 {
@@ -843,6 +831,65 @@ namespace AnmolDristi.ITSM.BLL
 
                 _g.DrawString(text, _kickerFont, _slate, x + 18, y + 3);
                 return x + width;
+            }
+
+            private void DrawDialMarks(float cx, float cy, float radius, TatClockFace face, Color hot)
+            {
+                var hotSlot = face == null ? -1 : face.HotMajor(4);
+                using (var tick = new Pen(Color.FromArgb(148, 163, 184), 2f))
+                using (var hotPen = new Pen(hot, 3.5f))
+                using (var muted = new SolidBrush(Color.FromArgb(100, 116, 139)))
+                using (var hotBrush = new SolidBrush(hot))
+                {
+                    for (var i = 0; i < 12; i++)
+                    {
+                        var theta = (i / 12d * Math.PI * 2d) - (Math.PI / 2d);
+                        var major = i % 3 == 0;
+                        var slot = i / 3;
+                        var markHot = major && slot == hotSlot;
+                        var inner = radius - (major ? 2f : 6f);
+                        var outer = radius + (major ? 12f : 7f);
+                        _g.DrawLine(
+                            markHot ? hotPen : tick,
+                            cx + (float)(Math.Cos(theta) * inner),
+                            cy + (float)(Math.Sin(theta) * inner),
+                            cx + (float)(Math.Cos(theta) * outer),
+                            cy + (float)(Math.Sin(theta) * outer));
+                        if (!major || face == null || !face.HasScale)
+                        {
+                            continue;
+                        }
+
+                        var labelR = radius - 30f;
+                        DrawCentered(
+                            face.MarkText(slot, 4),
+                            markHot ? _strongFont : _kickerFont,
+                            markHot ? hotBrush : muted,
+                            (int)(cx + (float)(Math.Cos(theta) * labelR)),
+                            (int)(cy + (float)(Math.Sin(theta) * labelR)));
+                    }
+                }
+            }
+
+            private void DrawTraversedPop(float cx, float cy, float radius, TatClockFace face, Color hot)
+            {
+                if (face == null || !face.HasScale)
+                {
+                    return;
+                }
+
+                var text = face.TraversedText;
+                var size = _g.MeasureString(text, _kickerFont);
+                var popR = Math.Max(14f, (size.Width / 2f) + 5f);
+                var theta = (Math.Min(1d, Math.Max(0d, face.ConsumedFraction)) * Math.PI * 2d) - (Math.PI / 2d);
+                var px = cx + (float)(Math.Cos(theta) * radius);
+                var py = cy + (float)(Math.Sin(theta) * radius);
+                using (var fill = new SolidBrush(hot))
+                using (var ink = new SolidBrush(Color.White))
+                {
+                    _g.FillEllipse(fill, px - popR, py - popR, popR * 2f, popR * 2f);
+                    DrawCentered(text, _kickerFont, ink, (int)px, (int)py);
+                }
             }
 
             private void DrawCentered(string text, Font font, Brush brush, int cx, int cy)
