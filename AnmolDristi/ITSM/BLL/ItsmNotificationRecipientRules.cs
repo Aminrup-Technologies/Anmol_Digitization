@@ -8,8 +8,9 @@ namespace AnmolDristi.ITSM.BLL
     /// Why:  A test of one Incident Request must not send to the employee
     ///       address on MST_UserMaster. Test mode delivers requester-side mail
     ///       and executor-side mail to the two configured mailboxes. Live mode
-    ///       keeps the employee address. A missing mode is Live, so a publish
-    ///       that drops the key does not redirect mail.
+    ///       keeps the employee address, and a blank employee address is
+    ///       delivered to the support mailbox. A missing mode is Live, so a
+    ///       publish that drops the key does not redirect mail.
     /// </summary>
     public enum ItsmNotificationAudience
     {
@@ -26,6 +27,12 @@ namespace AnmolDristi.ITSM.BLL
         public const string TestMode = "Test";
 
         /// <summary>
+        /// Mailbox used when Live mode has no employee address. Test mode
+        /// never uses this address.
+        /// </summary>
+        public const string SupportFallbackEmail = "apps.support@anmolindustries.com";
+
+        /// <summary>
         /// True only for the word Test, ignoring case and surrounding space.
         /// Anything else, including a missing value, is Live.
         /// </summary>
@@ -36,9 +43,10 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// The address to insert, or null when that notice must be skipped.
-        /// Live returns the employee address. Test returns the mailbox for
-        /// the audience and never the employee address, even when the test
-        /// mailbox is missing.
+        /// Live returns the employee address, or the support mailbox when
+        /// that address is blank. Test returns the mailbox for the audience
+        /// and never the employee address or the support mailbox, even when
+        /// the test mailbox is missing.
         /// </summary>
         public static string ResolveDeliveryAddress(
             string mode,
@@ -49,7 +57,7 @@ namespace AnmolDristi.ITSM.BLL
         {
             if (!IsTestMode(mode))
             {
-                return BlankToNull(employeeEmail);
+                return BlankToNull(employeeEmail) ?? SupportFallbackEmail;
             }
 
             var testAddress = audience == ItsmNotificationAudience.Requester

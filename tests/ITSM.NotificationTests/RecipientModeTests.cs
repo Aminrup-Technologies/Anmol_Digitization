@@ -30,8 +30,15 @@ namespace AnmolDristi.ITSM.NotificationTests
                 "Test", ItsmNotificationAudience.Requester, Employee, " ", ExecutorBox, null);
             Address(expect, "M-9 Test with a blank executor mailbox skips the notice",
                 "Test", ItsmNotificationAudience.Executor, Employee, RequesterBox, null, null);
-            Address(expect, "M-10 Live with a blank employee address skips the notice",
-                "Live", ItsmNotificationAudience.Requester, null, RequesterBox, ExecutorBox, null);
+            Address(expect, "M-10 Live with a blank employee address uses the support mailbox",
+                "Live", ItsmNotificationAudience.Requester, null, RequesterBox, ExecutorBox,
+                ItsmNotificationRecipientRules.SupportFallbackEmail);
+            Address(expect, "M-11 Live with a whitespace employee address uses the support mailbox",
+                "Live", ItsmNotificationAudience.Executor, "  ", RequesterBox, ExecutorBox,
+                ItsmNotificationRecipientRules.SupportFallbackEmail);
+            Address(expect, "M-12 a missing mode with a blank employee address uses the support mailbox",
+                null, ItsmNotificationAudience.Requester, null, RequesterBox, ExecutorBox,
+                ItsmNotificationRecipientRules.SupportFallbackEmail);
         }
 
         private static void Address(

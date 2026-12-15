@@ -3,8 +3,10 @@
 // What: Queue ITSM mail through dbo.NotificationQueue and build the ticket
 //       link from deployment configuration. No host name is compiled in.
 //       A missing or non-HTTP origin does not write a relative link.
-// Why: Section 14 notices share one insert. An empty address, or no
-//      absolute origin, skips that notice and still lets the ticket commit.
+// Why: Section 14 notices share one insert. A blank employee address in
+//      Live mode is queued to the support mailbox. Test mode with a blank
+//      test mailbox, or no absolute origin, skips that notice and still
+//      lets the ticket commit.
 //      A SQL failure is the caller's transaction to roll back.
 //
 // When: 2026-12-07
