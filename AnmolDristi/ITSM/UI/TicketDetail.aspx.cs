@@ -111,6 +111,16 @@ namespace AnmolDristi.ITSM.UI
                 true);
         }
 
+        protected void btnExportPng_Click(object sender, EventArgs e)
+        {
+            SendShareExport(false);
+        }
+
+        protected void btnExportPdf_Click(object sender, EventArgs e)
+        {
+            SendShareExport(true);
+        }
+
         protected void btnUploadResolution_Click(object sender, EventArgs e)
         {
             ClearMessage();
@@ -1209,6 +1219,39 @@ namespace AnmolDristi.ITSM.UI
                 "ItsmOpenConversation",
                 "itsmToggleChat(true);",
                 true);
+        }
+
+        private void SendShareExport(bool pdf)
+        {
+            int ticketId;
+            if (!TryGetTicketId(out ticketId))
+            {
+                return;
+            }
+
+            var dto = new TicketDetailService().GetTicketDetail(
+                ticketId,
+                GetActorCode(),
+                HasPermission("ITSM.Ticket.View"),
+                ItsmTenantContext.ResolveCompanyId(GetActorCode()));
+            if (dto == null)
+            {
+                ShowNotFound();
+                return;
+            }
+
+            var lines = TicketShareExport.BuildLines(dto);
+            var bytes = pdf ? TicketShareExport.ToPdf(lines) : TicketShareExport.ToPng(lines);
+            var extension = pdf ? "pdf" : "png";
+            Response.Clear();
+            Response.ContentType = pdf ? "application/pdf" : "image/png";
+            Response.AddHeader(
+                "Content-Disposition",
+                "attachment; filename=\"" + TicketShareExport.FileName(dto.TicketNumber, extension) + "\"");
+            Response.BinaryWrite(bytes);
+            Response.Flush();
+            Response.SuppressContent = true;
+            Context.ApplicationInstance.CompleteRequest();
         }
 
         private void ShowNotFound()

@@ -1638,6 +1638,7 @@
     <Compile Include="ITSM\BLL\TicketListService.cs" />
     <Compile Include="ITSM\BLL\TicketListSort.cs" />
     <Compile Include="ITSM\BLL\TicketDetailService.cs" />
+    <Compile Include="ITSM\BLL\TicketShareExport.cs" />
     <Compile Include="ITSM\BLL\TicketUpdateService.cs" />
     <Compile Include="ITSM\BLL\TicketMasterDataService.cs" />
     <Compile Include="ITSM\BLL\CreateTicketDiagnostics.cs" />

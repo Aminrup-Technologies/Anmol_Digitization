@@ -1071,6 +1071,22 @@
                     <!-- Ticket Content -->
                     <asp:Panel ID="pnlTicketContent" runat="server" Visible="false">
 
+                        <div style="margin: 0 0 14px;">
+                            <asp:LinkButton ID="btnExportPng" runat="server"
+                                CssClass="btn btn-default btn-sm" CausesValidation="false"
+                                OnClick="btnExportPng_Click">
+                                <i class="fa fa-file-image-o"></i> Export PNG
+                            </asp:LinkButton>
+                            <asp:LinkButton ID="btnExportPdf" runat="server"
+                                CssClass="btn btn-default btn-sm" CausesValidation="false"
+                                Style="margin-left: 8px;" OnClick="btnExportPdf_Click">
+                                <i class="fa fa-file-pdf-o"></i> Export PDF
+                            </asp:LinkButton>
+                            <span style="margin-left: 10px; color: #64748b; font-size: 12px;">
+                                Shareable copy. Internal notes and mail addresses are left out.
+                            </span>
+                        </div>
+
                         <div class="ticket-meta">
                             <div class="meta-card">
                                 <div class="meta-card-head">Title</div>

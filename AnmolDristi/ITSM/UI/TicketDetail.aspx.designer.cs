@@ -27,6 +27,10 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Panel pnlTicketContent;
 
+        protected global::System.Web.UI.WebControls.LinkButton btnExportPng;
+
+        protected global::System.Web.UI.WebControls.LinkButton btnExportPdf;
+
         protected global::System.Web.UI.WebControls.Label lblTitle;
 
         protected global::System.Web.UI.WebControls.Label lblRequestType;
