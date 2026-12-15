@@ -422,7 +422,16 @@ namespace AnmolDristi.ITSM.UI
             btnApprove.Visible = dto.CanApprove;
             btnReject.Visible = dto.CanReject;
             txtRejectionReason.Visible = dto.CanReject;
-            pnlActions.Visible = pnlWorkActions.Visible || pnlApprovalActions.Visible;
+            lblApprovalGate.Visible = false;
+            if (string.Equals(dto.StatusName, "Pending Approval", StringComparison.OrdinalIgnoreCase))
+            {
+                pnlTakeOwnership.Visible = false;
+                pnlAssigneeTools.Visible = false;
+                pnlWorkActions.Visible = pnlStatusAction.Visible;
+                lblApprovalGate.Visible = true;
+                lblApprovalGate.Text = ApprovalGateText(dto, pnlStatusAction.Visible);
+            }
+            pnlActions.Visible = pnlWorkActions.Visible || pnlApprovalActions.Visible || lblApprovalGate.Visible;
             pnlChatCompose.Visible = dto.CanComment;
             txtComment.Visible = dto.CanComment;
             btnAddComment.Visible = dto.CanComment;
@@ -519,6 +528,55 @@ namespace AnmolDristi.ITSM.UI
 
                 item.Text = AuditTrailDisplay.ActorLabel(item.Text, item.Value);
             }
+        }
+
+        private static string ApprovalGateText(TicketDetailDto dto, bool canCancel)
+        {
+            if (dto.CanApprove)
+            {
+                return "Approve this request, or reject it with a reason. Status, ownership, reassignment, and priority stay closed until this approval is finished.";
+            }
+
+            if (dto.CanReject)
+            {
+                return "The reporting manager approves first. You can reject this ticket now. Approve opens after that approval. Status, ownership, reassignment, and priority stay closed until the ticket is approved or rejected.";
+            }
+
+            var waiting = WaitingApproverText(dto);
+            var text = waiting
+                + " Status, ownership, reassignment, and priority stay closed until the ticket is approved or rejected.";
+            if (canCancel)
+            {
+                text += " You can still cancel the request.";
+            }
+
+            return text;
+        }
+
+        private static string WaitingApproverText(TicketDetailDto dto)
+        {
+            var rows = dto.Approvals ?? new List<TicketApprovalDto>();
+            var manager = rows.FirstOrDefault(row =>
+                string.Equals(row.ApprovalStatus, "Pending", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(row.ApprovalLevel, "Manager", StringComparison.OrdinalIgnoreCase));
+            var next = manager ?? rows.FirstOrDefault(row =>
+                string.Equals(row.ApprovalStatus, "Pending", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(row.ApprovalLevel, "ItHead", StringComparison.OrdinalIgnoreCase));
+            if (next == null)
+            {
+                return "This ticket is waiting for approval.";
+            }
+
+            var role = string.Equals(next.ApprovalLevel, "ItHead", StringComparison.OrdinalIgnoreCase)
+                ? "the IT Head"
+                : "the reporting manager";
+            var name = (next.ApproverName ?? string.Empty).Trim();
+            if (name.Length == 0)
+            {
+                return "This ticket is waiting for " + role + ".";
+            }
+
+            return "This ticket is waiting for " + name + ", " + role + ".";
         }
 
         protected string ActingAsMarkup()
@@ -1221,6 +1279,91 @@ namespace AnmolDristi.ITSM.UI
             return hours.ToString("0.#");
         }
 
+        protected void rptMail_ItemCommand(object source, RepeaterCommandEventArgs e)
+        {
+            if (!string.Equals(e.CommandName, "PrepareResend", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            ClearMessage();
+            int queueId;
+            int ticketId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out queueId)
+                || !TryGetTicketId(out ticketId))
+            {
+                ShowMessage("That notice could not be opened.", false);
+                OpenMail();
+                return;
+            }
+
+            var preview = ItsmMailResend.Describe(ticketId, queueId, GetActorCode());
+            if (preview == null)
+            {
+                ShowMessage("That notice is not on this ticket.", false);
+                OpenMail();
+                return;
+            }
+
+            hfResendQueueId.Value = queueId.ToString();
+            lblResendSubject.Text = preview.Subject ?? string.Empty;
+            lblResendTo.Text = preview.ToLine ?? string.Empty;
+            txtResendCc.Text = string.Empty;
+            txtResendBcc.Text = string.Empty;
+            pnlMailResend.Visible = true;
+            OpenMail();
+        }
+
+        protected void btnSendResend_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int queueId;
+            int ticketId;
+            if (!int.TryParse(hfResendQueueId.Value, out queueId) || !TryGetTicketId(out ticketId))
+            {
+                ShowMessage("Choose a notice to resend.", false);
+                OpenMail();
+                return;
+            }
+
+            var error = ItsmMailResend.Queue(
+                ticketId,
+                queueId,
+                GetActorCode(),
+                txtResendCc.Text,
+                txtResendBcc.Text);
+            if (error != null)
+            {
+                ShowMessage(error, false);
+                pnlMailResend.Visible = true;
+                OpenMail();
+                return;
+            }
+
+            hfResendQueueId.Value = string.Empty;
+            txtResendCc.Text = string.Empty;
+            txtResendBcc.Text = string.Empty;
+            pnlMailResend.Visible = false;
+            ShowMessage("The notice was queued again.", true);
+            LoadTicket(ticketId);
+            OpenMail();
+        }
+
+        protected void btnCancelResend_Click(object sender, EventArgs e)
+        {
+            hfResendQueueId.Value = string.Empty;
+            txtResendCc.Text = string.Empty;
+            txtResendBcc.Text = string.Empty;
+            pnlMailResend.Visible = false;
+            OpenMail();
+        }
+
+        protected string MailAddress(object value)
+        {
+            var text = (Convert.ToString(value) ?? string.Empty).Trim();
+            return text.Length == 0 ? "not stored" : text;
+        }
+
         protected string MailTiming(object sentOnText, object errorMessage)
         {
             var sent = Convert.ToString(sentOnText);
@@ -1336,6 +1479,15 @@ namespace AnmolDristi.ITSM.UI
                 GetType(),
                 "ItsmOpenConversation",
                 "itsmToggleChat(true);",
+                true);
+        }
+
+        private void OpenMail()
+        {
+            ClientScript.RegisterStartupScript(
+                GetType(),
+                "ItsmOpenMail",
+                "itsmToggleMail(true);",
                 true);
         }
 

@@ -86,6 +86,7 @@ namespace AnmolDristi.ITSM.BLL
         public int Id { get; set; }
         public string RecipientName { get; set; }
         public string QueuedAddress { get; set; }
+        public string CurrentAddress { get; set; }
         public string Subject { get; set; }
         public string BodyText { get; set; }
         public string Status { get; set; }
@@ -408,7 +409,8 @@ namespace AnmolDristi.ITSM.BLL
 
         private static void LoadMailLog(ItsmDbContext context, TicketDetailDto dto, string actorCode)
         {
-            dto.MailLogShowsAll = ItsmNotificationMailLogRules.SeesEveryNotice(actorCode, dto.AssigneeCode);
+            dto.MailLogShowsAll = ItsmNotificationMailLogRules.SeesEveryNotice(actorCode, dto.AssigneeCode)
+                || TicketActionPolicy.SameCode(actorCode, dto.RequesterCode);
             var actorName = context.UserMasters
                 .AsNoTracking()
                 .Where(u => u.EmployeeCode == actorCode)
@@ -421,6 +423,19 @@ namespace AnmolDristi.ITSM.BLL
                 + "ORDER BY CreatedOn, Id",
                 new SqlParameter("@ticketId", dto.Id)).ToList();
 
+            var people = dto.CompanyId.HasValue
+                ? context.UserMasters.AsNoTracking()
+                    .Where(user => user.CompanyId == dto.CompanyId.Value && user.EmployeeStatus == "Active")
+                    .Select(user => new { user.EmployeeCode, user.EmployeeName, user.Email })
+                    .ToList()
+                    .Select(user => new ItsmMailResend.Person
+                    {
+                        Code = user.EmployeeCode,
+                        Name = user.EmployeeName,
+                        Email = user.Email
+                    })
+                    .ToList()
+                : new List<ItsmMailResend.Person>();
             dto.MailLog = new List<TicketMailLogDto>();
             for (var i = 0; i < queued.Count; i++)
             {
@@ -431,11 +446,14 @@ namespace AnmolDristi.ITSM.BLL
                     continue;
                 }
 
+                ItsmMailResend.Person current;
+                ItsmMailResend.MatchByName(people, row.RecipientName, out current);
                 dto.MailLog.Add(new TicketMailLogDto
                 {
                     Id = row.Id,
                     RecipientName = row.RecipientName ?? string.Empty,
                     QueuedAddress = row.RecipientEmail ?? string.Empty,
+                    CurrentAddress = current == null ? string.Empty : (current.Email ?? string.Empty).Trim(),
                     Subject = row.Subject ?? string.Empty,
                     BodyText = ItsmNotificationMailLogRules.ToReadableBody(row.Body),
                     Status = row.Status ?? string.Empty,

@@ -74,6 +74,8 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Panel pnlActions;
 
+        protected global::System.Web.UI.WebControls.Label lblApprovalGate;
+
         protected global::System.Web.UI.WebControls.Panel pnlWorkActions;
 
         protected global::System.Web.UI.WebControls.Panel pnlStatusAction;
@@ -135,6 +137,22 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblMailEmpty;
 
         protected global::System.Web.UI.WebControls.Repeater rptMail;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfResendQueueId;
+
+        protected global::System.Web.UI.WebControls.Panel pnlMailResend;
+
+        protected global::System.Web.UI.WebControls.Label lblResendSubject;
+
+        protected global::System.Web.UI.WebControls.Label lblResendTo;
+
+        protected global::System.Web.UI.WebControls.TextBox txtResendCc;
+
+        protected global::System.Web.UI.WebControls.TextBox txtResendBcc;
+
+        protected global::System.Web.UI.WebControls.Button btnSendResend;
+
+        protected global::System.Web.UI.WebControls.Button btnCancelResend;
 
         protected global::System.Web.UI.WebControls.Panel pnlChatEmpty;
 

@@ -445,6 +445,17 @@
             font-size: 13px;
             color: #475569;
         }
+        .approval-gate {
+            display: block;
+            margin: 0 0 12px;
+            padding: 10px 12px;
+            background: #fff7ed;
+            border: 1px solid #fdba74;
+            border-radius: 4px;
+            color: #9a3412;
+            font-size: 13px;
+            line-height: 1.45;
+        }
         .acting-name { font-weight: 700; color: #0f172a; }
         .acting-code,
         .audit-code {
@@ -798,7 +809,34 @@
         .mail-subject { font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
         .mail-meta { font-size: 11px; color: #64748b; margin-bottom: 6px; word-break: break-word; }
         .mail-extra:empty { display: none; }
-        .mail-body { font-size: 13px; white-space: pre-wrap; word-break: break-word; color: #0f172a; }
+        .mail-tools { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+        .mail-preview {
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            color: #1e3a5f;
+            border-radius: 6px;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+        }
+        .mail-body {
+            display: none;
+            margin-top: 8px;
+            font-size: 13px;
+            white-space: pre-wrap;
+            word-break: break-word;
+            color: #0f172a;
+        }
+        .mail-body.is-open { display: block; }
+        .mail-resend {
+            margin-top: 8px;
+            padding: 12px;
+            border: 1px solid #fdba74;
+            border-radius: 8px;
+            background: #fff7ed;
+        }
+        .mail-resend label { display: block; margin: 8px 0 4px; font-size: 12px; font-weight: 700; }
+        .mail-resend .form-control { max-width: 100%; }
         .export-toggle {
             position: fixed;
             right: 0;
@@ -1014,6 +1052,19 @@
 
         function itsmToggleMail(forceOpen) {
             itsmSetDrawer('mail-open', forceOpen);
+            return false;
+        }
+
+        function itsmToggleMailBody(button) {
+            var card = button.closest ? button.closest('.mail-card') : null;
+            var body = card ? card.querySelector('.mail-body') : null;
+            if (!body) return false;
+            var open = !body.classList.contains('is-open');
+            if (open) body.classList.add('is-open');
+            else body.classList.remove('is-open');
+            var icon = button.querySelector('i');
+            if (icon) icon.className = open ? 'fa fa-eye-slash' : 'fa fa-eye';
+            button.setAttribute('aria-pressed', open ? 'true' : 'false');
             return false;
         }
 
@@ -1356,6 +1407,7 @@
                         <asp:Panel ID="pnlActions" runat="server" Visible="true" CssClass="detail-section section-actions">
                             <div class="section-title">Actions</div>
                             <div class="acting-as">Acting as <%= ActingAsMarkup() %></div>
+                            <asp:Label ID="lblApprovalGate" runat="server" Visible="false" CssClass="approval-gate" />
                             <asp:Panel ID="pnlWorkActions" runat="server" CssClass="action-stack">
                                 <asp:Panel ID="pnlStatusAction" runat="server" CssClass="action-card action-card-focus">
                                     <div class="action-card-head">Status</div>
@@ -1546,21 +1598,46 @@
                                 <asp:Panel ID="pnlMailEmpty" runat="server" CssClass="mail-empty" Visible="false">
                                     <asp:Label ID="lblMailEmpty" runat="server" />
                                 </asp:Panel>
-                                <asp:Repeater ID="rptMail" runat="server">
+                                <asp:Repeater ID="rptMail" runat="server" OnItemCommand="rptMail_ItemCommand">
                                     <ItemTemplate>
                                         <div class="mail-card">
                                             <div class="mail-subject"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Subject"))) %></div>
                                             <div class="mail-meta">
                                                 <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("RecipientName"))) %>
+                                                &#183; Current address <%# System.Web.HttpUtility.HtmlEncode(MailAddress(Eval("CurrentAddress"))) %>
                                                 &#183; Queued address <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedAddress"))) %>
                                                 &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Status"))) %>
                                                 &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedOnText"))) %>
                                             </div>
                                             <div class="mail-extra mail-meta"><%# System.Web.HttpUtility.HtmlEncode(MailTiming(Eval("SentOnText"), Eval("ErrorMessage"))) %></div>
+                                            <div class="mail-tools">
+                                                <button type="button" class="mail-preview" onclick="return itsmToggleMailBody(this);" aria-label="Preview message" title="Preview message">
+                                                    <i class="fa fa-eye"></i>
+                                                </button>
+                                                <asp:LinkButton ID="btnPrepareResend" runat="server"
+                                                    CommandName="PrepareResend"
+                                                    CommandArgument='<%# Eval("Id") %>'
+                                                    CausesValidation="false"
+                                                    CssClass="btn btn-primary btn-sm">Resend</asp:LinkButton>
+                                            </div>
                                             <div class="mail-body"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("BodyText"))) %></div>
                                         </div>
                                     </ItemTemplate>
                                 </asp:Repeater>
+                                <asp:HiddenField ID="hfResendQueueId" runat="server" />
+                                <asp:Panel ID="pnlMailResend" runat="server" Visible="false" CssClass="mail-resend">
+                                    <div class="mail-subject"><asp:Label ID="lblResendSubject" runat="server" /></div>
+                                    <div class="mail-meta">To <asp:Label ID="lblResendTo" runat="server" /></div>
+                                    <p class="mail-meta">The current address is read from the employee record. Each copy is queued as its own notice. A hidden copy is not named on the other notices.</p>
+                                    <label for="<%= txtResendCc.ClientID %>">CC employee codes</label>
+                                    <asp:TextBox ID="txtResendCc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO001, AHO002" />
+                                    <label for="<%= txtResendBcc.ClientID %>">BCC employee codes</label>
+                                    <asp:TextBox ID="txtResendBcc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO003" />
+                                    <div class="mail-tools">
+                                        <asp:Button ID="btnSendResend" runat="server" Text="Queue resend" CssClass="btn btn-primary btn-sm" CausesValidation="false" OnClick="btnSendResend_Click" />
+                                        <asp:Button ID="btnCancelResend" runat="server" Text="Cancel" CssClass="btn btn-default btn-sm" CausesValidation="false" OnClick="btnCancelResend_Click" />
+                                    </div>
+                                </asp:Panel>
                             </div>
                         </div>
 

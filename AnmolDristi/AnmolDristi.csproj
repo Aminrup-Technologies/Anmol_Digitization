@@ -1630,6 +1630,7 @@
     <Compile Include="ITSM\BLL\TicketWorkflow.cs" />
     <Compile Include="ITSM\BLL\TicketActionPolicy.cs" />
     <Compile Include="ITSM\BLL\ItsmNotification.cs" />
+    <Compile Include="ITSM\BLL\ItsmMailResend.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationMessage.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationUrlRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationRecipientRules.cs" />

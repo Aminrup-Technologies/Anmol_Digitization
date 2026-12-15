@@ -147,6 +147,51 @@ VALUES
                 new SqlParameter("@Body", body ?? string.Empty));
         }
 
+        /// <summary>
+        /// Queues one copy of an already stored notice. Returns false when the
+        /// delivery rules skip it. Does not rebuild the message.
+        /// </summary>
+        public static bool TryEnqueueStored(
+            ItsmDbContext context,
+            int ticketId,
+            string employeeEmail,
+            string recipientName,
+            string subject,
+            string body,
+            ItsmNotificationAudience audience)
+        {
+            if (context == null || ticketId <= 0)
+            {
+                return false;
+            }
+
+            var delivered = ItsmNotificationRecipientRules.ResolveDeliveryAddress(
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.ModeSettingName],
+                audience,
+                employeeEmail,
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.TestRequesterSettingName],
+                ConfigurationManager.AppSettings[ItsmNotificationRecipientRules.TestExecutorSettingName]);
+            if (delivered == null || ReadOrigin() == null)
+            {
+                return false;
+            }
+
+            const string sql = @"
+INSERT INTO dbo.NotificationQueue
+    (FormSubmissionId, EscalationLevel, RecipientEmail, RecipientName, Subject, Body, NotificationType, Status, SourceModule)
+VALUES
+    (@FormSubmissionId, 0, @RecipientEmail, @RecipientName, @Subject, @Body, 'Email', 'Pending', 'ITSM')";
+
+            context.Database.ExecuteSqlCommand(
+                sql,
+                new SqlParameter("@FormSubmissionId", ticketId),
+                new SqlParameter("@RecipientEmail", delivered),
+                new SqlParameter("@RecipientName", (object)recipientName ?? DBNull.Value),
+                new SqlParameter("@Subject", subject ?? string.Empty),
+                new SqlParameter("@Body", body ?? string.Empty));
+            return true;
+        }
+
         internal static string ComposeBody(
             ItsmDbContext context,
             int ticketId,
