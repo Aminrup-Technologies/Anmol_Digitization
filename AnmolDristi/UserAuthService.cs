@@ -138,6 +138,55 @@ namespace AnmolDristi
             return row;
         }
 
+        /// <summary>
+        /// Active Company IT member, never signed in, and no password hash.
+        /// The employee code is the only accepted secret. A leftover legacy
+        /// password is cleared and does not open the portal.
+        /// </summary>
+        public DataRow TakeItTeamFirstVisit(string employeeCode, string password, out bool awaitingFirstVisit)
+        {
+            awaitingFirstVisit = false;
+            if (string.IsNullOrWhiteSpace(employeeCode) || string.IsNullOrEmpty(password))
+                return null;
+
+            string query = @"
+SELECT TOP 1 U.*
+FROM dbo.MST_UserMaster U
+INNER JOIN itsm.MST_CompanyItTeamMember M
+    ON M.EmployeeCode = U.EmployeeCode
+   AND M.IsActive = 1
+WHERE U.EmployeeCode = @EmployeeCode
+  AND U.EmployeeStatus = 'Active'
+  AND U.LastLoginDate IS NULL
+  AND (U.PasswordHash IS NULL OR LTRIM(RTRIM(U.PasswordHash)) = '')";
+            SqlParameter[] pram = { new SqlParameter("@EmployeeCode", employeeCode.Trim()) };
+            DataTable dt = dbcl.SPreturn_dt(query, pram);
+            if (dt == null || dt.Rows.Count == 0)
+                return null;
+
+            awaitingFirstVisit = true;
+            var row = dt.Rows[0];
+            var code = row["EmployeeCode"] == DBNull.Value ? string.Empty : row["EmployeeCode"].ToString().Trim();
+            if (code.Length == 0
+                || !string.Equals(code, employeeCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(code, password.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            string clear = @"
+UPDATE dbo.MST_UserMaster
+SET Password = NULL
+WHERE Id = @Id
+  AND LastLoginDate IS NULL
+  AND (PasswordHash IS NULL OR LTRIM(RTRIM(PasswordHash)) = '')";
+            SqlParameter[] clearParams = { new SqlParameter("@Id", row["Id"]) };
+            dbcl.ExecuteNonQuery(clear, clearParams);
+            if (row.Table.Columns.Contains("Password"))
+                row["Password"] = DBNull.Value;
+            return row;
+        }
+
         // Register new user (sets hash+salt)
         public int RegisterUser(string employeeCode, string fullName, string plainPassword)
         {

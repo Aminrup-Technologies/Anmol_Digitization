@@ -84,7 +84,7 @@
                                         <div class="col-md-8 col-sm-6 ">
                                             <asp:TextBox ID="txt_password" runat="server" class="form-control" placeholder="Enter your Password" TextMode="Password"></asp:TextBox>
                                             <asp:RequiredFieldValidator ID="RequiredFieldValidator2" runat="server" ErrorMessage="Required" ForeColor="Red" ControlToValidate="txt_password" ValidationGroup="vgLogin" Display="Dynamic"></asp:RequiredFieldValidator>
-                                            <p class="small text-muted mb-0">First visit: use your employee code as both the login id and the password. You will choose a password before the portal opens.</p>
+                                            <p class="small text-muted mb-0">IT team members who have not signed in yet: use your employee code as both the login id and the password. The first-time screen opens next.</p>
                                         </div>
                                     </div>
                                     <div>
@@ -117,7 +117,7 @@
 
                             <!-- PANEL 2.5: Self-Verification & Contact Update -->
                             <asp:Panel ID="pnlSelfVerify" runat="server" Visible="false">
-                                <h4>Verify Identity & Update Contact</h4>
+                                <h4>First Time Login</h4>
                                 <p class="text-danger small">To update your mobile/email, please verify your internal HR details.</p>
 
                                 <div class="form-group row">

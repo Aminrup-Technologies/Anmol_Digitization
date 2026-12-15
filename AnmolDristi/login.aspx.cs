@@ -167,12 +167,20 @@ namespace AnmolDristi
             }
 
             string workman = row["EmployeeCode"].ToString().Trim();
+            string fullName = row.Table.Columns.Contains("EmployeeName") && row["EmployeeName"] != DBNull.Value
+                ? row["EmployeeName"].ToString()
+                : string.Empty;
             Session["Reset_EmpCode"] = workman;
+            Session["FirstLoginSetup"] = "1";
             Session.Remove("Reset_OTP");
             Session.Remove("Reset_OTP_Expiry");
-            LogLoginInfo("First login accepted with employee code. Password setup required.", workman);
-            ShowLoginMessage("Employee code accepted. Choose a password that is not your employee code, then the portal will open.", false);
-            SwitchPanel(pnlSetPassword);
+            txtVerifyEmpCode.Text = workman;
+            txtVerifyEmpCode.ReadOnly = true;
+            lblFetchedEmpName.Text = string.IsNullOrWhiteSpace(fullName) ? string.Empty : "✔ " + fullName;
+            lblFetchedEmpName.CssClass = "small mt-1 d-block text-success font-weight-bold";
+            LogLoginInfo("First login accepted with employee code. Identity panel required.", workman);
+            ShowLoginMessage("Employee code accepted. Confirm your joining details to continue.", false);
+            SwitchPanel(pnlSelfVerify);
         }
 
         private void ProcessSignIn()
@@ -191,6 +199,22 @@ namespace AnmolDristi
             DataRow row = null;
             try
             {
+                bool awaitingFirstVisit;
+                DataRow firstVisit = auth.TakeItTeamFirstVisit(id, pass, out awaitingFirstVisit);
+                if (awaitingFirstVisit)
+                {
+                    if (firstVisit == null)
+                    {
+                        LogLoginWarn("IT team first visit refused.", id);
+                        ShowAlert("Unknown user or password.");
+                        txt_loginid.Text = string.Empty;
+                        return;
+                    }
+
+                    BeginFirstLogin(firstVisit, id);
+                    return;
+                }
+
                 row = auth.AuthenticateAndMigrateIfNeeded(id, pass);
             }
             catch (Exception exAuth)
@@ -1067,6 +1091,8 @@ namespace AnmolDristi
                 Session.Remove("Reset_OTP");
                 Session.Remove("Reset_EmpCode");
                 Session.Remove("Reset_OTP_Expiry");
+                Session.Remove("FirstLoginSetup");
+                txtVerifyEmpCode.ReadOnly = false;
                 ClearLoginMessage();
                 SwitchPanel(pnlLogin);
             });
@@ -1224,6 +1250,17 @@ namespace AnmolDristi
             }
 
             string empCode = txtVerifyEmpCode.Text.Trim();
+            if (string.Equals(Session["FirstLoginSetup"] as string, "1", StringComparison.Ordinal))
+            {
+                string lockedCode = Session["Reset_EmpCode"] as string;
+                if (string.IsNullOrEmpty(lockedCode)
+                    || !string.Equals(lockedCode, empCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowAlert("This first-time setup stays on the employee code you just entered.");
+                    return;
+                }
+            }
+
             string managerCodeInput = txtVerifyManagerCode.Text.Trim();
             string dojInput = txtVerifyDOB.Text.Trim(); // Date of Joining
             string newMobile = txtNewMobile.Text.Trim();
@@ -1656,6 +1693,7 @@ namespace AnmolDristi
                 Session.Remove("Reset_OTP");
                 Session.Remove("Reset_EmpCode");
                 Session.Remove("Reset_OTP_Expiry");
+                Session.Remove("FirstLoginSetup");
 
                 LogLoginInfo("Password reset completed. Auto sign-in starting.", empCode);
                 txt_loginid.Text = empCode;
