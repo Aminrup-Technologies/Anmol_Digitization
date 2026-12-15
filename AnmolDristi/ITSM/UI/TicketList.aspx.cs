@@ -66,6 +66,7 @@ namespace AnmolDristi.ITSM.UI
             else
             {
                 ApplyTabVisibility();
+                SetActiveTab(GetActiveTab());
             }
         }
 
@@ -320,27 +321,38 @@ namespace AnmolDristi.ITSM.UI
         private void SetActiveTab(string tab)
         {
             ViewState[VS_ACTIVE_TAB] = tab;
-            lnkMyQueue.CssClass = TabClass("MyQueue", tab);
-            lnkUnassigned.CssClass = TabClass("Unassigned", tab);
-            lnkAllOpen.CssClass = TabClass("AllOpen", tab);
-            lnkMyTickets.CssClass = TabClass("MyTickets", tab);
-            lnkClosed.CssClass = TabClass("Closed", tab);
-            lnkApprovals.CssClass = TabClass("Approvals", tab);
+            // The selected mark sits on the list item. The link must not carry
+            // "active": the shell treats that class as a menu state and the
+            // label washes out after the postback.
+            MarkTab(tabMyQueue, lnkMyQueue, "MyQueue", tab);
+            MarkTab(tabUnassigned, lnkUnassigned, "Unassigned", tab);
+            MarkTab(tabAllOpen, lnkAllOpen, "AllOpen", tab);
+            MarkTab(tabMyTickets, lnkMyTickets, "MyTickets", tab);
+            MarkTab(tabClosed, lnkClosed, "Closed", tab);
+            MarkTab(tabApprovals, lnkApprovals, "Approvals", tab);
             if (queueGridSection != null)
             {
                 queueGridSection.Attributes["class"] = "queue-section queue-section-grid section-" + tab;
             }
         }
 
-        private static string TabClass(string name, string active)
+        private static void MarkTab(
+            System.Web.UI.HtmlControls.HtmlGenericControl item,
+            System.Web.UI.WebControls.LinkButton link,
+            string name,
+            string active)
         {
-            var css = "queue-tab queue-tab-" + name;
-            if (name == active)
+            if (item != null)
             {
-                css += " active";
+                item.Attributes["class"] = name == active
+                    ? "queue-tab-" + name + " is-on"
+                    : "queue-tab-" + name;
             }
 
-            return css;
+            if (link != null)
+            {
+                link.CssClass = "queue-tab-link";
+            }
         }
 
         private string GetActiveTab()

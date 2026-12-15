@@ -75,16 +75,56 @@
             color: #495057;
             margin: 0 0 10px 0;
         }
-        .nav.nav-tabs > li > a.queue-tab.active {
+        /* Own bar, not .nav. The shell hides and recolours .nav links that carry "active". */
+        ul.queue-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            list-style: none;
+            margin: 0 0 4px;
+            padding: 0;
+            border-bottom: 1px solid #d5deea;
+        }
+        ul.queue-tabs > li { margin: 0; padding: 0; }
+        ul.queue-tabs > li > a,
+        ul.queue-tabs > li > a:link,
+        ul.queue-tabs > li > a:visited,
+        ul.queue-tabs > li > a:hover,
+        ul.queue-tabs > li > a:focus,
+        ul.queue-tabs > li > a:active {
+            display: inline-block;
+            padding: 8px 12px;
+            color: #1e293b !important;
+            background: #fff;
+            border: 1px solid transparent;
+            border-bottom: none;
+            border-radius: 4px 4px 0 0;
+            font-size: 13px !important;
+            font-weight: 600;
+            line-height: 18px;
+            text-decoration: none !important;
+            text-indent: 0 !important;
+            white-space: nowrap;
+            opacity: 1 !important;
+            visibility: visible !important;
+        }
+        ul.queue-tabs > li.is-on > a,
+        ul.queue-tabs > li.is-on > a:link,
+        ul.queue-tabs > li.is-on > a:visited,
+        ul.queue-tabs > li.is-on > a:hover,
+        ul.queue-tabs > li.is-on > a:focus,
+        ul.queue-tabs > li.is-on > a:active {
             border-top: 3px solid #2f6fed;
             background: #f4f8ff;
+            color: #0f172a !important;
             font-weight: 700;
         }
-        .nav.nav-tabs > li > a.queue-tab-Unassigned.active { border-top-color: #d97706; background: #fff8eb; }
-        .nav.nav-tabs > li > a.queue-tab-AllOpen.active { border-top-color: #0d9488; background: #f0fdfa; }
-        .nav.nav-tabs > li > a.queue-tab-MyTickets.active { border-top-color: #16a34a; background: #f0fdf4; }
-        .nav.nav-tabs > li > a.queue-tab-Closed.active { border-top-color: #334155; background: #f8fafc; }
-        .nav.nav-tabs > li > a.queue-tab-Approvals.active { border-top-color: #6f42c1; background: #f6f0ff; }
+        ul.queue-tabs > li.queue-tab-Unassigned.is-on > a { border-top-color: #d97706; background: #fff8eb; }
+        ul.queue-tabs > li.queue-tab-AllOpen.is-on > a { border-top-color: #0d9488; background: #f0fdfa; }
+        ul.queue-tabs > li.queue-tab-MyTickets.is-on > a { border-top-color: #16a34a; background: #f0fdf4; }
+        ul.queue-tabs > li.queue-tab-Closed.is-on > a { border-top-color: #334155; background: #f8fafc; }
+        ul.queue-tabs > li.queue-tab-Approvals.is-on > a { border-top-color: #6f42c1; background: #f6f0ff; }
+        .queue-tab-label { color: inherit !important; font-size: 13px !important; }
         .queue-count {
             display: inline-block;
             min-width: 18px;
@@ -92,16 +132,16 @@
             padding: 0 6px;
             border-radius: 999px;
             background: #e2e8f0;
-            color: #0f172a;
-            font-size: 11px;
+            color: #0f172a !important;
+            font-size: 11px !important;
             font-weight: 700;
             line-height: 18px;
             text-align: center;
             vertical-align: 1px;
         }
-        .nav.nav-tabs > li > a.queue-tab.active .queue-count {
+        ul.queue-tabs > li.is-on > a .queue-count {
             background: #0f172a;
-            color: #fff;
+            color: #fff !important;
         }
         .queue-section-grid.section-MyQueue { border-top-color: #2f6fed; }
         .queue-section-grid.section-Unassigned { border-top-color: #d97706; }
@@ -139,22 +179,13 @@
                 display: inline-block;
                 margin: 8px 0 0 0 !important;
             }
-            .nav.nav-tabs {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 4px;
-                border-bottom: 1px solid #ddd;
-            }
-            .nav.nav-tabs > li {
-                float: none;
-                margin-bottom: 0;
-            }
-            .nav.nav-tabs > li > a {
-                display: block;
+            ul.queue-tabs > li > a,
+            ul.queue-tabs > li > a:link,
+            ul.queue-tabs > li > a:visited,
+            ul.queue-tabs > li > a:hover,
+            ul.queue-tabs > li > a:focus {
                 padding: 8px 10px;
-                font-size: 12px;
-                white-space: nowrap;
-                border-radius: 4px 4px 0 0;
+                font-size: 12px !important;
             }
             .queue-filters {
                 flex-direction: column;
@@ -295,35 +326,35 @@
                              Approvals: visible when ITSM.Approval.View permission is granted.
                              Server-side visibility ensures tabs cannot be exposed via URL manipulation.
                              -->
-                        <ul class="nav nav-tabs" role="tablist">
-                            <li id="tabMyQueue" runat="server" visible="false" role="presentation" class="active">
-                                <asp:LinkButton ID="lnkMyQueue" runat="server" OnClick="lnkMyQueue_Click">
-                                    My Queue <span class="queue-count"><asp:Literal ID="litMyQueueCount" runat="server" Text="0" /></span>
+                        <ul class="queue-tabs" role="tablist">
+                            <li id="tabMyQueue" runat="server" visible="false" role="presentation">
+                                <asp:LinkButton ID="lnkMyQueue" runat="server" OnClick="lnkMyQueue_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">My Queue</span> <span class="queue-count"><asp:Literal ID="litMyQueueCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                             <li id="tabUnassigned" runat="server" role="presentation">
-                                <asp:LinkButton ID="lnkUnassigned" runat="server" OnClick="lnkUnassigned_Click">
-                                    Unassigned <span class="queue-count"><asp:Literal ID="litUnassignedCount" runat="server" Text="0" /></span>
+                                <asp:LinkButton ID="lnkUnassigned" runat="server" OnClick="lnkUnassigned_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">Unassigned</span> <span class="queue-count"><asp:Literal ID="litUnassignedCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                             <li id="tabAllOpen" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkAllOpen" runat="server" OnClick="lnkAllOpen_Click">
-                                    All Open <span class="queue-count"><asp:Literal ID="litAllOpenCount" runat="server" Text="0" /></span>
+                                <asp:LinkButton ID="lnkAllOpen" runat="server" OnClick="lnkAllOpen_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">All Open</span> <span class="queue-count"><asp:Literal ID="litAllOpenCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                             <li id="tabMyTickets" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkMyTickets" runat="server" OnClick="lnkMyTickets_Click">
-                                    My Tickets <span class="queue-count"><asp:Literal ID="litMyTicketsCount" runat="server" Text="0" /></span>
+                                <asp:LinkButton ID="lnkMyTickets" runat="server" OnClick="lnkMyTickets_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">My Tickets</span> <span class="queue-count"><asp:Literal ID="litMyTicketsCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                             <li id="tabClosed" runat="server" role="presentation">
-                                <asp:LinkButton ID="lnkClosed" runat="server" OnClick="lnkClosed_Click">
-                                    Closed <span class="queue-count"><asp:Literal ID="litClosedCount" runat="server" Text="0" /></span>
+                                <asp:LinkButton ID="lnkClosed" runat="server" OnClick="lnkClosed_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">Closed</span> <span class="queue-count"><asp:Literal ID="litClosedCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                             <li id="tabApprovals" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkApprovals" runat="server" OnClick="lnkApprovals_Click">
-                                    Pending Approvals <span class="queue-count"><asp:Literal ID="litApprovalsCount" runat="server" Text="0" /></span>
+                                <asp:LinkButton ID="lnkApprovals" runat="server" OnClick="lnkApprovals_Click" CssClass="queue-tab-link">
+                                    <span class="queue-tab-label">Pending Approvals</span> <span class="queue-count"><asp:Literal ID="litApprovalsCount" runat="server" Text="0" /></span>
                                 </asp:LinkButton>
                             </li>
                         </ul>
