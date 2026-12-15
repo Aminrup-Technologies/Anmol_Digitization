@@ -1,7 +1,7 @@
 // ========================================================================
 // When: 2026-12-15
-// What: One HTML notice laid out like the share sheet: navy header, eight
-//       fact cards, two turnaround clocks, then the request, resolution,
+// What: One HTML notice laid out like the share sheet: navy header, fact
+//       cards including Impact and Urgency, two turnaround clocks, then the request, resolution,
 //       approvals, public comments, audit table, and files.
 // Why:  The mail queue stores only the message. The same sections the
 //       sheet draws have to live in the body, from the ticket as it stood
@@ -169,6 +169,10 @@ namespace AnmolDristi.ITSM.BLL
             body.Append("&nbsp;");
             AppendPill(body, Shown(facts == null ? null : facts.PriorityName, "Priority"), PriorityColor(facts == null ? null : facts.PriorityName), "#ffffff");
             body.Append("&nbsp;");
+            AppendPill(body, "Impact " + Shown(facts == null ? null : facts.ImpactName, "—"), LevelBack(facts == null ? null : facts.ImpactName), LevelInk(facts == null ? null : facts.ImpactName));
+            body.Append("&nbsp;");
+            AppendPill(body, "Urgency " + Shown(facts == null ? null : facts.UrgencyName, "—"), LevelBack(facts == null ? null : facts.UrgencyName), LevelInk(facts == null ? null : facts.UrgencyName));
+            body.Append("&nbsp;");
             AppendPill(body, Shown(facts == null ? null : facts.RequestTypeName, "Request"), "#e2e8f0", "#0f172a");
             body.Append("</p>");
             body.Append("<p style=\"margin:12px 0 0;color:#ffffff;font-size:16px;line-height:1.35;\">").Append(Encode(title)).Append("</p>");
@@ -189,7 +193,8 @@ namespace AnmolDristi.ITSM.BLL
                 new[] { "Requester", Person(facts == null ? null : facts.RequesterName, facts == null ? null : facts.RequesterCode) },
                 new[] { "Assignee", facts != null && string.IsNullOrWhiteSpace(facts.AssigneeCode) ? "Unassigned" : Person(facts == null ? null : facts.AssigneeName, facts == null ? null : facts.AssigneeCode) },
                 new[] { "Category", Shown(facts == null ? null : facts.CategoryPath, "—") },
-                new[] { "Impact / Urgency", Slash(facts == null ? null : facts.ImpactName, facts == null ? null : facts.UrgencyName) },
+                new[] { "Impact", Shown(facts == null ? null : facts.ImpactName, "—") },
+                new[] { "Urgency", Shown(facts == null ? null : facts.UrgencyName, "—") },
                 new[] { "Opened", When(facts == null ? null : facts.CreatedOn) },
                 new[] { "Resolved", When(facts == null ? null : facts.ResolvedOn) },
                 new[] { "Closed", When(facts == null ? null : facts.ClosedOn) },
@@ -200,7 +205,7 @@ namespace AnmolDristi.ITSM.BLL
             for (var i = 0; i < cards.Length; i += 4)
             {
                 body.Append("<tr>");
-                for (var col = 0; col < 4; col++)
+                for (var col = 0; col < 4 && i + col < cards.Length; col++)
                 {
                     var card = cards[i + col];
                     body.Append("<td width=\"25%\" valign=\"top\" style=\"padding:6px;\">");
@@ -907,9 +912,37 @@ namespace AnmolDristi.ITSM.BLL
             return "#94a3b8";
         }
 
-        private static string Slash(string left, string right)
+        private static bool IsHigh(string value)
         {
-            return Shown(left, "—") + "  /  " + Shown(right, "—");
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            return value.IndexOf("high", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("critical", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("halted", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static string LevelBack(string value)
+        {
+            if (IsHigh(value))
+            {
+                return "#b91c1c";
+            }
+
+            if (!string.IsNullOrWhiteSpace(value)
+                && value.IndexOf("medium", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "#b45309";
+            }
+
+            return "#e2e8f0";
+        }
+
+        private static string LevelInk(string value)
+        {
+            return LevelBack(value) == "#e2e8f0" ? "#0f172a" : "#ffffff";
         }
 
         private static string Person(string name, string code)

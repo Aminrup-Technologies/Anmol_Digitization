@@ -173,7 +173,8 @@
         .tat-fact-warn { background: #fffbeb; }
         .tat-fact-warn dd { color: #b45309; }
         .badge-priority,
-        .badge-status {
+        .badge-status,
+        .badge-fact {
             display: inline-block;
             padding: 4px 10px;
             border-radius: 999px;
@@ -181,10 +182,54 @@
             font-weight: 700;
             letter-spacing: 0.01em;
         }
-        .badge-p1 { background: #dc2626; color: #fff; }
-        .badge-p2 { background: #ea580c; color: #fff; }
-        .badge-p3 { background: #facc15; color: #713f12; }
-        .badge-p4 { background: #16a34a; color: #fff; }
+        .badge-fact { background: #e2e8f0; color: #0f172a; }
+        .badge-fact-high { background: #b91c1c; color: #fff; }
+        .badge-fact-medium { background: #fbbf24; color: #451a03; }
+        .badge-p1 { background: #b91c1c; color: #fff; }
+        .badge-p2 { background: #c2410c; color: #fff; }
+        .badge-p3 { background: #fde047; color: #422006; }
+        .badge-p4 { background: #15803d; color: #fff; }
+        /* The shell paints every span in .x_title as #BDBDBD. These three
+           values have to win that rule or the words disappear on the pill. */
+        .x_title span.badge-priority,
+        .x_title span.badge-status,
+        .x_title span.badge-fact {
+            font-size: 13px;
+            line-height: 1.35;
+            padding: 5px 12px;
+            white-space: nowrap;
+        }
+        .x_title span.badge-priority { color: #0f172a; background: #e2e8f0; }
+        .x_title span.badge-fact { color: #0f172a; background: #e2e8f0; }
+        .x_title span.badge-fact-high { color: #fff; background: #b91c1c; }
+        .x_title span.badge-fact-medium { color: #451a03; background: #fbbf24; }
+        .x_title span.badge-p1 { color: #fff; background: #b91c1c; }
+        .x_title span.badge-p2 { color: #fff; background: #c2410c; }
+        .x_title span.badge-p3 { color: #422006; background: #fde047; }
+        .x_title span.badge-p4 { color: #fff; background: #15803d; }
+        .x_title span.badge-queue,
+        .x_title span.badge-progress,
+        .x_title span.badge-resolved,
+        .x_title span.badge-closed,
+        .x_title span.badge-hold,
+        .x_title span.badge-cancelled { color: #fff; }
+        .x_title span.badge-pending { color: #451a03; }
+        .ticket-levels {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: flex-end;
+        }
+        .meta-card-body .fact-value {
+            display: block;
+            font-size: 16px;
+            font-weight: 700;
+            line-height: 1.35;
+            color: #0f172a;
+        }
+        .meta-card-body .fact-high { color: #991b1b; }
+        .meta-card-body .fact-medium { color: #9a3412; }
         .badge-queue { background: #0e7490; color: #fff; }
         .badge-progress { background: #1d4ed8; color: #fff; }
         .badge-resolved { background: #6d28d9; color: #fff; }
@@ -670,8 +715,13 @@
         }
         .mail-count:empty { display: none; }
         body.chat-open .mail-toggle,
+        body.chat-open .export-toggle,
         body.mail-open .chat-toggle,
-        body.mail-open .mail-toggle { visibility: hidden; }
+        body.mail-open .mail-toggle,
+        body.mail-open .export-toggle,
+        body.export-open .chat-toggle,
+        body.export-open .mail-toggle,
+        body.export-open .export-toggle { visibility: hidden; }
         .mail-backdrop {
             display: none;
             position: fixed;
@@ -732,6 +782,69 @@
         .mail-meta { font-size: 11px; color: #64748b; margin-bottom: 6px; word-break: break-word; }
         .mail-extra:empty { display: none; }
         .mail-body { font-size: 13px; white-space: pre-wrap; word-break: break-word; color: #0f172a; }
+        .export-toggle {
+            position: fixed;
+            right: 0;
+            top: 264px;
+            z-index: 10050;
+            border: 0;
+            border-radius: 8px 0 0 8px;
+            background: #9a6b1f;
+            color: #fff;
+            padding: 10px 12px;
+            font-weight: 600;
+            box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.15);
+        }
+        .export-backdrop {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            z-index: 10040;
+            background: rgba(15, 23, 42, 0.25);
+        }
+        body.export-open .export-backdrop { display: block; }
+        .export-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            z-index: 10050;
+            display: flex;
+            flex-direction: column;
+            width: 400px;
+            max-width: 100%;
+            height: 100%;
+            background: #fff;
+            box-shadow: -8px 0 24px rgba(15, 23, 42, 0.18);
+            transform: translateX(100%);
+            transition: transform 220ms ease;
+        }
+        body.export-open .export-drawer { transform: translateX(0); }
+        .export-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 14px 16px;
+            background: #9a6b1f;
+            color: #fff;
+        }
+        .export-head h4 { margin: 0; font-size: 16px; color: #fff; }
+        .export-head p { margin: 2px 0 0; font-size: 12px; color: #f8ecd4; }
+        .export-close {
+            border: 0;
+            background: transparent;
+            color: #fff;
+            font-size: 22px;
+            line-height: 1;
+        }
+        .export-body { flex: 1; overflow-y: auto; padding: 16px; background: #f8fafc; }
+        .export-choice {
+            display: block;
+            width: 100%;
+            margin: 0 0 10px;
+            padding: 12px 14px;
+            text-align: left;
+        }
 
         /* Phone + phablet (covers 360×800, 390×844, 430×932) */
         @media (max-width: 767px) {
@@ -777,7 +890,8 @@
                 border-radius: 4px;
             }
             .chat-drawer,
-            .mail-drawer {
+            .mail-drawer,
+            .export-drawer {
                 width: 100%;
             }
             .chat-toggle {
@@ -787,6 +901,10 @@
             .mail-toggle {
                 top: auto;
                 bottom: 64px;
+            }
+            .export-toggle {
+                top: auto;
+                bottom: 112px;
             }
             .audit-table {
                 display: block;
@@ -802,7 +920,8 @@
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
             .chat-drawer,
-            .mail-drawer {
+            .mail-drawer,
+            .export-drawer {
                 width: 360px;
             }
             .attach-card {
@@ -861,12 +980,15 @@
             return false;
         }
 
+        function itsmSetDrawer(name, forceOpen) {
+            var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains(name));
+            document.body.classList.remove('chat-open', 'mail-open', 'export-open');
+            if (open) document.body.classList.add(name);
+            return open;
+        }
+
         function itsmToggleChat(forceOpen) {
-            var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains('chat-open'));
-            if (open) document.body.classList.remove('mail-open');
-            if (open) document.body.classList.add('chat-open');
-            else document.body.classList.remove('chat-open');
-            if (open) {
+            if (itsmSetDrawer('chat-open', forceOpen)) {
                 var thread = document.getElementById('itsmChatThread');
                 if (thread) thread.scrollTop = thread.scrollHeight;
             }
@@ -874,10 +996,12 @@
         }
 
         function itsmToggleMail(forceOpen) {
-            var open = forceOpen === true || (forceOpen !== false && !document.body.classList.contains('mail-open'));
-            if (open) document.body.classList.remove('chat-open');
-            if (open) document.body.classList.add('mail-open');
-            else document.body.classList.remove('mail-open');
+            itsmSetDrawer('mail-open', forceOpen);
+            return false;
+        }
+
+        function itsmToggleExport(forceOpen) {
+            itsmSetDrawer('export-open', forceOpen);
             return false;
         }
 
@@ -980,7 +1104,7 @@
                 if (!head || !body) continue;
                 label = head.textContent.trim();
                 value = body.textContent.trim();
-                if (label === 'Impact / Urgency' && /high|critical|halted/i.test(value)) {
+                if ((label === 'Impact' || label === 'Urgency') && /high|critical|halted/i.test(value)) {
                     cards[i].classList.add('meta-focus-alert');
                 }
                 if (label === 'Assignee' && actingName && value.indexOf(actingName) !== -1) {
@@ -1051,10 +1175,12 @@
                                 <asp:Label ID="lblTicketNumber" runat="server" />
                             </span>
                             <asp:Label ID="lblStatusBadge" runat="server" CssClass="badge-status"
-                                Style="margin-left: 8px; font-size: 12px;" />
+                                Style="margin-left: 8px;" />
                         </div>
-                        <div>
+                        <div class="ticket-levels">
                             <asp:Label ID="lblPriorityBadge" runat="server" CssClass="badge-priority" />
+                            <asp:Label ID="lblImpactBadge" runat="server" CssClass="badge-fact" />
+                            <asp:Label ID="lblUrgencyBadge" runat="server" CssClass="badge-fact" />
                         </div>
                     </div>
                     <div class="clearfix"></div>
@@ -1070,22 +1196,6 @@
 
                     <!-- Ticket Content -->
                     <asp:Panel ID="pnlTicketContent" runat="server" Visible="false">
-
-                        <div style="margin: 0 0 14px;">
-                            <asp:LinkButton ID="btnExportPng" runat="server"
-                                CssClass="btn btn-default btn-sm" CausesValidation="false"
-                                OnClick="btnExportPng_Click">
-                                <i class="fa fa-file-image-o"></i> Export PNG
-                            </asp:LinkButton>
-                            <asp:LinkButton ID="btnExportPdf" runat="server"
-                                CssClass="btn btn-default btn-sm" CausesValidation="false"
-                                Style="margin-left: 8px;" OnClick="btnExportPdf_Click">
-                                <i class="fa fa-file-pdf-o"></i> Export PDF
-                            </asp:LinkButton>
-                            <span style="margin-left: 10px; color: #64748b; font-size: 12px;">
-                                Shareable sheet with the TAT clocks. Internal notes and mail addresses are left out.
-                            </span>
-                        </div>
 
                         <div class="ticket-meta">
                             <div class="meta-card">
@@ -1125,9 +1235,15 @@
                                 </div>
                             </div>
                             <div class="meta-card">
-                                <div class="meta-card-head">Impact / Urgency</div>
+                                <div class="meta-card-head">Impact</div>
                                 <div class="meta-card-body">
-                                    <asp:Label ID="lblImpactUrgency" runat="server" />
+                                    <asp:Label ID="lblImpactUrgency" runat="server" CssClass="fact-value" />
+                                </div>
+                            </div>
+                            <div class="meta-card">
+                                <div class="meta-card-head">Urgency</div>
+                                <div class="meta-card-body">
+                                    <asp:Label ID="lblUrgency" runat="server" CssClass="fact-value" />
                                 </div>
                             </div>
                             <div class="meta-card">
@@ -1358,6 +1474,9 @@
                             <i class="fa fa-envelope"></i> Mail
                             <asp:Label ID="lblMailCount" runat="server" CssClass="mail-count" />
                         </button>
+                        <button type="button" class="export-toggle" onclick="return itsmToggleExport();">
+                            <i class="fa fa-download"></i> Export
+                        </button>
                         <div class="chat-backdrop" onclick="return itsmToggleChat(false);"></div>
                         <div class="chat-drawer">
                             <div class="chat-head">
@@ -1425,6 +1544,29 @@
                                         </div>
                                     </ItemTemplate>
                                 </asp:Repeater>
+                            </div>
+                        </div>
+
+                        <div class="export-backdrop" onclick="return itsmToggleExport(false);"></div>
+                        <div class="export-drawer">
+                            <div class="export-head">
+                                <div>
+                                    <h4>Export</h4>
+                                    <p>Shareable sheet with the TAT clocks. Internal notes and mail addresses are left out.</p>
+                                </div>
+                                <button type="button" class="export-close" onclick="return itsmToggleExport(false);" aria-label="Close export">&times;</button>
+                            </div>
+                            <div class="export-body">
+                                <asp:LinkButton ID="btnExportPng" runat="server"
+                                    CssClass="btn btn-default export-choice" CausesValidation="false"
+                                    OnClick="btnExportPng_Click">
+                                    <i class="fa fa-file-image-o"></i> Export PNG
+                                </asp:LinkButton>
+                                <asp:LinkButton ID="btnExportPdf" runat="server"
+                                    CssClass="btn btn-default export-choice" CausesValidation="false"
+                                    OnClick="btnExportPdf_Click">
+                                    <i class="fa fa-file-pdf-o"></i> Export PDF
+                                </asp:LinkButton>
                             </div>
                         </div>
 

@@ -21,6 +21,10 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblPriorityBadge;
 
+        protected global::System.Web.UI.WebControls.Label lblImpactBadge;
+
+        protected global::System.Web.UI.WebControls.Label lblUrgencyBadge;
+
         protected global::System.Web.UI.WebControls.Label lblMessage;
 
         protected global::System.Web.UI.WebControls.Panel pnlNotFound;
@@ -44,6 +48,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Label lblBranch;
 
         protected global::System.Web.UI.WebControls.Label lblImpactUrgency;
+
+        protected global::System.Web.UI.WebControls.Label lblUrgency;
 
         protected global::System.Web.UI.WebControls.Label lblCreatedOn;
         protected global::System.Web.UI.WebControls.Literal litClosureClock;

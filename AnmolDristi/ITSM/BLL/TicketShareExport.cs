@@ -251,6 +251,8 @@ namespace AnmolDristi.ITSM.BLL
                 var pills = Margin;
                 pills = DrawPill(pills, 78, Shown(ticket.StatusName, "Status"), StatusColor(ticket.StatusName), Color.White);
                 pills = DrawPill(pills + 8, 78, Shown(ticket.PriorityName, "Priority"), PriorityColor(ticket.PriorityName), Color.White);
+                pills = DrawPill(pills + 8, 78, "Impact " + Shown(ticket.ImpactName, "—"), LevelBack(ticket.ImpactName), LevelInk(ticket.ImpactName));
+                pills = DrawPill(pills + 8, 78, "Urgency " + Shown(ticket.UrgencyName, "—"), LevelBack(ticket.UrgencyName), LevelInk(ticket.UrgencyName));
                 DrawPill(pills + 8, 78, Shown(ticket.RequestTypeName, "Request"), Color.FromArgb(226, 232, 240), Color.FromArgb(15, 23, 42));
                 _g.DrawString(title, _titleFont, Brushes.White, new RectangleF(Margin, 112, Width - 280, titleSize.Height));
                 var opened = "Opened " + When(ticket.CreatedOn);
@@ -266,7 +268,8 @@ namespace AnmolDristi.ITSM.BLL
                     new[] { "Requester", Person(ticket.RequesterName, ticket.RequesterCode) },
                     new[] { "Assignee", string.IsNullOrWhiteSpace(ticket.AssigneeCode) ? "Unassigned" : Person(ticket.AssigneeName, ticket.AssigneeCode) },
                     new[] { "Category", Category(ticket) },
-                    new[] { "Impact / Urgency", Slash(ticket.ImpactName, ticket.UrgencyName) },
+                    new[] { "Impact", Shown(ticket.ImpactName, "—") },
+                    new[] { "Urgency", Shown(ticket.UrgencyName, "—") },
                     new[] { "Opened", When(ticket.CreatedOn) },
                     new[] { "Resolved", When(ticket.ResolvedOn) },
                     new[] { "Closed", When(ticket.ClosedOn) },
@@ -285,7 +288,8 @@ namespace AnmolDristi.ITSM.BLL
                     DrawCard(x, y, cardW, cardH, cards[i][0], cards[i][1]);
                 }
 
-                return _y + (2 * cardH) + gap;
+                var rows = (cards.Length + 3) / 4;
+                return _y + (rows * cardH) + ((rows - 1) * gap);
             }
 
             private int DrawClocks(
@@ -1209,9 +1213,42 @@ namespace AnmolDristi.ITSM.BLL
             return label.Length == 0 ? "—" : label;
         }
 
-        private static string Slash(string left, string right)
+        private static bool IsHigh(string value)
         {
-            return Shown(left, "—") + "  /  " + Shown(right, "—");
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            return value.IndexOf("high", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("critical", StringComparison.OrdinalIgnoreCase) >= 0
+                || value.IndexOf("halted", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool IsMedium(string value)
+        {
+            return !string.IsNullOrWhiteSpace(value)
+                && value.IndexOf("medium", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static Color LevelBack(string value)
+        {
+            if (IsHigh(value))
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            if (IsMedium(value))
+            {
+                return Color.FromArgb(180, 83, 9);
+            }
+
+            return Color.FromArgb(226, 232, 240);
+        }
+
+        private static Color LevelInk(string value)
+        {
+            return IsHigh(value) || IsMedium(value) ? Color.White : Color.FromArgb(15, 23, 42);
         }
 
         private static string When(DateTime value)

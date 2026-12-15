@@ -351,7 +351,14 @@ namespace AnmolDristi.ITSM.UI
                 + (string.IsNullOrEmpty(dto.SubCategoryName) ? "" : " > " + Enc(dto.SubCategoryName))
                 + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + Enc(dto.ItemName));
             lblBranch.Text = Enc(dto.BranchName);
-            lblImpactUrgency.Text = Enc(dto.ImpactName) + " / " + Enc(dto.UrgencyName);
+            lblImpactBadge.Text = "Impact " + Enc(Fact(dto.ImpactName));
+            lblImpactBadge.CssClass = FactClass(dto.ImpactName);
+            lblUrgencyBadge.Text = "Urgency " + Enc(Fact(dto.UrgencyName));
+            lblUrgencyBadge.CssClass = FactClass(dto.UrgencyName);
+            lblImpactUrgency.Text = Enc(Fact(dto.ImpactName));
+            lblImpactUrgency.CssClass = "fact-value fact-" + FactTone(dto.ImpactName);
+            lblUrgency.Text = Enc(Fact(dto.UrgencyName));
+            lblUrgency.CssClass = "fact-value fact-" + FactTone(dto.UrgencyName);
             lblCreatedOn.Text = dto.CreatedOn.ToString("dd-MMM-yyyy HH:mm");
             BindSlaClocks(dto.Id, dto.CompanyId, dto.CreatedOn, dto.StatusName, dto.AuditHistory);
             lblDescription.Text = Enc(string.IsNullOrEmpty(dto.Description)
@@ -372,6 +379,7 @@ namespace AnmolDristi.ITSM.UI
             lblStatusBadge.Text = Enc(dto.StatusName);
             lblStatusBadge.CssClass = StatusCss(dto.StatusName);
             lblPriorityBadge.Text = Enc(dto.PriorityName);
+            lblPriorityBadge.CssClass = PriorityCss(dto.PriorityName);
             hfStatusName.Value = dto.StatusName ?? string.Empty;
 
             if (dto.CsatScore.HasValue)
@@ -577,6 +585,60 @@ namespace AnmolDristi.ITSM.UI
         private static string Enc(string value)
         {
             return System.Web.HttpUtility.HtmlEncode(value ?? string.Empty);
+        }
+
+        private static string Fact(string value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? "—" : value.Trim();
+        }
+
+        private static string FactTone(string value)
+        {
+            var text = value ?? string.Empty;
+            if (text.IndexOf("high", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("critical", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf("halted", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "high";
+            }
+
+            if (text.IndexOf("medium", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return "medium";
+            }
+
+            return "low";
+        }
+
+        private static string FactClass(string value)
+        {
+            return "badge-fact badge-fact-" + FactTone(value);
+        }
+
+        private static string PriorityCss(string priorityName)
+        {
+            var text = priorityName ?? string.Empty;
+            if (text.StartsWith("P1", StringComparison.OrdinalIgnoreCase))
+            {
+                return "badge-priority badge-p1";
+            }
+
+            if (text.StartsWith("P2", StringComparison.OrdinalIgnoreCase))
+            {
+                return "badge-priority badge-p2";
+            }
+
+            if (text.StartsWith("P3", StringComparison.OrdinalIgnoreCase))
+            {
+                return "badge-priority badge-p3";
+            }
+
+            if (text.StartsWith("P4", StringComparison.OrdinalIgnoreCase))
+            {
+                return "badge-priority badge-p4";
+            }
+
+            return "badge-priority";
         }
 
         private static string StatusCss(string statusName)
