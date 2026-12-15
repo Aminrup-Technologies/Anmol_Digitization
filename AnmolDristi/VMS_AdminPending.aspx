@@ -19,8 +19,9 @@
         .badge-pending { background-color: #f0ad4e; }
         .badge-approved { background-color: #1ABB9C; }
         .badge-rejected { background-color: #d9534f; }
-        .out-day { margin-bottom: 8px; }
-        .out-day-label { display: block; color: #73879C; font-size: 11px; line-height: 1.3; margin-bottom: 2px; }
+        .out-day, .in-day { margin-bottom: 8px; }
+        .out-day-label, .in-day-label { display: block; color: #73879C; font-size: 11px; line-height: 1.3; margin-bottom: 2px; }
+        .day-time-suggest { margin-top: 4px; text-align: center; }
     </style>
 </asp:Content>
 
@@ -140,7 +141,13 @@
                                                 <asp:DropDownList ID="ddlBranchFilter" runat="server" CssClass="form-control" AutoPostBack="true" OnSelectedIndexChanged="ddlBranchFilter_SelectedIndexChanged"></asp:DropDownList>
                                             </div>
                                             <div class="col-md-8 text-right" style="padding-top: 25px;">
-                                                <span class="text-danger"><i class="fa fa-bolt"></i><strong>Auto-Save Active:</strong> Type audit reason first, then change time.</span>
+                                                <asp:LinkButton ID="btnBackflushExpired" runat="server" CssClass="btn btn-warning btn-sm"
+                                                    OnClick="btnBackflushExpired_Click"
+                                                    OnClientClick="return confirm('Nightly backflush: past days with In get Out at 23:59; past days with neither In nor Out become NoShow; expired parents close using existing Out / ValidUpto. Still-valid future days stay open.');"
+                                                    ToolTip="Close expired open visits with original timestamps">
+                                                    <i class="fa fa-history"></i> Backflush Expired (Nightly)
+                                                </asp:LinkButton>
+                                                <span class="text-danger" style="margin-left: 12px;"><i class="fa fa-bolt"></i><strong>Auto-Save Active:</strong> Type audit reason first, then change time.</span>
                                             </div>
                                         </div>
 
@@ -196,10 +203,20 @@
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
-                                                    <asp:TemplateField HeaderText="In-Time" ItemStyle-Width="150px">
+                                                    <asp:TemplateField HeaderText="In-Time" ItemStyle-Width="170px">
                                                         <ItemTemplate>
+                                                            <asp:Repeater ID="rptInDays" runat="server" Visible="false" OnItemDataBound="rptInDays_ItemDataBound">
+                                                                <ItemTemplate>
+                                                                    <div class="in-day">
+                                                                        <asp:Label ID="lblInDay" runat="server" CssClass="in-day-label" />
+                                                                        <asp:HiddenField ID="hfVisitDate" runat="server" />
+                                                                        <asp:TextBox ID="txtDayInTime" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" CssClass="form-control input-sm" />
+                                                                        <asp:Literal ID="litInSuggest" runat="server" />
+                                                                    </div>
+                                                                </ItemTemplate>
+                                                            </asp:Repeater>
                                                             <asp:TextBox ID="txtInTime" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" Text='<%# Eval("ActualInTime") != DBNull.Value ? Convert.ToDateTime(Eval("ActualInTime")).ToString("yyyy-MM-ddTHH:mm") : "" %>' CssClass="form-control input-sm"></asp:TextBox>
-                                                            <%# RenderTimeSuggestion("IN", Eval("ActualInTime"), Eval("CreatedDate"), Eval("ApprovedOn"), Eval("ActualInTime")) %>
+                                                            <%# RenderGateInSuggestion(Eval("LogID"), Eval("ScheduleType"), Eval("ActualInTime"), Eval("CreatedDate"), Eval("ApprovedOn")) %>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
 
@@ -211,6 +228,7 @@
                                                                         <asp:Label ID="lblOutDay" runat="server" CssClass="out-day-label" />
                                                                         <asp:HiddenField ID="hfVisitDate" runat="server" />
                                                                         <asp:TextBox ID="txtDayOutTime" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" CssClass="form-control input-sm" />
+                                                                        <asp:Literal ID="litOutSuggest" runat="server" />
                                                                     </div>
                                                                 </ItemTemplate>
                                                             </asp:Repeater>
@@ -284,10 +302,11 @@
 
     <script type="text/javascript">
         function applySmartTime(element, isoValue) {
-            var container = element.closest('td');
-            var inputBox = container.querySelector('input[type="datetime-local"]');
+            var dayBox = element.closest('.in-day, .out-day');
+            var container = dayBox || element.closest('td');
+            var inputBox = container ? container.querySelector('input[type="datetime-local"]') : null;
 
-            if (inputBox) {
+            if (inputBox && !inputBox.disabled) {
                 inputBox.value = isoValue;
                 inputBox.style.backgroundColor = "#e0f7fa";
                 setTimeout(function () { inputBox.style.backgroundColor = ""; }, 1000);

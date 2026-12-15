@@ -63,6 +63,47 @@ namespace AnmolDristi
             KeepTabActive("tabGateOverride");
         }
 
+        /// <summary>
+        /// Nightly-style backflush: close expired open visits using ValidUpto / existing Out.
+        /// </summary>
+        protected void btnBackflushExpired_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                ExpiredVisitBackflushResult result = _visitorManagementRepository.BackflushExpiredOpenVisits(
+                    asOf: DateTime.Now,
+                    actor: "NIGHTLY_BACKFLUSH");
+
+                if (result.ClosedCount > 0 || result.DaysMarkedNoShow > 0 || result.DaysForcedOut > 0)
+                {
+                    lblMessage.ForeColor = Color.Green;
+                    lblMessage.Text =
+                        $"<i class='fa fa-check-circle'></i> Nightly backflush: parents closed {result.ClosedCount}; " +
+                        $"days Out@23:59 {result.DaysForcedOut}; days NoShow {result.DaysMarkedNoShow}" +
+                        (result.SkippedCount > 0 ? $" ({result.SkippedCount} skipped)." : ".");
+                }
+                else if (result.CandidateCount == 0)
+                {
+                    lblMessage.ForeColor = Color.DarkGoldenrod;
+                    lblMessage.Text = "<i class='fa fa-info-circle'></i> No expired visits/days to backflush.";
+                }
+                else
+                {
+                    lblMessage.ForeColor = Color.Red;
+                    lblMessage.Text =
+                        $"<i class='fa fa-exclamation-triangle'></i> Backflush found {result.CandidateCount} candidate(s) but changed none.";
+                }
+            }
+            catch (Exception ex)
+            {
+                lblMessage.ForeColor = Color.Red;
+                lblMessage.Text = $"<i class='fa fa-exclamation-triangle'></i> Backflush failed: {ex.Message}";
+            }
+
+            BindAllGrids();
+            KeepTabActive("tabGateOverride");
+        }
+
         private void BindAllGrids()
         {
             string branchFilter = ddlBranchFilter.SelectedValue;
@@ -415,7 +456,7 @@ namespace AnmolDristi
             if (e.Row.RowType == DataControlRowType.DataRow)
             {
                 BindScheduleCell(e.Row, "Approved");
-                BindOutTimeCell(e.Row);
+                BindMultiDayAttendanceCells(e.Row);
 
                 int currentRowLogId = Convert.ToInt32(gvAdminGateOverride.DataKeys[e.Row.RowIndex].Values["LogID"]);
 
@@ -432,20 +473,23 @@ namespace AnmolDristi
         }
 
         /// <summary>
-        /// Multi-day Out-Time is bound to each already-loaded VisitDayLog.
-        /// Single-day and visits with no day rows keep the parent textbox.
+        /// Multi-day In/Out are bound per VisitDayLog: show recorded times when present;
+        /// otherwise blank with tentative suggestions. Single-day keeps parent textboxes.
         /// </summary>
-        private void BindOutTimeCell(GridViewRow row)
+        private void BindMultiDayAttendanceCells(GridViewRow row)
         {
+            TextBox txtInTime = row.FindControl("txtInTime") as TextBox;
             TextBox txtOutTime = row.FindControl("txtOutTime") as TextBox;
+            Repeater rptInDays = row.FindControl("rptInDays") as Repeater;
             Repeater rptOutDays = row.FindControl("rptOutDays") as Repeater;
-            if (txtOutTime == null || rptOutDays == null)
+            if (txtInTime == null || txtOutTime == null || rptInDays == null || rptOutDays == null)
                 return;
 
             object logIdObj = DataBinder.Eval(row.DataItem, "LogID");
             object scheduleType = DataBinder.Eval(row.DataItem, "ScheduleType");
             if (!IsMultiDayGateRow(logIdObj, scheduleType))
             {
+                rptInDays.Visible = false;
                 rptOutDays.Visible = false;
                 return;
             }
@@ -455,18 +499,72 @@ namespace AnmolDristi
             if (_dayLogsByVisit != null)
                 _dayLogsByVisit.TryGetValue(logId, out days);
 
+            txtInTime.Visible = false;
+            txtInTime.Enabled = false;
+            txtInTime.Text = string.Empty;
             txtOutTime.Visible = false;
             txtOutTime.Enabled = false;
             txtOutTime.Text = string.Empty;
+
             if (days == null || days.Count == 0)
             {
+                rptInDays.Visible = false;
                 rptOutDays.Visible = false;
                 return;
             }
 
+            rptInDays.Visible = true;
+            rptInDays.DataSource = days;
+            rptInDays.DataBind();
             rptOutDays.Visible = true;
             rptOutDays.DataSource = days;
             rptOutDays.DataBind();
+        }
+
+        protected void rptInDays_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item && e.Item.ItemType != ListItemType.AlternatingItem)
+                return;
+
+            VisitDayLogInfo day = e.Item.DataItem as VisitDayLogInfo;
+            Label lblInDay = e.Item.FindControl("lblInDay") as Label;
+            HiddenField hfVisitDate = e.Item.FindControl("hfVisitDate") as HiddenField;
+            TextBox txtDayInTime = e.Item.FindControl("txtDayInTime") as TextBox;
+            Literal litInSuggest = e.Item.FindControl("litInSuggest") as Literal;
+            if (day == null || lblInDay == null || hfVisitDate == null || txtDayInTime == null)
+                return;
+
+            GridViewRow row = FindGridRow(e.Item);
+            int logId = 0;
+            if (row != null && row.DataItem != null)
+                logId = Convert.ToInt32(DataBinder.Eval(row.DataItem, "LogID"));
+
+            string status = FormatDayAttendanceStatus(day);
+            lblInDay.Text = day.VisitDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) + " · " + status;
+            hfVisitDate.Value = day.VisitDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+            bool hasIn = day.ActualInTime.HasValue;
+            bool editable = IsDayInTimeEditable(day, logId);
+            txtDayInTime.Enabled = editable;
+            txtDayInTime.Text = hasIn
+                ? FormatDateTimeLocalValue(day.ActualInTime.Value)
+                : string.Empty;
+            txtDayInTime.ToolTip = hasIn
+                ? (editable ? "In-Time for this visit day" : "Recorded In-Time for this visit day")
+                : (editable
+                    ? "Set In-Time for this visit day"
+                    : "In-Time is available only for approved Scheduled days");
+
+            string dayToken = hfVisitDate.Value;
+            txtDayInTime.Attributes["min"] = dayToken + "T00:00";
+            txtDayInTime.Attributes["max"] = dayToken + "T23:59";
+
+            if (litInSuggest != null)
+            {
+                litInSuggest.Text = !hasIn && ShouldSuggestDayTimes(day)
+                    ? RenderDayTimeSuggestionHtml("IN", SuggestDayInTime(day))
+                    : string.Empty;
+            }
         }
 
         protected void rptOutDays_ItemDataBound(object sender, RepeaterItemEventArgs e)
@@ -478,6 +576,7 @@ namespace AnmolDristi
             Label lblOutDay = e.Item.FindControl("lblOutDay") as Label;
             HiddenField hfVisitDate = e.Item.FindControl("hfVisitDate") as HiddenField;
             TextBox txtDayOutTime = e.Item.FindControl("txtDayOutTime") as TextBox;
+            Literal litOutSuggest = e.Item.FindControl("litOutSuggest") as Literal;
             if (day == null || lblOutDay == null || hfVisitDate == null || txtDayOutTime == null)
                 return;
 
@@ -486,26 +585,112 @@ namespace AnmolDristi
             if (row != null && row.DataItem != null)
                 logId = Convert.ToInt32(DataBinder.Eval(row.DataItem, "LogID"));
 
-            string status = !day.IsDayApproved
-                ? "Not approved"
-                : (string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim());
+            string status = FormatDayAttendanceStatus(day);
             lblOutDay.Text = day.VisitDate.ToString("dd MMM yyyy", CultureInfo.InvariantCulture) + " · " + status;
             hfVisitDate.Value = day.VisitDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
+            bool hasOut = day.ActualOutTime.HasValue;
             bool eligible = IsDayOutTimeEditable(day, logId);
             txtDayOutTime.Enabled = eligible;
-            txtDayOutTime.Text = eligible && day.ActualOutTime.HasValue && day.ActualOutTime.Value.Date == day.VisitDate.Date
-                ? day.ActualOutTime.Value.ToString("yyyy-MM-ddTHH:mm")
+            txtDayOutTime.Text = hasOut
+                ? FormatDateTimeLocalValue(day.ActualOutTime.Value)
                 : string.Empty;
-            txtDayOutTime.ToolTip = eligible
-                ? "Out-Time for this visit day"
-                : "Out-Time correction is available only when this day is approved and Checked-In";
-            if (!eligible)
-                return;
+            txtDayOutTime.ToolTip = hasOut
+                ? (eligible ? "Out-Time for this visit day" : "Recorded Out-Time for this visit day")
+                : (eligible
+                    ? "Out-Time for this visit day"
+                    : "Out-Time correction is available only when this day is approved and Checked-In");
 
             string dayToken = hfVisitDate.Value;
             txtDayOutTime.Attributes["min"] = dayToken + "T00:00";
             txtDayOutTime.Attributes["max"] = dayToken + "T23:59";
+
+            if (litOutSuggest != null)
+            {
+                // Out chips only when In exists (or Out is editable) so applySmartTime can write the field.
+                litOutSuggest.Text = !hasOut && ShouldSuggestDayTimes(day) && (day.ActualInTime.HasValue || eligible)
+                    ? RenderDayTimeSuggestionHtml("OUT", SuggestDayOutTime(day))
+                    : string.Empty;
+            }
+        }
+
+        private static string FormatDayAttendanceStatus(VisitDayLogInfo day)
+        {
+            if (day == null || !day.IsDayApproved)
+                return "Not approved";
+            return string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim();
+        }
+
+        private static bool ShouldSuggestDayTimes(VisitDayLogInfo day)
+        {
+            // Tentative chips for any approved day that still has a blank In/Out field.
+            return day != null && day.IsDayApproved;
+        }
+
+        private static DateTime SuggestDayInTime(VisitDayLogInfo day)
+        {
+            DateTime suggested = day.DayValidFrom;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.Add(day.DayValidFrom.TimeOfDay);
+            if (suggested > DateTime.Now)
+                suggested = DateTime.Now;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.AddHours(9);
+            return suggested;
+        }
+
+        private static DateTime SuggestDayOutTime(VisitDayLogInfo day)
+        {
+            DateTime suggested;
+            if (day.ActualInTime.HasValue)
+                suggested = day.ActualInTime.Value.AddHours(1);
+            else
+            {
+                suggested = day.DayValidUpto;
+                if (suggested.Date != day.VisitDate.Date)
+                    suggested = day.VisitDate.Date.Add(day.DayValidUpto.TimeOfDay);
+            }
+
+            if (suggested > DateTime.Now)
+                suggested = DateTime.Now;
+            if (day.ActualInTime.HasValue && suggested < day.ActualInTime.Value)
+                suggested = day.ActualInTime.Value;
+            if (suggested.Date != day.VisitDate.Date)
+                suggested = day.VisitDate.Date.AddHours(18);
+            return suggested;
+        }
+
+        private static string FormatDateTimeLocalValue(DateTime value)
+        {
+            return value.ToString("yyyy-MM-dd'T'HH':'mm", CultureInfo.InvariantCulture);
+        }
+
+        private static string RenderDayTimeSuggestionHtml(string fieldType, DateTime suggestedTime)
+        {
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "<div class='day-time-suggest'><span class='label label-info' style='cursor:pointer; display:inline-block; padding:5px 8px;' onclick=\"applySmartTime(this, '{0}')\" title='Tentative {1}'><i class='fa fa-magic'></i> {2}</span></div>",
+                FormatDateTimeLocalValue(suggestedTime),
+                fieldType,
+                suggestedTime.ToString("dd MMM, HH:mm", CultureInfo.InvariantCulture));
+        }
+
+        private static bool IsDayInTimeEditable(VisitDayLogInfo day, int logId)
+        {
+            if (day == null
+                || logId <= 0
+                || day.DayLogId <= 0
+                || day.LogId != logId
+                || day.VisitDate.Date == DateTime.MinValue.Date
+                || !day.IsDayApproved
+                || day.ActualInTime.HasValue)
+            {
+                return false;
+            }
+
+            string status = string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim();
+            return string.Equals(status, "Scheduled", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "NoShow", StringComparison.OrdinalIgnoreCase);
         }
 
         private static bool IsDayOutTimeEditable(VisitDayLogInfo day, int logId)
@@ -518,6 +703,20 @@ namespace AnmolDristi
                 && day.IsDayApproved
                 && string.Equals(day.VisitStatus, "Checked-In", StringComparison.OrdinalIgnoreCase)
                 && day.ActualInTime.HasValue;
+        }
+
+        private static bool PostedInTimeMatchesVisitDay(TextBox txtDayInTime, DateTime newTime)
+        {
+            HiddenField hfVisitDate = txtDayInTime.NamingContainer.FindControl("hfVisitDate") as HiddenField;
+            DateTime visitDate;
+            return hfVisitDate != null
+                && DateTime.TryParseExact(
+                    hfVisitDate.Value,
+                    "yyyy-MM-dd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out visitDate)
+                && newTime.Date == visitDate.Date;
         }
 
         private static bool PostedOutTimeMatchesVisitDay(TextBox txtDayOutTime, DateTime newTime)
@@ -621,8 +820,23 @@ namespace AnmolDristi
             string adminName = Session["UserName"] != null ? Session["UserName"].ToString() : "Admin";
 
             // AR-VMS-04: In/Out corrections go through repository (timestamp-aware DayLog sync).
-            if (txtChanged.ID == "txtInTime")
+            if (txtChanged.ID == "txtInTime" || txtChanged.ID == "txtDayInTime")
             {
+                if (txtChanged.ID == "txtInTime")
+                {
+                    Repeater rptInDays = row.FindControl("rptInDays") as Repeater;
+                    if (rptInDays != null && rptInDays.Visible)
+                    {
+                        ShowValidationError("In-Time for a multi-day visit is set on the visit day. No change was saved.");
+                        return;
+                    }
+                }
+                else if (!PostedInTimeMatchesVisitDay(txtChanged, newTime))
+                {
+                    ShowValidationError("Check-In time must stay on this visit day. No change was saved.");
+                    return;
+                }
+
                 if (approvedOn.HasValue && newTime < approvedOn.Value) { ShowValidationError($"Check-In ({newTime:HH:mm}) cannot be BEFORE Approval."); return; }
                 if (newTime > DateTime.Now) { ShowValidationError("Check-In cannot be set in the future."); return; }
                 if (currentOutTime.HasValue && newTime > currentOutTime.Value) { ShowValidationError("Check-In cannot be AFTER Check-Out."); return; }
@@ -1233,6 +1447,13 @@ namespace AnmolDristi
                 default:
                     return "Unable to approve on-behalf. Please try again.";
             }
+        }
+
+        protected string RenderGateInSuggestion(object logIdObj, object scheduleType, object currentValue, object createdDate, object approvedOn)
+        {
+            if (IsMultiDayGateRow(logIdObj, scheduleType))
+                return string.Empty;
+            return RenderTimeSuggestion("IN", currentValue, createdDate, approvedOn, currentValue);
         }
 
         protected string RenderGateOutSuggestion(object logIdObj, object scheduleType, object currentValue, object createdDate, object approvedOn, object actualInTime)
