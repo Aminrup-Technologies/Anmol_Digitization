@@ -212,7 +212,7 @@
                                                 </div>
                                             </div>
 
-                                            <div class="col-md-55">
+                                            <%--<div class="col-md-55">
                                                 <div class="thumbnail">
                                                     <div class="image view view-first">
                                                         <a href="http://115.112.186.71:8005/login.aspx" target="_blank">
@@ -221,6 +221,19 @@
                                                     </div>
                                                     <div class="caption">
                                                         <p>Conference Booking</p>
+                                                    </div>
+                                                </div>
+                                            </div>--%>
+
+                                            <div class="col-md-55">
+                                                <div class="thumbnail">
+                                                    <div class="image view view-first">
+                                                        <a href="ITSM/UI/TicketList.aspx">
+                                                            <img style="width: 70%; display: block;" src="WebData/itsm.jpg" alt="ITSM" height="100px" />
+                                                        </a>
+                                                    </div>
+                                                    <div class="caption">
+                                                        <p>ITSM</p>
                                                     </div>
                                                 </div>
                                             </div>
