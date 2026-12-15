@@ -51,6 +51,8 @@ namespace AnmolDristi.ITSM.BLL
         ///   4. Actor has ITSM.Ticket.View
         ///   5. Actor is the mapped agent of an unassigned ticket
         ///   6. Actor is an active member of the snapshotted support group
+        ///   7. The ticket is Closed and the actor worked it (assignee,
+        ///      approver, reassignment, or a later audit step)
         /// authorizedCompanyId is the company resolved from the actor's
         /// employee code. BLL never references System.Web.
         /// </summary>
@@ -105,6 +107,13 @@ namespace AnmolDristi.ITSM.BLL
             if (string.IsNullOrWhiteSpace(assigneeCode)
                 && supportGroupId.HasValue
                 && IsActiveGroupMember(context, supportGroupId.Value, actorCode, ticketCompanyId.Value))
+            {
+                return true;
+            }
+
+            // Closed only. A past approval or a past assignment does not
+            // open an in-flight ticket. The same predicate fills the Closed tab.
+            if (ClosedTicketInvolvement.ActorCanView(context, ticketId, actorCode))
             {
                 return true;
             }

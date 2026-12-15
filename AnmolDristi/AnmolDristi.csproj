@@ -1655,6 +1655,7 @@
     <Compile Include="ITSM\BLL\ActiveAgentLookupRules.cs" />
     <Compile Include="ITSM\BLL\ItsmAgentEligibilityRules.cs" />
     <Compile Include="ITSM\BLL\TicketListAccessRules.cs" />
+    <Compile Include="ITSM\BLL\ClosedTicketInvolvement.cs" />
     <Compile Include="ITSM\DAL\ItsmAgentRoleLookup.cs" />
     <Compile Include="ITSM\BLL\SlaApprovalCompletionRules.cs" />
     <Compile Include="ITSM\BLL\SlaClockPolicyOwnershipRules.cs" />

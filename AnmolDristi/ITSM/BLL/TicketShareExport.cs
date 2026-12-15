@@ -142,6 +142,7 @@ namespace AnmolDristi.ITSM.BLL
             private readonly Font _smallFont;
             private readonly Font _kickerFont;
             private readonly Font _figureFont;
+            private readonly Font _strongFont;
             private readonly Brush _ink = new SolidBrush(Color.FromArgb(15, 23, 42));
             private readonly Brush _muted = new SolidBrush(Color.FromArgb(100, 116, 139));
             private readonly Brush _slate = new SolidBrush(Color.FromArgb(51, 65, 85));
@@ -163,6 +164,7 @@ namespace AnmolDristi.ITSM.BLL
                 _smallFont = new Font("Segoe UI", 9.5f, FontStyle.Regular, GraphicsUnit.Point);
                 _kickerFont = new Font("Segoe UI", 8.5f, FontStyle.Bold, GraphicsUnit.Point);
                 _figureFont = new Font("Segoe UI", 26f, FontStyle.Bold, GraphicsUnit.Point);
+                _strongFont = new Font("Segoe UI", 11f, FontStyle.Bold, GraphicsUnit.Point);
             }
 
             public static Bitmap Draw(
@@ -576,42 +578,194 @@ namespace AnmolDristi.ITSM.BLL
 
             private int DrawAudit(TicketDetailDto ticket)
             {
-                var rows = ticket.AuditHistory ?? new List<TicketAuditLogDto>();
-                var shown = Math.Min(rows.Count, 12);
-                var height = 58 + (Math.Max(1, shown) * 28);
+                int hiddenEarlier;
+                var steps = BuildAudit(ticket.AuditHistory, out hiddenEarlier);
+                const int rowH = 34;
+                const int headH = 30;
+                var note = hiddenEarlier > 0 ? 22 : 0;
+                var height = 58 + note + headH + (Math.Max(1, steps.Count) * rowH) + 12;
                 var box = new Rectangle(Margin, _y, Width - (Margin * 2), height);
                 FillRound(box, Color.White, 16);
-                _g.DrawString("Audit", _sectionFont, Brushes.Black, box.X + 18, box.Y + 14);
-                if (shown == 0)
+                _g.DrawString("Audit trail", _sectionFont, Brushes.Black, box.X + 18, box.Y + 12);
+                _g.DrawString(
+                    "Newest first. The gap is the time since the row below.",
+                    _smallFont,
+                    _muted,
+                    box.X + 150,
+                    box.Y + 16);
+
+                var tableX = box.X + 14;
+                var tableW = box.Width - 28;
+                var y = box.Y + 46;
+                if (hiddenEarlier > 0)
                 {
-                    _g.DrawString("No audit rows", _bodyFont, _muted, box.X + 18, box.Y + 48);
+                    _g.DrawString(
+                        hiddenEarlier + " earlier steps stay on the ticket.",
+                        _smallFont,
+                        _muted,
+                        tableX,
+                        y);
+                    y += note;
+                }
+
+                var columns = AuditColumns(tableW);
+                var headers = new[] { "When", "Gap", "Action", "Actor", "From", "To", "Detail" };
+                FillRound(new Rectangle(tableX, y, tableW, headH), Color.FromArgb(241, 245, 249), 6);
+                var x = tableX;
+                for (var c = 0; c < headers.Length; c++)
+                {
+                    DrawCell(headers[c].ToUpperInvariant(), _kickerFont, _muted, new RectangleF(x + 8, y, columns[c] - 12, headH), false);
+                    x += columns[c];
+                }
+
+                y += headH;
+                if (steps.Count == 0)
+                {
+                    _g.DrawString("No audit rows", _bodyFont, _muted, tableX + 8, y + 8);
                     return box.Bottom;
                 }
 
-                var y = box.Y + 50;
-                for (var i = 0; i < shown; i++)
+                using (var rule = new Pen(Color.FromArgb(226, 232, 240)))
                 {
-                    var row = rows[i];
-                    if (row == null)
+                    for (var i = 0; i < steps.Count; i++)
                     {
-                        continue;
-                    }
+                        var step = steps[i];
+                        if (i % 2 == 1)
+                        {
+                            using (var band = new SolidBrush(Color.FromArgb(248, 250, 252)))
+                            {
+                                _g.FillRectangle(band, tableX, y, tableW, rowH);
+                            }
+                        }
 
-                    var change = Shown(row.OldValue, string.Empty);
-                    if (change.Length > 0 || !string.IsNullOrWhiteSpace(row.NewValue))
-                    {
-                        change = (change.Length == 0 ? "—" : change) + " → " + Shown(row.NewValue, "—");
-                    }
+                        var cells = new[] { step.When, step.Gap, step.Action, step.Actor, step.From, step.To, step.Detail };
+                        x = tableX;
+                        for (var c = 0; c < cells.Length; c++)
+                        {
+                            if (c == 1 && step.Gap.Length == 0)
+                            {
+                                x += columns[c];
+                                continue;
+                            }
+                            Brush ink = _body;
+                            if (c == 2)
+                            {
+                                ink = new SolidBrush(step.Color);
+                            }
+                            else if (c == 1 && step.Gap.Length > 0)
+                            {
+                                ink = new SolidBrush(step.LongGap
+                                    ? Color.FromArgb(194, 65, 12)
+                                    : Color.FromArgb(29, 78, 216));
+                            }
 
-                    var line = When(row.ActionedOn)
-                        + "   " + Shown(row.ActionType, "Step")
-                        + (change.Length == 0 ? string.Empty : "   " + change)
-                        + "   " + Person(row.ActorName, row.ActorCode);
-                    _g.DrawString(line, _smallFont, _body, new RectangleF(box.X + 18, y, box.Width - 36, 24));
-                    y += 28;
+                            var owned = !ReferenceEquals(ink, _body);
+                            DrawCell(cells[c], c == 2 ? _strongFont : _smallFont, ink, new RectangleF(x + 8, y, columns[c] - 12, rowH), false);
+                            if (owned)
+                            {
+                                ink.Dispose();
+                            }
+
+                            x += columns[c];
+                        }
+
+                        _g.DrawLine(rule, tableX, y + rowH, tableX + tableW, y + rowH);
+                        y += rowH;
+                    }
                 }
 
                 return box.Bottom;
+            }
+
+            private static int[] AuditColumns(int tableWidth)
+            {
+                var columns = new[] { 156, 112, 96, 250, 150, 150, 0 };
+                var used = 0;
+                for (var i = 0; i < columns.Length - 1; i++)
+                {
+                    used += columns[i];
+                }
+
+                columns[columns.Length - 1] = Math.Max(120, tableWidth - used);
+                return columns;
+            }
+
+            private void DrawCell(string text, Font font, Brush brush, RectangleF rect, bool wrap)
+            {
+                using (var format = new StringFormat())
+                {
+                    format.Trimming = StringTrimming.EllipsisCharacter;
+                    format.LineAlignment = StringAlignment.Center;
+                    if (!wrap)
+                    {
+                        format.FormatFlags = StringFormatFlags.NoWrap;
+                    }
+
+                    var shown = string.IsNullOrWhiteSpace(text) ? "—" : text;
+                    _g.DrawString(shown, font, brush, rect, format);
+                }
+            }
+
+            private List<AuditStep> BuildAudit(IList<TicketAuditLogDto> history, out int hiddenEarlier)
+            {
+                hiddenEarlier = 0;
+                var source = new List<TicketAuditLogDto>();
+                if (history != null)
+                {
+                    foreach (var row in history)
+                    {
+                        if (row != null && !IsInternalAudit(row))
+                        {
+                            source.Add(row);
+                        }
+                    }
+                }
+
+                const int limit = 16;
+                if (source.Count > limit)
+                {
+                    hiddenEarlier = source.Count - limit;
+                    source = source.Take(limit).ToList();
+                }
+
+                var steps = new List<AuditStep>();
+                for (var i = 0; i < source.Count; i++)
+                {
+                    var row = source[i];
+                    var from = Shown(row.OldValue, string.Empty);
+                    var to = Shown(row.NewValue, string.Empty);
+                    var detail = Shown(row.Detail, string.Empty);
+                    if (detail.StartsWith("[Internal]", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(detail, from, StringComparison.Ordinal)
+                        || string.Equals(detail, to, StringComparison.Ordinal))
+                    {
+                        detail = string.Empty;
+                    }
+
+                    var gap = string.Empty;
+                    var longGap = false;
+                    if (i + 1 < source.Count)
+                    {
+                        gap = AuditTrailDisplay.GapLabel(row.ActionedOn, source[i + 1].ActionedOn);
+                        longGap = gap.IndexOf("hour", StringComparison.OrdinalIgnoreCase) >= 0
+                            || gap.IndexOf(" h", StringComparison.OrdinalIgnoreCase) >= 0;
+                    }
+
+                    steps.Add(new AuditStep
+                    {
+                        Action = AuditAction(row.ActionType),
+                        When = When(row.ActionedOn),
+                        Actor = Person(row.ActorName, row.ActorCode),
+                        From = from,
+                        To = to,
+                        Detail = detail,
+                        Gap = gap,
+                        LongGap = longGap,
+                        Color = AuditColor(row.ActionType, row.NewValue)
+                    });
+                }
+
+                return steps;
             }
 
             private int DrawAttachments(TicketDetailDto ticket)
@@ -711,6 +865,7 @@ namespace AnmolDristi.ITSM.BLL
                 _smallFont.Dispose();
                 _kickerFont.Dispose();
                 _figureFont.Dispose();
+                _strongFont.Dispose();
                 _ink.Dispose();
                 _muted.Dispose();
                 _slate.Dispose();
@@ -738,6 +893,121 @@ namespace AnmolDristi.ITSM.BLL
                 : startLabel + " " + When(started);
             var end = endLabel + " " + When(ended);
             return new[] { window, due, measured, end };
+        }
+
+        private sealed class AuditStep
+        {
+            public string Action;
+            public string When;
+            public string Actor;
+            public string From;
+            public string To;
+            public string Detail;
+            public string Gap;
+            public bool LongGap;
+            public Color Color;
+        }
+
+        private static bool IsInternalAudit(TicketAuditLogDto row)
+        {
+            return row != null
+                && string.Equals(row.ActionType, "Comment", StringComparison.OrdinalIgnoreCase)
+                && Shown(row.Detail, string.Empty).StartsWith("[Internal]", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string AuditAction(string actionType)
+        {
+            if (string.Equals(actionType, "Created", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Opened";
+            }
+
+            if (string.Equals(actionType, "StatusChange", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Status";
+            }
+
+            if (string.Equals(actionType, "Reassignment", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Assigned";
+            }
+
+            if (string.Equals(actionType, "Approval", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Approval";
+            }
+
+            if (string.Equals(actionType, "Rejection", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Rejected";
+            }
+
+            if (string.Equals(actionType, "Comment", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Comment";
+            }
+
+            if (string.Equals(actionType, "PriorityOverride", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Priority";
+            }
+
+            if (string.Equals(actionType, "Resolution", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Resolution";
+            }
+
+            if (string.Equals(actionType, "ResolutionAttachment", StringComparison.OrdinalIgnoreCase))
+            {
+                return "File";
+            }
+
+            if (string.Equals(actionType, "AutoClose", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Auto-closed";
+            }
+
+            if (string.Equals(actionType, "SlaNoPolicy", StringComparison.OrdinalIgnoreCase))
+            {
+                return "No SLA";
+            }
+
+            return Shown(actionType, "Step");
+        }
+
+        private static Color AuditColor(string actionType, string newValue)
+        {
+            var next = newValue ?? string.Empty;
+            if (string.Equals(actionType, "Rejection", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Rejected", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Cancelled", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(185, 28, 28);
+            }
+
+            if (string.Equals(actionType, "Approval", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Closed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Resolved", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Approved", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(21, 128, 61);
+            }
+
+            if (string.Equals(next, "Pending Approval", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "On Hold", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(next, "Approved (partial)", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(180, 83, 9);
+            }
+
+            if (string.Equals(actionType, "Created", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actionType, "StatusChange", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(actionType, "Reassignment", StringComparison.OrdinalIgnoreCase))
+            {
+                return Color.FromArgb(14, 116, 144);
+            }
+
+            return Color.FromArgb(71, 85, 105);
         }
 
         private static TatClockFace Face(TicketSlaClockDto clock, double? measuredHours)

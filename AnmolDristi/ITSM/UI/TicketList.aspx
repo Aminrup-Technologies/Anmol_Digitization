@@ -83,11 +83,31 @@
         .nav.nav-tabs > li > a.queue-tab-Unassigned.active { border-top-color: #d97706; background: #fff8eb; }
         .nav.nav-tabs > li > a.queue-tab-AllOpen.active { border-top-color: #0d9488; background: #f0fdfa; }
         .nav.nav-tabs > li > a.queue-tab-MyTickets.active { border-top-color: #16a34a; background: #f0fdf4; }
+        .nav.nav-tabs > li > a.queue-tab-Closed.active { border-top-color: #334155; background: #f8fafc; }
         .nav.nav-tabs > li > a.queue-tab-Approvals.active { border-top-color: #6f42c1; background: #f6f0ff; }
+        .queue-count {
+            display: inline-block;
+            min-width: 18px;
+            margin-left: 6px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: #0f172a;
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 18px;
+            text-align: center;
+            vertical-align: 1px;
+        }
+        .nav.nav-tabs > li > a.queue-tab.active .queue-count {
+            background: #0f172a;
+            color: #fff;
+        }
         .queue-section-grid.section-MyQueue { border-top-color: #2f6fed; }
         .queue-section-grid.section-Unassigned { border-top-color: #d97706; }
         .queue-section-grid.section-AllOpen { border-top-color: #0d9488; }
         .queue-section-grid.section-MyTickets { border-top-color: #16a34a; }
+        .queue-section-grid.section-Closed { border-top-color: #334155; }
         .queue-section-grid.section-Approvals { border-top-color: #6f42c1; }
         .gvQueue .col-ticket { width: 8%; }
         .gvQueue .col-title { width: 16%; }
@@ -277,24 +297,34 @@
                              -->
                         <ul class="nav nav-tabs" role="tablist">
                             <li id="tabMyQueue" runat="server" visible="false" role="presentation" class="active">
-                                <asp:LinkButton ID="lnkMyQueue" runat="server" OnClick="lnkMyQueue_Click"
-                                    Text="My Queue" />
+                                <asp:LinkButton ID="lnkMyQueue" runat="server" OnClick="lnkMyQueue_Click">
+                                    My Queue <span class="queue-count"><asp:Literal ID="litMyQueueCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
                             </li>
                             <li id="tabUnassigned" runat="server" role="presentation">
-                                <asp:LinkButton ID="lnkUnassigned" runat="server" OnClick="lnkUnassigned_Click"
-                                    Text="Unassigned" />
+                                <asp:LinkButton ID="lnkUnassigned" runat="server" OnClick="lnkUnassigned_Click">
+                                    Unassigned <span class="queue-count"><asp:Literal ID="litUnassignedCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
                             </li>
                             <li id="tabAllOpen" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkAllOpen" runat="server" OnClick="lnkAllOpen_Click"
-                                    Text="All Open" />
+                                <asp:LinkButton ID="lnkAllOpen" runat="server" OnClick="lnkAllOpen_Click">
+                                    All Open <span class="queue-count"><asp:Literal ID="litAllOpenCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
                             </li>
                             <li id="tabMyTickets" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkMyTickets" runat="server" OnClick="lnkMyTickets_Click"
-                                    Text="My Tickets" />
+                                <asp:LinkButton ID="lnkMyTickets" runat="server" OnClick="lnkMyTickets_Click">
+                                    My Tickets <span class="queue-count"><asp:Literal ID="litMyTicketsCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
+                            </li>
+                            <li id="tabClosed" runat="server" role="presentation">
+                                <asp:LinkButton ID="lnkClosed" runat="server" OnClick="lnkClosed_Click">
+                                    Closed <span class="queue-count"><asp:Literal ID="litClosedCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
                             </li>
                             <li id="tabApprovals" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkApprovals" runat="server" OnClick="lnkApprovals_Click"
-                                    Text="Pending Approvals" />
+                                <asp:LinkButton ID="lnkApprovals" runat="server" OnClick="lnkApprovals_Click">
+                                    Pending Approvals <span class="queue-count"><asp:Literal ID="litApprovalsCount" runat="server" Text="0" /></span>
+                                </asp:LinkButton>
                             </li>
                         </ul>
 

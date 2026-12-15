@@ -67,6 +67,21 @@ namespace AnmolDristi.ITSM.BLL
         public int? PriorityId { get; set; }
         public bool OpenOnly { get; set; }
         public bool UnassignedOnly { get; set; }
+
+        /// <summary>
+        /// Set only by GetInvolvedClosedTickets. Not a UI field.
+        /// </summary>
+        public string InvolvedActorCode { get; set; }
+    }
+
+    public class TicketListTabCounts
+    {
+        public int MyQueue { get; set; }
+        public int Unassigned { get; set; }
+        public int AllOpen { get; set; }
+        public int MyTickets { get; set; }
+        public int Closed { get; set; }
+        public int Approvals { get; set; }
     }
 
     public class LookupItemDto
@@ -167,6 +182,47 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Closed tickets this actor worked: current assignee, approver,
+        /// reassignment to or from the actor, or a later audit step.
+        /// Company-scoped. Does not list a ticket the actor only requested.
+        /// </summary>
+        public List<TicketListItemDto> GetInvolvedClosedTickets(string actorCode, TicketListFilter filter)
+        {
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            var scoped = new TicketListFilter();
+            if (filter != null)
+            {
+                scoped.StatusId = filter.StatusId;
+                scoped.RequestTypeId = filter.RequestTypeId;
+                scoped.BranchId = filter.BranchId;
+                scoped.BranchIds = filter.BranchIds;
+                scoped.PriorityId = filter.PriorityId;
+                scoped.SearchText = filter.SearchText;
+            }
+
+            scoped.InvolvedActorCode = actorCode;
+
+            using (var context = new ItsmDbContext())
+            {
+                return AttachResolutionClocks(
+                    context,
+                    companyId,
+                    SortQueue(BuildQueueQuery(context, scoped, companyId)).ToList());
+            }
+        }
+
         public List<TicketListItemDto> GetMyTickets(string requesterCode, TicketListFilter filter)
         {
             var companyId = ItsmTenantContext.ResolveCompanyId(requesterCode);
@@ -185,6 +241,125 @@ namespace AnmolDristi.ITSM.BLL
                             .Where(t => t.RequesterCode == requesterCode))
                         .ToList());
             }
+        }
+
+        /// <summary>
+        /// Counts for the visible tabs. Each count uses the same predicate
+        /// as its list. All Open is a count only and does not run the SLA
+        /// monitor. Unassigned still resolves the mapped agent in memory.
+        /// </summary>
+        public TicketListTabCounts CountVisibleTabs(
+            string actorCode,
+            TicketListFilter filter,
+            bool includeAllOpen,
+            bool includeApprovals,
+            bool includeUnassigned)
+        {
+            var counts = new TicketListTabCounts();
+            actorCode = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (actorCode == null)
+            {
+                return counts;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                return counts;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                var mine = CopyUiFilter(filter);
+                mine.AssigneeCode = actorCode;
+                mine.OpenOnly = true;
+                if (TicketListAccessRules.AllowMyAssignedQueueForActor(actorCode, mine.AssigneeCode))
+                {
+                    counts.MyQueue = BuildQueueQuery(context, mine, companyId).Count();
+                }
+
+                if (includeAllOpen)
+                {
+                    var open = CopyUiFilter(filter);
+                    open.OpenOnly = true;
+                    counts.AllOpen = BuildQueueQuery(context, open, companyId).Count();
+                }
+
+                counts.MyTickets = BuildQueueQuery(context, CopyUiFilter(filter), companyId)
+                    .Where(t => t.RequesterCode == actorCode)
+                    .Count();
+
+                var closed = CopyUiFilter(filter);
+                closed.InvolvedActorCode = actorCode;
+                counts.Closed = BuildQueueQuery(context, closed, companyId).Count();
+
+                if (includeApprovals)
+                {
+                    TicketListFilter approvalFilter = null;
+                    if (filter != null && filter.RequestTypeId.HasValue)
+                    {
+                        approvalFilter = new TicketListFilter
+                        {
+                            RequestTypeId = filter.RequestTypeId
+                        };
+                    }
+
+                    counts.Approvals = context.TicketApprovals
+                        .AsNoTracking()
+                        .Where(a => a.ApproverCode == actorCode
+                                    && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
+                        .Join(
+                            BuildQueueQuery(context, approvalFilter, companyId),
+                            approval => approval.TicketId,
+                            ticket => ticket.Id,
+                            (approval, ticket) => ticket.Id)
+                        .Distinct()
+                        .Count();
+                }
+            }
+
+            var mapped = includeUnassigned
+                ? GetMappedUnassignedQueue(actorCode, CopyUiFilter(filter))
+                : null;
+            var group = includeUnassigned
+                ? GetGroupUnassignedQueue(actorCode, CopyUiFilter(filter))
+                : null;
+            var seen = new HashSet<int>();
+            foreach (var source in new[] { mapped, group })
+            {
+                if (source == null)
+                {
+                    continue;
+                }
+
+                for (var i = 0; i < source.Count; i++)
+                {
+                    if (source[i] != null)
+                    {
+                        seen.Add(source[i].Id);
+                    }
+                }
+            }
+
+            counts.Unassigned = seen.Count;
+            return counts;
+        }
+
+        private static TicketListFilter CopyUiFilter(TicketListFilter filter)
+        {
+            var copy = new TicketListFilter();
+            if (filter == null)
+            {
+                return copy;
+            }
+
+            copy.StatusId = filter.StatusId;
+            copy.RequestTypeId = filter.RequestTypeId;
+            copy.BranchId = filter.BranchId;
+            copy.BranchIds = filter.BranchIds;
+            copy.PriorityId = filter.PriorityId;
+            copy.SearchText = filter.SearchText;
+            return copy;
         }
 
         /// <summary>
@@ -535,6 +710,11 @@ namespace AnmolDristi.ITSM.BLL
                 if (filter.OpenOnly)
                 {
                     query = query.Where(t => !t.Status.IsTerminal);
+                }
+
+                if (!string.IsNullOrWhiteSpace(filter.InvolvedActorCode))
+                {
+                    query = ClosedTicketInvolvement.WhereActorInvolved(query, filter.InvolvedActorCode);
                 }
 
                 if (filter.StatusId.HasValue)

@@ -19,21 +19,37 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.LinkButton lnkMyQueue;
 
+        protected global::System.Web.UI.WebControls.Literal litMyQueueCount;
+
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl tabUnassigned;
 
         protected global::System.Web.UI.WebControls.LinkButton lnkUnassigned;
+
+        protected global::System.Web.UI.WebControls.Literal litUnassignedCount;
 
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl tabAllOpen;
 
         protected global::System.Web.UI.WebControls.LinkButton lnkAllOpen;
 
+        protected global::System.Web.UI.WebControls.Literal litAllOpenCount;
+
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl tabMyTickets;
 
         protected global::System.Web.UI.WebControls.LinkButton lnkMyTickets;
 
+        protected global::System.Web.UI.WebControls.Literal litMyTicketsCount;
+
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl tabClosed;
+
+        protected global::System.Web.UI.WebControls.LinkButton lnkClosed;
+
+        protected global::System.Web.UI.WebControls.Literal litClosedCount;
+
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl tabApprovals;
 
         protected global::System.Web.UI.WebControls.LinkButton lnkApprovals;
+
+        protected global::System.Web.UI.WebControls.Literal litApprovalsCount;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlFilterStatus;
 

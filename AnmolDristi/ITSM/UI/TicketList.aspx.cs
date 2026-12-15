@@ -31,7 +31,6 @@
 // ========================================================================
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -92,6 +91,7 @@ namespace AnmolDristi.ITSM.UI
             // Digitization mapped-agent unassigned queue is also shown here.
             tabUnassigned.Visible = true;
             tabMyTickets.Visible = true; // all authenticated employees
+            tabClosed.Visible = true;
             tabApprovals.Visible = canAccessApprovals;
         }
 
@@ -131,6 +131,12 @@ namespace AnmolDristi.ITSM.UI
         protected void lnkMyTickets_Click(object sender, EventArgs e)
         {
             SetActiveTab("MyTickets");
+            BindQueue();
+        }
+
+        protected void lnkClosed_Click(object sender, EventArgs e)
+        {
+            SetActiveTab("Closed");
             BindQueue();
         }
 
@@ -318,6 +324,7 @@ namespace AnmolDristi.ITSM.UI
             lnkUnassigned.CssClass = TabClass("Unassigned", tab);
             lnkAllOpen.CssClass = TabClass("AllOpen", tab);
             lnkMyTickets.CssClass = TabClass("MyTickets", tab);
+            lnkClosed.CssClass = TabClass("Closed", tab);
             lnkApprovals.CssClass = TabClass("Approvals", tab);
             if (queueGridSection != null)
             {
@@ -360,7 +367,8 @@ namespace AnmolDristi.ITSM.UI
                     return CanAccessApprovalsTab();
                 case "Unassigned":
                 case "MyTickets":
-                    return true; // membership / requester predicates are in BLL
+                case "Closed":
+                    return true; // membership / requester / involvement predicates are in BLL
                 default:
                     return false;
             }
@@ -485,6 +493,9 @@ namespace AnmolDristi.ITSM.UI
                     case "MyTickets":
                         rows = service.GetMyTickets(workman, filter);
                         break;
+                    case "Closed":
+                        rows = service.GetInvolvedClosedTickets(workman, filter);
+                        break;
                     case "Approvals":
                         rows = service.GetApprovalQueue(workman, filter);
                         break;
@@ -499,15 +510,55 @@ namespace AnmolDristi.ITSM.UI
                     CurrentSortDescending());
                 gvTickets.DataBind();
 
-                var dataSource = gvTickets.DataSource as IList;
-                if (dataSource != null)
-                {
-                    lblTicketCount.Text = dataSource.Count + " ticket(s)";
-                }
+                var shown = rows == null ? 0 : rows.Count;
+                lblTicketCount.Text = shown + " ticket(s)";
+                var counts = service.CountVisibleTabs(
+                    workman,
+                    BuildFilter(),
+                    tabAllOpen.Visible,
+                    tabApprovals.Visible,
+                    tab != "Unassigned");
+                ApplyShownCount(counts, tab, shown);
+                litMyQueueCount.Text = counts.MyQueue.ToString();
+                litUnassignedCount.Text = counts.Unassigned.ToString();
+                litAllOpenCount.Text = counts.AllOpen.ToString();
+                litMyTicketsCount.Text = counts.MyTickets.ToString();
+                litClosedCount.Text = counts.Closed.ToString();
+                litApprovalsCount.Text = counts.Approvals.ToString();
             }
             catch (Exception)
             {
                 ShowMessage("The ticket queue could not be loaded.", false);
+            }
+        }
+
+        private static void ApplyShownCount(TicketListTabCounts counts, string tab, int shown)
+        {
+            if (counts == null)
+            {
+                return;
+            }
+
+            switch (tab)
+            {
+                case "MyQueue":
+                    counts.MyQueue = shown;
+                    break;
+                case "Unassigned":
+                    counts.Unassigned = shown;
+                    break;
+                case "AllOpen":
+                    counts.AllOpen = shown;
+                    break;
+                case "Closed":
+                    counts.Closed = shown;
+                    break;
+                case "Approvals":
+                    counts.Approvals = shown;
+                    break;
+                default:
+                    counts.MyTickets = shown;
+                    break;
             }
         }
 
