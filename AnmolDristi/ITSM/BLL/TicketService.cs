@@ -3,7 +3,6 @@ using System.Data.Entity;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
-using System.Text;
 using AnmolDristi.ITSM.DAL;
 using AnmolDristi.ITSM.DAL.Entities;
 
@@ -381,7 +380,7 @@ namespace AnmolDristi.ITSM.BLL
                                 ticket.Id,
                                 requester.ReportingManagerCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
-                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.",
+                                "Please approve this ticket. It stays waiting until you do.",
                                 ItsmNotificationAudience.Executor);
                         }
 
@@ -405,7 +404,7 @@ namespace AnmolDristi.ITSM.BLL
                                 ticket.Id,
                                 itHeadCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
-                                "Ticket " + ticket.TicketNumber + " is waiting for your approval.",
+                                "Please approve this ticket. It stays waiting until you do.",
                                 ItsmNotificationAudience.Executor);
                             OnEnd(onStageEnd, "IT Head approval");
                         }
@@ -696,35 +695,17 @@ namespace AnmolDristi.ITSM.BLL
                 return;
             }
 
-            var body = new StringBuilder();
-            body.Append("<p>A new ITSM ticket has been created.</p>");
-            body.Append("<p><strong>Ticket:</strong> ").Append(ticket.TicketNumber).Append("<br/>");
-            body.Append("<strong>Title:</strong> ").Append(System.Net.WebUtility.HtmlEncode(ticket.Title)).Append("<br/>");
-            if (slaStartTime.HasValue && slaDueDate.HasValue)
-            {
-                body.Append("<strong>SLA Start:</strong> ").Append(slaStartTime.Value.ToString("dd-MMM-yyyy HH:mm")).Append("<br/>");
-                body.Append("<strong>SLA Due:</strong> ").Append(slaDueDate.Value.ToString("dd-MMM-yyyy HH:mm"));
-            }
-            else
-            {
-                body.Append("<strong>SLA:</strong> Not configured (no applicable R7 policy)");
-            }
-            body.Append("</p>");
-            body.Append("<p><a href=\"").Append(ticketLink).Append("\">View ticket</a></p>");
-            body.Append("<hr />");
-            body.Append("<p style=\"color:#666;font-size:12px;\">");
-            body.Append("This is an automated message from the ITSM system. ");
-            body.Append("<strong>Do not reply to this email.</strong> ");
-            body.Append("To view or update this ticket, use the link above.");
-            body.Append("</p>");
-
+            var lead = audience == ItsmNotificationAudience.Executor
+                ? "A new ticket is in your queue."
+                : "Your ticket has been raised.";
+            var body = ItsmNotification.ComposeBody(context, ticket.Id, lead, null, ticketLink, slaDueDate, slaStartTime);
             ItsmNotification.Enqueue(
                 context,
                 ticket.Id,
                 recipientEmail,
                 recipientName,
-                "ITSM Ticket Created: " + ticket.TicketNumber,
-                body.ToString(),
+                ItsmNotificationMessage.SubjectWithTitle("ITSM Ticket Created: " + ticket.TicketNumber, ticket.Title),
+                body,
                 audience);
         }
     }

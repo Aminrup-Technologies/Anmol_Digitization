@@ -403,7 +403,7 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.Id,
                         ticket.AssigneeCode,
                         "ITSM Ticket Assigned: " + ticket.TicketNumber,
-                        "You took ticket " + ticket.TicketNumber + ".",
+                        "You took this ticket. It is now yours to work.",
                         ItsmNotificationAudience.Executor);
                     return Commit(context, transaction);
                 }
@@ -596,8 +596,9 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.Id,
                         ticket.AssigneeCode,
                         "ITSM Ticket Reassigned: " + ticket.TicketNumber,
-                        "Ticket " + ticket.TicketNumber + " has been assigned to you.",
-                        ItsmNotificationAudience.Executor);
+                        "This ticket has been assigned to you.",
+                        ItsmNotificationAudience.Executor,
+                        reassignReason);
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
@@ -840,7 +841,7 @@ namespace AnmolDristi.ITSM.BLL
                             ticket.Id,
                             ticket.RequesterCode,
                             "ITSM Ticket Approved: " + ticket.TicketNumber,
-                            "Ticket " + ticket.TicketNumber + " was approved.",
+                            "Your ticket was approved. It can now be picked up for work.",
                             ItsmNotificationAudience.Requester);
                         if (!TicketActionPolicy.SameCode(ticket.RequesterCode, ticket.AssigneeCode))
                         {
@@ -849,7 +850,7 @@ namespace AnmolDristi.ITSM.BLL
                                 ticket.Id,
                                 ticket.AssigneeCode,
                                 "ITSM Ticket Approved: " + ticket.TicketNumber,
-                                "Ticket " + ticket.TicketNumber + " was approved and is ready for work.",
+                                "This ticket was approved and is ready for you to work.",
                                 ItsmNotificationAudience.Executor);
                         }
                     }
@@ -1005,8 +1006,9 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.Id,
                         ticket.RequesterCode,
                         "ITSM Ticket Rejected: " + ticket.TicketNumber,
-                        "Ticket " + ticket.TicketNumber + " was rejected. Reason: " + rejectionReason,
-                        ItsmNotificationAudience.Requester);
+                        "Your ticket was rejected. The reason is below.",
+                        ItsmNotificationAudience.Requester,
+                        rejectionReason);
                     return Commit(context, transaction);
                 }
                 catch (DbUpdateConcurrencyException)
@@ -1134,7 +1136,7 @@ namespace AnmolDristi.ITSM.BLL
                     ticket.Id,
                     ticket.RequesterCode,
                     "ITSM Ticket On Hold: " + ticket.TicketNumber,
-                    "Ticket " + ticket.TicketNumber + " is waiting on you.",
+                    "This ticket is on hold and waiting for you.",
                     ItsmNotificationAudience.Requester);
             }
             else if (toStatus == "Resolved")
@@ -1144,7 +1146,7 @@ namespace AnmolDristi.ITSM.BLL
                     ticket.Id,
                     ticket.RequesterCode,
                     "ITSM Ticket Resolved: " + ticket.TicketNumber,
-                    "Ticket " + ticket.TicketNumber + " was resolved.",
+                    "Your ticket is resolved. Close it if the work is done, or send it back.",
                     ItsmNotificationAudience.Requester);
             }
             else if (toStatus == "Closed")
@@ -1154,7 +1156,7 @@ namespace AnmolDristi.ITSM.BLL
                     ticket.Id,
                     ticket.AssigneeCode,
                     "ITSM Ticket Closed: " + ticket.TicketNumber,
-                    "Ticket " + ticket.TicketNumber + " was closed.",
+                    "The requester closed this ticket.",
                     ItsmNotificationAudience.Executor);
             }
             else if (toStatus == "In Progress" && fromStatus == "Resolved")
@@ -1166,7 +1168,7 @@ namespace AnmolDristi.ITSM.BLL
                         ticket.Id,
                         ticket.AssigneeCode,
                         "ITSM Ticket Reopened: " + ticket.TicketNumber,
-                        "Ticket " + ticket.TicketNumber + " was returned to processing.",
+                        "This ticket was sent back and needs more work.",
                         ItsmNotificationAudience.Executor);
                 }
             }
