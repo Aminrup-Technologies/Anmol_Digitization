@@ -155,6 +155,26 @@ namespace AnmolDristi
             LogLogin("INFO", message, null, employeeCode);
         }
 
+        private void BeginFirstLogin(DataRow row, string typedId)
+        {
+            string workStatus = row["EmployeeStatus"] == DBNull.Value ? "" : row["EmployeeStatus"].ToString();
+            if (!workStatus.Equals("Active", StringComparison.OrdinalIgnoreCase))
+            {
+                LogLoginWarn("Inactive first login blocked. Status=" + workStatus, typedId);
+                ShowAlert("Your account is inactive (" + workStatus + "). Please contact HR/IT.");
+                txt_loginid.Text = string.Empty;
+                return;
+            }
+
+            string workman = row["EmployeeCode"].ToString().Trim();
+            Session["Reset_EmpCode"] = workman;
+            Session.Remove("Reset_OTP");
+            Session.Remove("Reset_OTP_Expiry");
+            LogLoginInfo("First login accepted with employee code. Password setup required.", workman);
+            ShowLoginMessage("Employee code accepted. Choose a password that is not your employee code, then the portal will open.", false);
+            SwitchPanel(pnlSetPassword);
+        }
+
         private void ProcessSignIn()
         {
             string id = txt_loginid.Text.Trim();
@@ -182,6 +202,13 @@ namespace AnmolDristi
 
             if (row == null)
             {
+                row = auth.FindFirstLogin(id, pass);
+                if (row != null)
+                {
+                    BeginFirstLogin(row, id);
+                    return;
+                }
+
                 LogLoginWarn("Invalid credentials.", id);
                 ShowAlert("Unknown user or password.");
                 txt_loginid.Text = string.Empty;
@@ -1579,12 +1606,25 @@ namespace AnmolDristi
             RunSafe("SavePassword", () =>
             {
                 string newPassword = txtNewPassword.Text.Trim();
+                string confirmPassword = txtConfirmPassword.Text.Trim();
                 string empCode = Session["Reset_EmpCode"] as string;
 
                 if (string.IsNullOrEmpty(empCode) || string.IsNullOrEmpty(newPassword))
                 {
                     ShowAlert("Session expired. Please restart the process.");
                     SwitchPanel(pnlLogin);
+                    return;
+                }
+
+                if (!string.Equals(newPassword, confirmPassword, StringComparison.Ordinal))
+                {
+                    ShowAlert("Passwords do not match.");
+                    return;
+                }
+
+                if (string.Equals(newPassword, empCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowAlert("Choose a password that is not your employee code.");
                     return;
                 }
 

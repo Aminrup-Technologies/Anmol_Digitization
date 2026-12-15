@@ -84,6 +84,7 @@
                                         <div class="col-md-8 col-sm-6 ">
                                             <asp:TextBox ID="txt_password" runat="server" class="form-control" placeholder="Enter your Password" TextMode="Password"></asp:TextBox>
                                             <asp:RequiredFieldValidator ID="RequiredFieldValidator2" runat="server" ErrorMessage="Required" ForeColor="Red" ControlToValidate="txt_password" ValidationGroup="vgLogin" Display="Dynamic"></asp:RequiredFieldValidator>
+                                            <p class="small text-muted mb-0">First visit: use your employee code as both the login id and the password. You will choose a password before the portal opens.</p>
                                         </div>
                                     </div>
                                     <div>
@@ -187,6 +188,7 @@
 
                             <asp:Panel ID="pnlSetPassword" runat="server" Visible="false">
                                 <h4>Set New Password</h4>
+                                <p class="small text-muted">Use a password that is not your employee code.</p>
                                 <div class="form-group row">
                                     <div class="col-md-12 mb-2">
                                         <asp:TextBox ID="txtNewPassword" runat="server" CssClass="form-control" placeholder="New Password" TextMode="Password"></asp:TextBox>

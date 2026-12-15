@@ -101,6 +101,43 @@ namespace AnmolDristi
             }
         }
 
+        /// <summary>
+        /// First visit only: no hash and no legacy password, and the typed
+        /// password is the employee code. Does not store that code as the password.
+        /// </summary>
+        public DataRow FindFirstLogin(string employeeCode, string password)
+        {
+            if (string.IsNullOrWhiteSpace(employeeCode) || string.IsNullOrEmpty(password))
+                return null;
+
+            string query = "SELECT TOP 1 * FROM MST_UserMaster WHERE EmployeeCode=@EmployeeCode";
+            SqlParameter[] pram = { new SqlParameter("@EmployeeCode", employeeCode.Trim()) };
+            DataTable dt = dbcl.SPreturn_dt(query, pram);
+            if (dt == null || dt.Rows.Count == 0) return null;
+
+            var row = dt.Rows[0];
+            var code = row["EmployeeCode"] == DBNull.Value ? string.Empty : row["EmployeeCode"].ToString().Trim();
+            if (code.Length == 0
+                || !string.Equals(code, employeeCode.Trim(), StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(code, password.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var storedHash = row["PasswordHash"] == DBNull.Value ? null : row["PasswordHash"].ToString();
+            var storedSalt = row["PasswordSalt"] == DBNull.Value ? null : row["PasswordSalt"].ToString();
+            if (!string.IsNullOrEmpty(storedHash) && !string.IsNullOrEmpty(storedSalt))
+                return null;
+
+            var legacy = row.Table.Columns.Contains("Password") && row["Password"] != DBNull.Value
+                ? row["Password"].ToString()
+                : null;
+            if (!string.IsNullOrWhiteSpace(legacy))
+                return null;
+
+            return row;
+        }
+
         // Register new user (sets hash+salt)
         public int RegisterUser(string employeeCode, string fullName, string plainPassword)
         {
