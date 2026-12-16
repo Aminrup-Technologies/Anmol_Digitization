@@ -694,6 +694,317 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Assignee updates Impact and/or Urgency. Priority is recalculated
+        /// from the Impact × Urgency matrix. Each change writes its own audit
+        /// row; a priority shift writes PriorityChange.
+        /// </summary>
+        public TicketUpdateResult UpdateImpactUrgency(
+            int ticketId,
+            int newImpactId,
+            int newUrgencyId,
+            string actorCode,
+            string reason,
+            byte[] rowVersion)
+        {
+            var note = reason == null ? string.Empty : reason.Trim();
+            if (note.Length > ResolutionAttachmentRules.AuditDetailMax)
+            {
+                return TicketUpdateResult.Fail(
+                    "Impact/Urgency reason must be 1000 characters or fewer.");
+            }
+
+            using (var context = new ItsmDbContext())
+            using (var transaction = context.Database.BeginTransaction())
+            {
+                try
+                {
+                    string loadError;
+                    var ticket = LoadForProcess(context, ticketId, actorCode, rowVersion, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    var currentStatus = context.TicketStatuses
+                        .FirstOrDefault(s => s.Id == ticket.StatusId);
+                    if (currentStatus == null || currentStatus.IsTerminal || currentStatus.Name == "Pending Approval")
+                    {
+                        return TicketUpdateResult.Fail("Cannot change Impact or Urgency on this ticket.");
+                    }
+
+                    var newImpact = context.Impacts.AsNoTracking()
+                        .FirstOrDefault(i => i.Id == newImpactId && i.IsActive);
+                    if (newImpact == null)
+                    {
+                        return TicketUpdateResult.Fail("Select a valid Impact.");
+                    }
+
+                    var newUrgency = context.Urgencies.AsNoTracking()
+                        .FirstOrDefault(u => u.Id == newUrgencyId && u.IsActive);
+                    if (newUrgency == null)
+                    {
+                        return TicketUpdateResult.Fail("Select a valid Urgency.");
+                    }
+
+                    var impactChanged = ticket.ImpactId != newImpactId;
+                    var urgencyChanged = ticket.UrgencyId != newUrgencyId;
+                    if (!impactChanged && !urgencyChanged)
+                    {
+                        return TicketUpdateResult.Fail("Impact and Urgency are already set to these values.");
+                    }
+
+                    var oldImpactName = context.Impacts.AsNoTracking()
+                        .Where(i => i.Id == ticket.ImpactId)
+                        .Select(i => i.Name)
+                        .FirstOrDefault() ?? ticket.ImpactId.ToString();
+                    var oldUrgencyName = context.Urgencies.AsNoTracking()
+                        .Where(u => u.Id == ticket.UrgencyId)
+                        .Select(u => u.Name)
+                        .FirstOrDefault() ?? ticket.UrgencyId.ToString();
+                    var oldPriorityId = ticket.PriorityId;
+                    var oldPriorityName = context.Priorities.AsNoTracking()
+                        .Where(p => p.Id == oldPriorityId)
+                        .Select(p => p.Name)
+                        .FirstOrDefault() ?? oldPriorityId.ToString();
+
+                    var newPriorityId = new PriorityCalculationService()
+                        .CalculatePriorityId(newImpactId, newUrgencyId);
+                    if (newPriorityId <= 0)
+                    {
+                        return TicketUpdateResult.Fail("Priority could not be calculated from Impact and Urgency.");
+                    }
+
+                    var newPriorityName = context.Priorities.AsNoTracking()
+                        .Where(p => p.Id == newPriorityId)
+                        .Select(p => p.Name)
+                        .FirstOrDefault() ?? newPriorityId.ToString();
+
+                    var now = DateTime.Now;
+                    ticket.ImpactId = newImpactId;
+                    ticket.UrgencyId = newUrgencyId;
+                    ticket.PriorityId = newPriorityId;
+                    ticket.ModifiedOn = now;
+                    ticket.ModifiedByCode = actorCode;
+
+                    var detail = note.Length == 0 ? null : note;
+                    if (impactChanged)
+                    {
+                        var auditError = AddAudit(
+                            context,
+                            ticket,
+                            "ImpactChange",
+                            oldImpactName,
+                            newImpact.Name,
+                            detail,
+                            actorCode,
+                            now);
+                        if (auditError != null)
+                        {
+                            return TicketUpdateResult.Fail(auditError);
+                        }
+                    }
+
+                    if (urgencyChanged)
+                    {
+                        var auditError = AddAudit(
+                            context,
+                            ticket,
+                            "UrgencyChange",
+                            oldUrgencyName,
+                            newUrgency.Name,
+                            detail,
+                            actorCode,
+                            now);
+                        if (auditError != null)
+                        {
+                            return TicketUpdateResult.Fail(auditError);
+                        }
+                    }
+
+                    if (oldPriorityId != newPriorityId)
+                    {
+                        var priorityDetail = note.Length == 0
+                            ? "Recalculated from Impact × Urgency."
+                            : note;
+                        var auditError = AddAudit(
+                            context,
+                            ticket,
+                            "PriorityChange",
+                            oldPriorityName,
+                            newPriorityName,
+                            priorityDetail,
+                            actorCode,
+                            now);
+                        if (auditError != null)
+                        {
+                            return TicketUpdateResult.Fail(auditError);
+                        }
+                    }
+
+                    return Commit(context, transaction);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    return ConcurrencyFail();
+                }
+                catch (Exception)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    throw;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Assignee updates Parent Category → Category → optional Sub-Category.
+        /// Reason is mandatory and stored on the CategoryChange audit row.
+        /// Assignee and support group are left unchanged.
+        /// </summary>
+        public TicketUpdateResult UpdateCategory(
+            int ticketId,
+            int newCategoryId,
+            int newSubCategoryId,
+            int? newItemId,
+            string actorCode,
+            string reason,
+            byte[] rowVersion)
+        {
+            var note = reason == null ? string.Empty : reason.Trim();
+            if (note.Length == 0)
+            {
+                return TicketUpdateResult.Fail("A reason is required when changing the category.");
+            }
+
+            if (note.Length > ResolutionAttachmentRules.AuditDetailMax)
+            {
+                return TicketUpdateResult.Fail(
+                    "Category change reason must be 1000 characters or fewer.");
+            }
+
+            using (var context = new ItsmDbContext())
+            using (var transaction = context.Database.BeginTransaction())
+            {
+                try
+                {
+                    string loadError;
+                    var ticket = LoadForProcess(context, ticketId, actorCode, rowVersion, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    var currentStatus = context.TicketStatuses
+                        .FirstOrDefault(s => s.Id == ticket.StatusId);
+                    if (currentStatus == null || currentStatus.IsTerminal || currentStatus.Name == "Pending Approval")
+                    {
+                        return TicketUpdateResult.Fail("Cannot change the category on this ticket.");
+                    }
+
+                    var validation = new TicketMasterDataService().ValidateHierarchy(
+                        newCategoryId,
+                        newSubCategoryId,
+                        newItemId,
+                        ticket.RequestTypeId);
+                    if (!validation.IsValid)
+                    {
+                        return TicketUpdateResult.Fail(
+                            validation.Error ?? "The selected category path is not valid.");
+                    }
+
+                    var samePath = ticket.CategoryId == newCategoryId
+                        && ticket.SubCategoryId == newSubCategoryId
+                        && Nullable.Equals(ticket.ItemId, newItemId);
+                    if (samePath)
+                    {
+                        return TicketUpdateResult.Fail("The category path is already set to these values.");
+                    }
+
+                    var oldPath = FormatCategoryPath(
+                        context,
+                        ticket.CategoryId,
+                        ticket.SubCategoryId,
+                        ticket.ItemId);
+                    var newPath = FormatCategoryPath(
+                        context,
+                        newCategoryId,
+                        newSubCategoryId,
+                        newItemId);
+
+                    var now = DateTime.Now;
+                    ticket.CategoryId = newCategoryId;
+                    ticket.SubCategoryId = newSubCategoryId;
+                    ticket.ItemId = newItemId;
+                    ticket.ModifiedOn = now;
+                    ticket.ModifiedByCode = actorCode;
+
+                    var auditError = AddAudit(
+                        context,
+                        ticket,
+                        "CategoryChange",
+                        ClipAuditValue(oldPath),
+                        ClipAuditValue(newPath),
+                        note,
+                        actorCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    return Commit(context, transaction);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    return ConcurrencyFail();
+                }
+                catch (Exception)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    throw;
+                }
+            }
+        }
+
+        private static string FormatCategoryPath(
+            ItsmDbContext context,
+            int categoryId,
+            int subCategoryId,
+            int? itemId)
+        {
+            var parent = context.Categories.AsNoTracking()
+                .Where(c => c.Id == categoryId)
+                .Select(c => c.Name)
+                .FirstOrDefault() ?? categoryId.ToString();
+            var category = context.SubCategories.AsNoTracking()
+                .Where(s => s.Id == subCategoryId)
+                .Select(s => s.Name)
+                .FirstOrDefault() ?? subCategoryId.ToString();
+            var path = parent + " > " + category;
+            if (itemId.HasValue)
+            {
+                var item = context.Items.AsNoTracking()
+                    .Where(i => i.Id == itemId.Value)
+                    .Select(i => i.Name)
+                    .FirstOrDefault() ?? itemId.Value.ToString();
+                path = path + " > " + item;
+            }
+
+            return path;
+        }
+
+        private static string ClipAuditValue(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            return value.Length <= 200 ? value : value.Substring(0, 197) + "...";
+        }
+
         public TicketUpdateResult ApproveTicket(
             int ticketId,
             string approverCode,

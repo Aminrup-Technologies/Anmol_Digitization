@@ -106,6 +106,24 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnReassign;
 
+        protected global::System.Web.UI.WebControls.DropDownList ddlTaxonomyParent;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlTaxonomyCategory;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlTaxonomySubCategory;
+
+        protected global::System.Web.UI.WebControls.TextBox txtCategoryReason;
+
+        protected global::System.Web.UI.WebControls.Button btnUpdateCategory;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlImpact;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlUrgency;
+
+        protected global::System.Web.UI.WebControls.TextBox txtImpactUrgencyReason;
+
+        protected global::System.Web.UI.WebControls.Button btnUpdateImpactUrgency;
+
         protected global::System.Web.UI.WebControls.DropDownList ddlOverridePriority;
 
         protected global::System.Web.UI.WebControls.TextBox txtOverrideReason;

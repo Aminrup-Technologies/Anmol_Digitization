@@ -30,6 +30,7 @@ namespace AnmolDristi.ITSM.BLL
         public string RequesterName { get; set; }
         public string AssigneeCode { get; set; }
         public string AssigneeName { get; set; }
+        public int RequestTypeId { get; set; }
         public string RequestTypeName { get; set; }
         public string CategoryName { get; set; }
         public string SubCategoryName { get; set; }
@@ -37,6 +38,8 @@ namespace AnmolDristi.ITSM.BLL
         public string BranchName { get; set; }
         public string ImpactName { get; set; }
         public string UrgencyName { get; set; }
+        public int ImpactId { get; set; }
+        public int UrgencyId { get; set; }
         public string PriorityName { get; set; }
         public int PriorityId { get; set; }
         public int StatusId { get; set; }
@@ -213,6 +216,7 @@ namespace AnmolDristi.ITSM.BLL
                                RequesterName = t.Requester != null ? t.Requester.EmployeeName : t.RequesterCode,
                                AssigneeCode = t.AssigneeCode,
                                AssigneeName = t.Assignee != null ? t.Assignee.EmployeeName : "Unassigned",
+                               RequestTypeId = t.RequestTypeId,
                                RequestTypeName = t.RequestType.Code + " - " + t.RequestType.Name,
                                CategoryName = t.Category.Name,
                                SubCategoryName = t.SubCategory != null ? t.SubCategory.Name : null,
@@ -220,6 +224,8 @@ namespace AnmolDristi.ITSM.BLL
                                BranchName = t.Branch.Branch_Description,
                                ImpactName = t.Impact.Name,
                                UrgencyName = t.Urgency.Name,
+                               ImpactId = t.ImpactId,
+                               UrgencyId = t.UrgencyId,
                                PriorityName = t.Priority.Name,
                                PriorityId = t.PriorityId,
                                StatusId = t.StatusId,

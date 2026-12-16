@@ -260,6 +260,110 @@ namespace AnmolDristi.ITSM.UI
             ApplyResult(result, ticketId, "Priority override recorded with audit justification.");
         }
 
+        protected void btnUpdateImpactUrgency_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            if (string.IsNullOrWhiteSpace(ddlImpact.SelectedValue)
+                || string.IsNullOrWhiteSpace(ddlUrgency.SelectedValue))
+            {
+                ShowMessage("Select both Impact and Urgency.", false);
+                return;
+            }
+
+            int ticketId;
+            int impactId;
+            int urgencyId;
+            if (!TryGetTicketId(out ticketId)
+                || !int.TryParse(ddlImpact.SelectedValue, out impactId)
+                || !int.TryParse(ddlUrgency.SelectedValue, out urgencyId))
+            {
+                return;
+            }
+
+            var result = new TicketUpdateService().UpdateImpactUrgency(
+                ticketId,
+                impactId,
+                urgencyId,
+                GetActorCode(),
+                txtImpactUrgencyReason.Text,
+                GetRowVersion());
+
+            if (result.Success)
+            {
+                txtImpactUrgencyReason.Text = string.Empty;
+            }
+
+            ApplyResult(result, ticketId, "Impact and Urgency updated. Audit Trail recorded the change.");
+        }
+
+        protected void btnUpdateCategory_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            if (string.IsNullOrWhiteSpace(ddlTaxonomyParent.SelectedValue)
+                || string.IsNullOrWhiteSpace(ddlTaxonomyCategory.SelectedValue))
+            {
+                ShowMessage("Select Parent Category and Category.", false);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(txtCategoryReason.Text))
+            {
+                ShowMessage("Enter a reason for the category change.", false);
+                return;
+            }
+
+            int ticketId;
+            int parentId;
+            int categoryId;
+            if (!TryGetTicketId(out ticketId)
+                || !int.TryParse(ddlTaxonomyParent.SelectedValue, out parentId)
+                || !int.TryParse(ddlTaxonomyCategory.SelectedValue, out categoryId))
+            {
+                return;
+            }
+
+            int? itemId = null;
+            int parsedItemId;
+            if (!string.IsNullOrWhiteSpace(ddlTaxonomySubCategory.SelectedValue)
+                && int.TryParse(ddlTaxonomySubCategory.SelectedValue, out parsedItemId)
+                && parsedItemId > 0)
+            {
+                itemId = parsedItemId;
+            }
+
+            var result = new TicketUpdateService().UpdateCategory(
+                ticketId,
+                parentId,
+                categoryId,
+                itemId,
+                GetActorCode(),
+                txtCategoryReason.Text,
+                GetRowVersion());
+
+            if (result.Success)
+            {
+                txtCategoryReason.Text = string.Empty;
+            }
+
+            ApplyResult(result, ticketId, "Category updated. Audit Trail recorded the change.");
+        }
+
+        protected void ddlTaxonomyParent_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            int parentId;
+            int.TryParse(ddlTaxonomyParent.SelectedValue, out parentId);
+            BindTaxonomyDropdowns(parentId, 0, null);
+        }
+
+        protected void ddlTaxonomyCategory_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            int parentId;
+            int categoryId;
+            int.TryParse(ddlTaxonomyParent.SelectedValue, out parentId);
+            int.TryParse(ddlTaxonomyCategory.SelectedValue, out categoryId);
+            BindTaxonomyDropdowns(parentId, categoryId, null);
+        }
+
         protected void btnApprove_Click(object sender, EventArgs e)
         {
             ClearMessage();
@@ -426,6 +530,8 @@ namespace AnmolDristi.ITSM.UI
             ddlHoldClass.SelectedIndex = 0;
 
             BindAgentDropdown(dto);
+            BindTaxonomyDropdowns(dto.CategoryId, dto.SubCategoryId, dto.ItemId);
+            BindImpactUrgencyDropdowns(dto);
             BindPriorityDropdown();
 
             var hasStatusActions = dto.AvailableStatuses != null && dto.AvailableStatuses.Count > 0;
@@ -709,6 +815,143 @@ namespace AnmolDristi.ITSM.UI
             ddlOverridePriority.DataTextField = "Name";
             ddlOverridePriority.DataValueField = "Id";
             ddlOverridePriority.DataBind();
+        }
+
+        private void BindImpactUrgencyDropdowns(TicketDetailDto dto)
+        {
+            var master = new TicketMasterDataService();
+
+            ddlImpact.Items.Clear();
+            ddlImpact.AppendDataBoundItems = true;
+            ddlImpact.Items.Add(new ListItem("-- Select Impact --", string.Empty));
+            ddlImpact.DataSource = master.GetImpacts();
+            ddlImpact.DataTextField = "Name";
+            ddlImpact.DataValueField = "Id";
+            ddlImpact.DataBind();
+            if (dto != null && dto.ImpactId > 0)
+            {
+                var impactItem = ddlImpact.Items.FindByValue(dto.ImpactId.ToString());
+                if (impactItem != null)
+                {
+                    ddlImpact.ClearSelection();
+                    impactItem.Selected = true;
+                }
+            }
+
+            ddlUrgency.Items.Clear();
+            ddlUrgency.AppendDataBoundItems = true;
+            ddlUrgency.Items.Add(new ListItem("-- Select Urgency --", string.Empty));
+            ddlUrgency.DataSource = master.GetUrgencies();
+            ddlUrgency.DataTextField = "Name";
+            ddlUrgency.DataValueField = "Id";
+            ddlUrgency.DataBind();
+            if (dto != null && dto.UrgencyId > 0)
+            {
+                var urgencyItem = ddlUrgency.Items.FindByValue(dto.UrgencyId.ToString());
+                if (urgencyItem != null)
+                {
+                    ddlUrgency.ClearSelection();
+                    urgencyItem.Selected = true;
+                }
+            }
+        }
+
+        private void BindTaxonomyDropdowns(int parentId, int categoryId, int? itemId)
+        {
+            var tree = new TicketMasterDataService().GetCategoryHierarchy(0);
+
+            ddlTaxonomyParent.Items.Clear();
+            ddlTaxonomyParent.Items.Add(new ListItem("-- Select Parent Category --", string.Empty));
+            for (var i = 0; i < tree.Count; i++)
+            {
+                ddlTaxonomyParent.Items.Add(new ListItem(tree[i].Name, tree[i].Id.ToString()));
+            }
+
+            if (parentId > 0)
+            {
+                var parentItem = ddlTaxonomyParent.Items.FindByValue(parentId.ToString());
+                if (parentItem != null)
+                {
+                    ddlTaxonomyParent.ClearSelection();
+                    parentItem.Selected = true;
+                }
+                else
+                {
+                    parentId = 0;
+                }
+            }
+
+            ddlTaxonomyCategory.Items.Clear();
+            ddlTaxonomyCategory.Items.Add(new ListItem("-- Select Category --", string.Empty));
+            TicketCategoryDto selectedParent = null;
+            if (parentId > 0)
+            {
+                for (var i = 0; i < tree.Count; i++)
+                {
+                    if (tree[i].Id == parentId)
+                    {
+                        selectedParent = tree[i];
+                        break;
+                    }
+                }
+            }
+
+            if (selectedParent != null && selectedParent.SubCategories != null)
+            {
+                for (var i = 0; i < selectedParent.SubCategories.Count; i++)
+                {
+                    var category = selectedParent.SubCategories[i];
+                    ddlTaxonomyCategory.Items.Add(new ListItem(category.Name, category.Id.ToString()));
+                }
+            }
+
+            if (categoryId > 0)
+            {
+                var categoryItem = ddlTaxonomyCategory.Items.FindByValue(categoryId.ToString());
+                if (categoryItem != null)
+                {
+                    ddlTaxonomyCategory.ClearSelection();
+                    categoryItem.Selected = true;
+                }
+                else
+                {
+                    categoryId = 0;
+                }
+            }
+
+            ddlTaxonomySubCategory.Items.Clear();
+            ddlTaxonomySubCategory.Items.Add(new ListItem("-- None --", string.Empty));
+            TicketSubCategoryDto selectedCategory = null;
+            if (selectedParent != null && selectedParent.SubCategories != null && categoryId > 0)
+            {
+                for (var i = 0; i < selectedParent.SubCategories.Count; i++)
+                {
+                    if (selectedParent.SubCategories[i].Id == categoryId)
+                    {
+                        selectedCategory = selectedParent.SubCategories[i];
+                        break;
+                    }
+                }
+            }
+
+            if (selectedCategory != null && selectedCategory.Items != null)
+            {
+                for (var i = 0; i < selectedCategory.Items.Count; i++)
+                {
+                    var item = selectedCategory.Items[i];
+                    ddlTaxonomySubCategory.Items.Add(new ListItem(item.Name, item.Id.ToString()));
+                }
+            }
+
+            if (itemId.HasValue && itemId.Value > 0)
+            {
+                var subItem = ddlTaxonomySubCategory.Items.FindByValue(itemId.Value.ToString());
+                if (subItem != null)
+                {
+                    ddlTaxonomySubCategory.ClearSelection();
+                    subItem.Selected = true;
+                }
+            }
         }
 
         private static string Enc(string value)

@@ -84,6 +84,17 @@
             }
         }
 
+        function isTicketDetailLink(anchor) {
+            if (!anchor || !anchor.getAttribute) {
+                return false;
+            }
+            if (anchor.classList && anchor.classList.contains('ticket-link')) {
+                return true;
+            }
+            var href = anchor.getAttribute('href') || '';
+            return /TicketDetail\.aspx/i.test(href);
+        }
+
         function bindProcessing() {
             if (form) {
                 form.addEventListener('submit', function (event) {
@@ -120,7 +131,38 @@
                     manager.add_endRequest(hideProcessing);
                 }
             }
+
+            // Queue ticket # and other same-window Ticket Detail links are
+            // plain navigations, not postbacks — show the overlay on click.
+            document.addEventListener('click', function (event) {
+                if (event.defaultPrevented
+                    || event.button !== 0
+                    || event.metaKey
+                    || event.ctrlKey
+                    || event.shiftKey
+                    || event.altKey) {
+                    return;
+                }
+
+                var node = event.target;
+                while (node && node !== document && node.tagName !== 'A') {
+                    node = node.parentNode;
+                }
+                if (!node || node.tagName !== 'A' || !isTicketDetailLink(node)) {
+                    return;
+                }
+
+                var target = (node.getAttribute('target') || '').toLowerCase();
+                if (target === '_blank' || target === '_new') {
+                    return;
+                }
+
+                showProcessing();
+            }, true);
         }
+
+        window.itsmShowProcessing = showProcessing;
+        window.itsmHideProcessing = hideProcessing;
 
         if (document.readyState === 'loading') {
             document.addEventListener('DOMContentLoaded', bindProcessing);

@@ -494,6 +494,11 @@
             box-shadow: 0 0 0 3px rgba(111, 66, 193, 0.14);
         }
         .action-card-focus .action-card-head { background: #f5f3ff; color: #5b21b6; }
+        .action-note {
+            margin: 0 0 10px;
+            font-size: 12px;
+            color: #64748b;
+        }
         .action-card .form-group { margin-bottom: 0; }
         .audit-note {
             margin: 0 0 10px;
@@ -1920,6 +1925,81 @@
                                                     <asp:Button ID="btnReassign" runat="server" Text="Reassign"
                                                         CssClass="btn btn-warning btn-sm"
                                                         OnClick="btnReassign_Click" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="action-card">
+                                        <div class="action-card-head">Category</div>
+                                        <div class="action-card-body">
+                                            <p class="action-note">Change Parent Category, Category, and optional Sub-Category. A reason is required and is written to the Audit Trail. Assignee and support group stay as they are.</p>
+                                            <div class="action-row">
+                                                <div class="form-group">
+                                                    <label>Parent Category</label>
+                                                    <asp:DropDownList ID="ddlTaxonomyParent" runat="server"
+                                                        CssClass="form-control input-sm" Width="220px"
+                                                        AutoPostBack="true"
+                                                        OnSelectedIndexChanged="ddlTaxonomyParent_SelectedIndexChanged" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Category</label>
+                                                    <asp:DropDownList ID="ddlTaxonomyCategory" runat="server"
+                                                        CssClass="form-control input-sm" Width="220px"
+                                                        AutoPostBack="true"
+                                                        OnSelectedIndexChanged="ddlTaxonomyCategory_SelectedIndexChanged" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Sub-Category</label>
+                                                    <asp:DropDownList ID="ddlTaxonomySubCategory" runat="server"
+                                                        CssClass="form-control input-sm" Width="220px" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Reason <span class="text-danger">*</span></label>
+                                                    <asp:TextBox ID="txtCategoryReason" runat="server"
+                                                        CssClass="form-control input-sm" Width="260px"
+                                                        MaxLength="1000"
+                                                        placeholder="Required for the audit trail" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <asp:Button ID="btnUpdateCategory" runat="server" Text="Update category"
+                                                        CssClass="btn btn-primary btn-sm"
+                                                        OnClick="btnUpdateCategory_Click" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="action-card">
+                                        <div class="action-card-head">Impact &amp; Urgency</div>
+                                        <div class="action-card-body">
+                                            <p class="action-note">Assignee can adjust these while working the ticket. Priority recalculates from the matrix. Changes are written to the Audit Trail.</p>
+                                            <div class="action-row">
+                                                <div class="form-group">
+                                                    <label>Impact</label>
+                                                    <asp:DropDownList ID="ddlImpact" runat="server"
+                                                        CssClass="form-control input-sm"
+                                                        AppendDataBoundItems="true" Width="200px">
+                                                        <asp:ListItem Text="-- Select Impact --" Value="" />
+                                                    </asp:DropDownList>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Urgency</label>
+                                                    <asp:DropDownList ID="ddlUrgency" runat="server"
+                                                        CssClass="form-control input-sm"
+                                                        AppendDataBoundItems="true" Width="200px">
+                                                        <asp:ListItem Text="-- Select Urgency --" Value="" />
+                                                    </asp:DropDownList>
+                                                </div>
+                                                <div class="form-group">
+                                                    <label>Reason</label>
+                                                    <asp:TextBox ID="txtImpactUrgencyReason" runat="server"
+                                                        CssClass="form-control input-sm" Width="260px"
+                                                        MaxLength="1000"
+                                                        placeholder="Optional note for the audit trail" />
+                                                </div>
+                                                <div class="form-group">
+                                                    <asp:Button ID="btnUpdateImpactUrgency" runat="server" Text="Update"
+                                                        CssClass="btn btn-primary btn-sm"
+                                                        OnClick="btnUpdateImpactUrgency_Click" />
                                                 </div>
                                             </div>
                                         </div>
