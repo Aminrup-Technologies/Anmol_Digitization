@@ -2,7 +2,8 @@
 // When: 2026-08-21
 // What: Split ticket authorization by operation: CanViewTicket,
 //       CanApproveTicket, CanProcessTicket. Pending approval is not
-//       general processing. Historical approval rows are not view/process.
+//       general processing. An approval row may view the ticket. It does
+//       not grant process.
 //       2026-08-24: Added RBAC-gated ITSM.Ticket.View authorization.
 //       2026-11-25: Process is the assignee. The mapped agent may view an
 //       unassigned ticket in order to take it. Requester comment and
@@ -47,10 +48,11 @@ namespace AnmolDristi.ITSM.BLL
         /// only after that match:
         ///   1. Actor is the ticket requester
         ///   2. Actor is the ticket assignee
-        ///   3. Actor has a pending approval for the ticket
+        ///   3. Actor has an approval row for the ticket (pending or completed)
         ///   4. Actor has ITSM.Ticket.View
         ///   5. Actor is the mapped agent of an unassigned ticket
         ///   6. Actor is an active member of the snapshotted support group
+        ///      (unassigned, or assigned while the ticket is still open)
         ///   7. The ticket is Closed and the actor worked it (assignee,
         ///      approver, reassignment, or a later audit step)
         /// authorizedCompanyId is the company resolved from the actor's
@@ -83,7 +85,7 @@ namespace AnmolDristi.ITSM.BLL
                 return true;
             }
 
-            if (HasPendingApproval(context, ticketId, actorCode))
+            if (HasApprovalRow(context, ticketId, actorCode))
             {
                 return true;
             }
@@ -102,17 +104,20 @@ namespace AnmolDristi.ITSM.BLL
                 return true;
             }
 
-            // R6: active members of the snapshotted support group may view
-            // an unassigned group-queue ticket in the same company.
-            if (string.IsNullOrWhiteSpace(assigneeCode)
-                && supportGroupId.HasValue
-                && IsActiveGroupMember(context, supportGroupId.Value, actorCode, ticketCompanyId.Value))
+            // Agents who will act: an active member of the snapshotted
+            // support group can read an unassigned ticket, and an open
+            // ticket that already has an assignee. Membership does not
+            // grant process. A closed ticket stays on the rule below.
+            if (supportGroupId.HasValue
+                && IsActiveGroupMember(context, supportGroupId.Value, actorCode, ticketCompanyId.Value)
+                && (string.IsNullOrWhiteSpace(assigneeCode) || TicketIsOpen(context, ticketId)))
             {
                 return true;
             }
 
-            // Closed only. A past approval or a past assignment does not
-            // open an in-flight ticket. The same predicate fills the Closed tab.
+            // Closed only for past assignment and later audit steps.
+            // An approval row already opened the ticket above. The same
+            // predicate fills the Closed tab.
             if (ClosedTicketInvolvement.ActorCanView(context, ticketId, actorCode))
             {
                 return true;
@@ -334,6 +339,22 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return HasPendingApproval(context, ticketId, actorCode);
+        }
+
+        private static bool TicketIsOpen(ItsmDbContext context, int ticketId)
+        {
+            return context.Tickets.AsNoTracking()
+                .Any(t => t.Id == ticketId && t.Status != null && !t.Status.IsTerminal);
+        }
+
+        private static bool HasApprovalRow(
+            ItsmDbContext context,
+            int ticketId,
+            string actorCode)
+        {
+            return context.TicketApprovals.AsNoTracking()
+                .Any(a => a.TicketId == ticketId
+                          && a.ApproverCode == actorCode);
         }
 
         private static bool IsRequesterOrAssignee(

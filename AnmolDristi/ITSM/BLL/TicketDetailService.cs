@@ -2,10 +2,13 @@
 // When: 2026-08-21
 // What: Ticket detail from Ticket.CompanyId; AsNoTracking Select into DTO;
 //       CompanyName via dbo.MST_Company.Company_ID; CanViewTicket;
-//       CanAddInternalNote requires CanProcessTicket plus existing
-//       requester internal-note policy (pending approver does not see internals).
-// Why: View is not process. A view-only pending approver must not be
-//      advertised internal-note capability or shown internal comments.
+//       CanAddInternalNote requires CanProcessTicket. The conversation is
+//       visible to the requester, the assignee, every approver, and the
+//       agents who hold the ticket or will take it. Internal notes stay
+//       hidden from the requester.
+// Why: View is not process. People on the transaction can read the
+//      conversation. Only the assignee who can process may add an
+//      internal note.
 // ========================================================================
 
 using System;
@@ -312,7 +315,14 @@ namespace AnmolDristi.ITSM.BLL
                     .AsNoTracking()
                     .Where(c => c.TicketId == ticketId);
 
-                if (!dto.CanAddInternalNote)
+                var isAssignee = TicketActionPolicy.SameCode(actorCode, dto.AssigneeCode);
+                var isApprover = context.TicketApprovals
+                    .AsNoTracking()
+                    .Any(a => a.TicketId == ticketId && a.ApproverCode == actorCode);
+                var willAct = isMappedAgent || isActiveGroupMember;
+                var seesInternalNotes = !actorIsRequester
+                    && (isAssignee || isApprover || willAct);
+                if (!seesInternalNotes)
                 {
                     commentsQuery = commentsQuery.Where(c => !c.IsInternal);
                 }
