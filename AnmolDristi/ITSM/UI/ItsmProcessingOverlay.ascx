@@ -1,0 +1,133 @@
+<%-- ========================================================================
+     File:    ItsmProcessingOverlay.ascx
+     Layer:   UI — Shared ITSM postback spinner
+     When:    2026-12-16
+     What:    Full-page Processing overlay for every ITSM page postback.
+     Why:     Ticket Detail, Category Config, and Approval Config each had a
+              copy. One control keeps the same wait state on Create, Queue,
+              and the remaining admin pages.
+     ======================================================================== --%>
+<%@ Control Language="C#" AutoEventWireup="true" %>
+
+<style type="text/css">
+    .itsm-processing {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 20000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        background: rgba(15, 23, 42, 0.28);
+    }
+    .itsm-processing[hidden] { display: none !important; }
+    .itsm-processing__panel {
+        width: 100%;
+        max-width: 280px;
+        padding: 18px 22px;
+        text-align: center;
+        color: #0f172a;
+        background: #fff;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
+        font-size: 15px;
+        font-weight: 600;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+    }
+    .itsm-processing__panel i { margin-right: 8px; color: #1e3a5f; }
+</style>
+
+<div id="itsmProcessing" class="itsm-processing" hidden="hidden" role="status" aria-live="polite" aria-busy="false">
+    <div class="itsm-processing__panel">
+        <i class="fa fa-spinner fa-spin" aria-hidden="true"></i>
+        <span>Processing...</span>
+    </div>
+</div>
+
+<script type="text/javascript">
+    // Show Processing while a full postback from an ITSM page is in flight,
+    // and ignore a second submit. Optional .refresh-toggle icon spins too.
+    (function () {
+        if (window.__itsmProcessingBound) {
+            return;
+        }
+        window.__itsmProcessingBound = true;
+        var overlay = document.getElementById('itsmProcessing');
+        var form = document.getElementById('form1') || document.forms[0];
+        var refresh = document.querySelector('.refresh-toggle');
+        var refreshIcon = refresh ? refresh.querySelector('i') : null;
+        var pending = false;
+
+        function showProcessing() {
+            if (!overlay || pending) {
+                return;
+            }
+            pending = true;
+            overlay.hidden = false;
+            overlay.setAttribute('aria-busy', 'true');
+            if (refreshIcon) {
+                refreshIcon.classList.add('fa-spin');
+            }
+        }
+
+        function hideProcessing() {
+            pending = false;
+            if (overlay) {
+                overlay.hidden = true;
+                overlay.setAttribute('aria-busy', 'false');
+            }
+            if (refreshIcon) {
+                refreshIcon.classList.remove('fa-spin');
+            }
+        }
+
+        function bindProcessing() {
+            if (form) {
+                form.addEventListener('submit', function (event) {
+                    if (event.defaultPrevented) {
+                        hideProcessing();
+                        return;
+                    }
+                    if (pending) {
+                        event.preventDefault();
+                        return;
+                    }
+                    showProcessing();
+                });
+            }
+
+            if (typeof window.__doPostBack === 'function' && !window.__doPostBack.__itsmProcessing) {
+                var postBack = window.__doPostBack;
+                var guarded = function (target, argument) {
+                    if (pending) {
+                        return;
+                    }
+                    showProcessing();
+                    postBack(target, argument);
+                };
+                guarded.__itsmProcessing = true;
+                window.__doPostBack = guarded;
+            }
+
+            if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) {
+                var manager = Sys.WebForms.PageRequestManager.getInstance();
+                if (manager && !manager.__itsmProcessingBound) {
+                    manager.__itsmProcessingBound = true;
+                    manager.add_beginRequest(showProcessing);
+                    manager.add_endRequest(hideProcessing);
+                }
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindProcessing);
+        } else {
+            bindProcessing();
+        }
+
+        window.addEventListener('pageshow', hideProcessing);
+    })();
+</script>

@@ -22,6 +22,7 @@
 <%@ Page Title="ITSM | Ticket Detail" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="TicketDetail.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.TicketDetail" %>
+<%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -1267,34 +1268,6 @@
                 max-width: 280px;
             }
         }
-        .itsm-processing {
-            position: fixed;
-            top: 0;
-            right: 0;
-            bottom: 0;
-            left: 0;
-            z-index: 20000;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 16px;
-            background: rgba(15, 23, 42, 0.28);
-        }
-        .itsm-processing[hidden] { display: none !important; }
-        .itsm-processing__panel {
-            width: 100%;
-            max-width: 280px;
-            padding: 18px 22px;
-            text-align: center;
-            color: #0f172a;
-            background: #fff;
-            border: 1px solid #e2e8f0;
-            border-radius: 8px;
-            font-size: 15px;
-            font-weight: 600;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
-        }
-        .itsm-processing__panel i { margin-right: 8px; color: #1e3a5f; }
     </style>
     <script type="text/javascript">
         // R5: Selecting a status action is the trigger; mandatory input and
@@ -1653,12 +1626,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
-    <div id="itsmProcessing" class="itsm-processing" hidden="hidden" role="status" aria-live="polite" aria-busy="false">
-        <div class="itsm-processing__panel">
-            <i class="fa fa-spinner fa-spin" aria-hidden="true"></i>
-            <span>Processing...</span>
-        </div>
-    </div>
+    <itsm:Processing runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -2269,91 +2237,6 @@
         </div>
     </div>
     <script type="text/javascript">
-        // When: 2026-12-16
-        // What: Full-page Processing spinner for Ticket Detail postbacks.
-        // Why:  Refresh, status, reassign, mail resend, and comments all post
-        //       the form. Show one overlay and block a second submit.
-        (function () {
-            if (window.__itsmTicketDetailProcessing) {
-                return;
-            }
-            window.__itsmTicketDetailProcessing = true;
-            var overlay = document.getElementById('itsmProcessing');
-            var form = document.getElementById('form1') || document.forms[0];
-            var refresh = document.querySelector('.refresh-toggle');
-            var refreshIcon = refresh ? refresh.querySelector('i') : null;
-            var pending = false;
-
-            function showProcessing() {
-                if (!overlay || pending) {
-                    return;
-                }
-                pending = true;
-                overlay.hidden = false;
-                overlay.setAttribute('aria-busy', 'true');
-                if (refreshIcon) {
-                    refreshIcon.classList.add('fa-spin');
-                }
-            }
-
-            function hideProcessing() {
-                pending = false;
-                if (overlay) {
-                    overlay.hidden = true;
-                    overlay.setAttribute('aria-busy', 'false');
-                }
-                if (refreshIcon) {
-                    refreshIcon.classList.remove('fa-spin');
-                }
-            }
-
-            function bindProcessing() {
-                if (form) {
-                    form.addEventListener('submit', function (event) {
-                        if (event.defaultPrevented) {
-                            hideProcessing();
-                            return;
-                        }
-                        if (pending) {
-                            event.preventDefault();
-                            return;
-                        }
-                        showProcessing();
-                    });
-                }
-
-                if (typeof window.__doPostBack === 'function' && !window.__doPostBack.__itsmTicketDetail) {
-                    var postBack = window.__doPostBack;
-                    var guarded = function (target, argument) {
-                        if (pending) {
-                            return;
-                        }
-                        showProcessing();
-                        postBack(target, argument);
-                    };
-                    guarded.__itsmTicketDetail = true;
-                    window.__doPostBack = guarded;
-                }
-
-                if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) {
-                    var manager = Sys.WebForms.PageRequestManager.getInstance();
-                    if (manager && !manager.__itsmTicketDetailProcessing) {
-                        manager.__itsmTicketDetailProcessing = true;
-                        manager.add_beginRequest(showProcessing);
-                        manager.add_endRequest(hideProcessing);
-                    }
-                }
-            }
-
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', bindProcessing);
-            } else {
-                bindProcessing();
-            }
-
-            window.addEventListener('pageshow', hideProcessing);
-        })();
-
         document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape' && document.body.classList.contains('mail-emp-open')) {
                 itsmCloseResendEmpSearch();

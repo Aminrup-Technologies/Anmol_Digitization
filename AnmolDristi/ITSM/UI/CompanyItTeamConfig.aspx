@@ -8,11 +8,13 @@
 <%@ Page Title="ITSM | Company IT Team" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="CompanyItTeamConfig.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.CompanyItTeamConfig" %>
+<%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <itsm:Processing runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
