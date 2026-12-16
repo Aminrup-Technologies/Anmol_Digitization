@@ -142,19 +142,41 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.HiddenField hfResendQueueId;
 
+        protected global::System.Web.UI.WebControls.HiddenField hfResendToCodes;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfResendCcCodes;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfResendBccCodes;
+
         protected global::System.Web.UI.WebControls.Panel pnlMailResend;
 
         protected global::System.Web.UI.WebControls.Label lblResendSubject;
 
-        protected global::System.Web.UI.WebControls.Label lblResendTo;
+        protected global::System.Web.UI.WebControls.TextBox txtResendTo;
 
         protected global::System.Web.UI.WebControls.TextBox txtResendCc;
 
         protected global::System.Web.UI.WebControls.TextBox txtResendBcc;
 
-        protected global::System.Web.UI.WebControls.Button btnSendResend;
+        protected global::System.Web.UI.WebControls.Button btnReviewResend;
 
         protected global::System.Web.UI.WebControls.Button btnCancelResend;
+
+        protected global::System.Web.UI.WebControls.Panel pnlMailResendConfirm;
+
+        protected global::System.Web.UI.WebControls.Label lblResendConfirmSubject;
+
+        protected global::System.Web.UI.WebControls.Label lblResendConfirmTo;
+
+        protected global::System.Web.UI.WebControls.Label lblResendConfirmCc;
+
+        protected global::System.Web.UI.WebControls.Label lblResendConfirmBcc;
+
+        protected global::System.Web.UI.WebControls.Button btnSendResend;
+
+        protected global::System.Web.UI.WebControls.Button btnEditResend;
+
+        protected global::System.Web.UI.WebControls.Button btnCancelResendConfirm;
 
         protected global::System.Web.UI.WebControls.Panel pnlChatEmpty;
 

@@ -30,6 +30,8 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Web;
+using System.Web.Script.Services;
+using System.Web.Services;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -475,7 +477,7 @@ namespace AnmolDristi.ITSM.UI
 
             pnlMailEmpty.Visible = noticeCount == 0;
             lblMailEmpty.Text = "No mail has been queued for this ticket.";
-            lblMailScope.Text = "Notices grouped by the notification matrix. Each card keeps the queued address and delivery status. Resend ignores the Off matrix.";
+            lblMailScope.Text = "Notices grouped by the notification matrix. Each card keeps the queued address and delivery status. Resend reuses only the subject and body; you choose To, CC, and BCC. Resend ignores the Off matrix.";
             lblMailCount.Text = noticeCount == 0 ? string.Empty : noticeCount.ToString();
             rptMailSteps.DataSource = steps;
             rptMailSteps.DataBind();
@@ -1395,19 +1397,21 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            var preview = ItsmMailResend.Describe(ticketId, queueId, GetActorCode());
+            var preview = ItsmMailResend.Describe(
+                ticketId,
+                queueId,
+                GetActorCode(),
+                HasPermission("ITSM.Ticket.View"));
             if (preview == null)
             {
-                ShowMessage("That notice is not on this ticket.", false);
+                ShowMessage("That notice could not be opened for resend.", false);
                 OpenMail();
                 return;
             }
 
+            ClearResendForm();
             hfResendQueueId.Value = queueId.ToString();
             lblResendSubject.Text = preview.Subject ?? string.Empty;
-            lblResendTo.Text = preview.ToLine ?? string.Empty;
-            txtResendCc.Text = string.Empty;
-            txtResendBcc.Text = string.Empty;
             pnlMailResend.Visible = true;
             OpenMail();
         }
@@ -1529,6 +1533,57 @@ namespace AnmolDristi.ITSM.UI
                 + "</div>";
         }
 
+        protected void btnReviewResend_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int queueId;
+            int ticketId;
+            if (!int.TryParse(hfResendQueueId.Value, out queueId) || !TryGetTicketId(out ticketId))
+            {
+                ShowMessage("Choose a notice to resend.", false);
+                OpenMail();
+                return;
+            }
+
+            ItsmMailResend.Draft draft;
+            var error = ItsmMailResend.BuildDraft(
+                ticketId,
+                queueId,
+                GetActorCode(),
+                HasPermission("ITSM.Ticket.View"),
+                txtResendTo.Text,
+                txtResendCc.Text,
+                txtResendBcc.Text,
+                out draft);
+            if (error != null)
+            {
+                ShowMessage(error, false);
+                pnlMailResend.Visible = true;
+                pnlMailResendConfirm.Visible = false;
+                OpenMail();
+                return;
+            }
+
+            hfResendToCodes.Value = draft.ToCodes ?? string.Empty;
+            hfResendCcCodes.Value = draft.CcCodes ?? string.Empty;
+            hfResendBccCodes.Value = draft.BccCodes ?? string.Empty;
+            lblResendConfirmSubject.Text = draft.Subject ?? string.Empty;
+            lblResendConfirmTo.Text = draft.ToLine ?? string.Empty;
+            lblResendConfirmCc.Text = FormatResendPeople(draft.Cc);
+            lblResendConfirmBcc.Text = FormatResendPeople(draft.Bcc);
+            pnlMailResend.Visible = false;
+            pnlMailResendConfirm.Visible = true;
+            OpenMail();
+        }
+
+        protected void btnEditResend_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            pnlMailResendConfirm.Visible = false;
+            pnlMailResend.Visible = true;
+            OpenMail();
+        }
+
         protected void btnSendResend_Click(object sender, EventArgs e)
         {
             ClearMessage();
@@ -1541,24 +1596,34 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            var error = ItsmMailResend.Queue(
-                ticketId,
-                queueId,
-                GetActorCode(),
-                txtResendCc.Text,
-                txtResendBcc.Text);
-            if (error != null)
+            if (string.IsNullOrWhiteSpace(lblResendConfirmTo.Text)
+                || !pnlMailResendConfirm.Visible)
             {
-                ShowMessage(error, false);
+                ShowMessage("Review the recipients before queueing the resend.", false);
                 pnlMailResend.Visible = true;
+                pnlMailResendConfirm.Visible = false;
                 OpenMail();
                 return;
             }
 
-            hfResendQueueId.Value = string.Empty;
-            txtResendCc.Text = string.Empty;
-            txtResendBcc.Text = string.Empty;
-            pnlMailResend.Visible = false;
+            var error = ItsmMailResend.Queue(
+                ticketId,
+                queueId,
+                GetActorCode(),
+                HasPermission("ITSM.Ticket.View"),
+                hfResendToCodes.Value,
+                hfResendCcCodes.Value,
+                hfResendBccCodes.Value);
+            if (error != null)
+            {
+                ShowMessage(error, false);
+                pnlMailResendConfirm.Visible = true;
+                pnlMailResend.Visible = false;
+                OpenMail();
+                return;
+            }
+
+            ClearResendForm();
             ShowMessage("The notice was queued again.", true);
             LoadTicket(ticketId);
             OpenMail();
@@ -1566,11 +1631,42 @@ namespace AnmolDristi.ITSM.UI
 
         protected void btnCancelResend_Click(object sender, EventArgs e)
         {
+            ClearResendForm();
+            OpenMail();
+        }
+
+        private void ClearResendForm()
+        {
             hfResendQueueId.Value = string.Empty;
+            hfResendToCodes.Value = string.Empty;
+            hfResendCcCodes.Value = string.Empty;
+            hfResendBccCodes.Value = string.Empty;
+            txtResendTo.Text = string.Empty;
             txtResendCc.Text = string.Empty;
             txtResendBcc.Text = string.Empty;
+            lblResendSubject.Text = string.Empty;
+            lblResendConfirmSubject.Text = string.Empty;
+            lblResendConfirmTo.Text = string.Empty;
+            lblResendConfirmCc.Text = string.Empty;
+            lblResendConfirmBcc.Text = string.Empty;
             pnlMailResend.Visible = false;
-            OpenMail();
+            pnlMailResendConfirm.Visible = false;
+        }
+
+        private static string FormatResendPeople(IList<ItsmMailResend.Person> people)
+        {
+            if (people == null || people.Count == 0)
+            {
+                return "none";
+            }
+
+            var lines = new List<string>();
+            for (var i = 0; i < people.Count; i++)
+            {
+                lines.Add(people[i].Line);
+            }
+
+            return string.Join("; ", lines);
         }
 
         protected string MailAddress(object value)
@@ -1764,6 +1860,64 @@ namespace AnmolDristi.ITSM.UI
         {
             lblMessage.Text = Enc(message);
             lblMessage.ForeColor = success ? Color.Green : Color.Red;
+        }
+
+        [WebMethod(EnableSession = true)]
+        [ScriptMethod(ResponseFormat = ResponseFormat.Json)]
+        public static List<ResendEmployeeSuggestion> SearchResendEmployees(int ticketId, string keyword)
+        {
+            var empty = new List<ResendEmployeeSuggestion>();
+            var context = HttpContext.Current;
+            if (context == null || context.Session == null)
+            {
+                return empty;
+            }
+
+            if (context.Session["WORKMAN"] == null
+                || context.Session["USERID"] == null
+                || context.Session["BRANCH"] == null)
+            {
+                return empty;
+            }
+
+            var actorCode = Convert.ToString(context.Session["WORKMAN"]) ?? string.Empty;
+            if (ticketId <= 0 || string.IsNullOrWhiteSpace(actorCode))
+            {
+                return empty;
+            }
+
+            var hasTicketViewPermission = SessionHasPermission(context, "ITSM.Ticket.View");
+            var authorizedCompanyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            var detail = new TicketDetailService().GetTicketDetail(
+                ticketId,
+                actorCode,
+                hasTicketViewPermission,
+                authorizedCompanyId);
+            if (detail == null || !detail.CompanyId.HasValue || detail.CompanyId.Value <= 0)
+            {
+                return empty;
+            }
+
+            var people = ItsmMailResend.SearchPeople(detail.CompanyId.Value, keyword, 20);
+            var results = new List<ResendEmployeeSuggestion>();
+            for (var i = 0; i < people.Count; i++)
+            {
+                results.Add(new ResendEmployeeSuggestion
+                {
+                    Code = people[i].Code ?? string.Empty,
+                    Name = people[i].Name ?? string.Empty,
+                    Email = people[i].Email ?? string.Empty
+                });
+            }
+
+            return results;
+        }
+
+        public sealed class ResendEmployeeSuggestion
+        {
+            public string Code { get; set; }
+            public string Name { get; set; }
+            public string Email { get; set; }
         }
     }
 }

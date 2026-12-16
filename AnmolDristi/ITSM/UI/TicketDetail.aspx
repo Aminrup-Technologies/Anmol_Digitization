@@ -1028,6 +1028,91 @@
         }
         .mail-resend label { display: block; margin: 8px 0 4px; font-size: 12px; font-weight: 700; }
         .mail-resend .form-control { max-width: 100%; }
+        .mail-resend-row {
+            display: flex;
+            gap: 6px;
+            align-items: stretch;
+        }
+        .mail-resend-row .form-control { flex: 1 1 auto; }
+        .mail-resend-find {
+            flex: 0 0 auto;
+            white-space: nowrap;
+        }
+        .mail-emp-backdrop {
+            display: none;
+            position: fixed;
+            top: 0; right: 0; bottom: 0; left: 0;
+            z-index: 10100;
+            background: rgba(15, 23, 42, 0.4);
+        }
+        body.mail-emp-open .mail-emp-backdrop { display: block; }
+        .mail-emp-popup {
+            display: none;
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            z-index: 10110;
+            width: 420px;
+            max-width: calc(100% - 24px);
+            max-height: min(72vh, 520px);
+            transform: translate(-50%, -50%);
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+            flex-direction: column;
+            overflow: hidden;
+        }
+        body.mail-emp-open .mail-emp-popup { display: flex; }
+        .mail-emp-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 12px 14px;
+            background: #1e3a5f;
+            color: #fff;
+        }
+        .mail-emp-head h4 { margin: 0; font-size: 15px; color: #fff; }
+        .mail-emp-head p { margin: 2px 0 0; font-size: 11px; color: #dbe7f5; }
+        .mail-emp-close {
+            border: 0;
+            background: transparent;
+            color: #fff;
+            font-size: 22px;
+            line-height: 1;
+            padding: 0 4px;
+            cursor: pointer;
+        }
+        .mail-emp-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+        .mail-emp-body .form-control { width: 100%; }
+        .mail-emp-hint { margin: 0; font-size: 11px; color: #64748b; }
+        .mail-emp-status { margin: 0; font-size: 12px; color: #64748b; min-height: 16px; }
+        .mail-emp-results {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            overflow-y: auto;
+            max-height: 280px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+        }
+        .mail-emp-results:empty { display: none; }
+        .mail-emp-results li button {
+            display: block;
+            width: 100%;
+            text-align: left;
+            border: 0;
+            border-bottom: 1px solid #f1f5f9;
+            background: #fff;
+            padding: 10px 12px;
+            cursor: pointer;
+        }
+        .mail-emp-results li:last-child button { border-bottom: 0; }
+        .mail-emp-results li button:hover,
+        .mail-emp-results li button:focus { background: #eff6ff; outline: none; }
+        .mail-emp-code { font-weight: 700; color: #1e3a5f; font-size: 12px; }
+        .mail-emp-name { display: block; font-size: 13px; color: #0f172a; margin-top: 2px; }
+        .mail-emp-email { display: block; font-size: 11px; color: #64748b; margin-top: 2px; word-break: break-all; }
         .export-toggle {
             position: fixed;
             right: 0;
@@ -1279,6 +1364,132 @@
         function itsmToggleMail(forceOpen) {
             itsmSetDrawer('mail-open', forceOpen);
             return false;
+        }
+
+        var itsmResendEmpTargetId = null;
+        var itsmResendEmpTimer = null;
+
+        function itsmEscHtml(value) {
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function itsmOpenResendEmpSearch(fieldId, fieldLabel) {
+            itsmResendEmpTargetId = fieldId;
+            var popup = document.getElementById('itsmResendEmpPopup');
+            var input = document.getElementById('itsmResendEmpKeyword');
+            var results = document.getElementById('itsmResendEmpResults');
+            var status = document.getElementById('itsmResendEmpStatus');
+            var title = document.getElementById('itsmResendEmpTitle');
+            var sub = document.getElementById('itsmResendEmpSub');
+            if (!popup || !input || !results) return false;
+            if (title) title.textContent = 'Find ' + (fieldLabel || 'recipient');
+            if (sub) sub.textContent = 'Search by employee code or name, then pick a row to add.';
+            results.innerHTML = '';
+            if (status) status.textContent = 'Type at least 2 characters.';
+            input.value = '';
+            document.body.classList.add('mail-emp-open');
+            setTimeout(function () { input.focus(); }, 40);
+            return false;
+        }
+
+        function itsmCloseResendEmpSearch() {
+            document.body.classList.remove('mail-emp-open');
+            itsmResendEmpTargetId = null;
+            if (itsmResendEmpTimer) {
+                clearTimeout(itsmResendEmpTimer);
+                itsmResendEmpTimer = null;
+            }
+            return false;
+        }
+
+        function itsmAppendResendCode(code) {
+            if (!itsmResendEmpTargetId || !code) return;
+            var field = document.getElementById(itsmResendEmpTargetId);
+            if (!field) return;
+            var parts = String(field.value || '')
+                .split(/[,;\n\r]+/)
+                .map(function (p) { return p.trim(); })
+                .filter(function (p) { return p.length > 0; });
+            var exists = parts.some(function (p) {
+                return p.toLowerCase() === String(code).toLowerCase();
+            });
+            if (!exists) {
+                if (parts.length >= 10) {
+                    var status = document.getElementById('itsmResendEmpStatus');
+                    if (status) status.textContent = 'At most 10 people in this field.';
+                    return;
+                }
+                parts.push(code);
+                field.value = parts.join(', ');
+            }
+            itsmCloseResendEmpSearch();
+        }
+
+        function itsmRunResendEmpSearch() {
+            var input = document.getElementById('itsmResendEmpKeyword');
+            var results = document.getElementById('itsmResendEmpResults');
+            var status = document.getElementById('itsmResendEmpStatus');
+            var ticketField = document.getElementById('<%= hfTicketId.ClientID %>');
+            if (!input || !results || !ticketField) return;
+            var term = String(input.value || '').trim();
+            results.innerHTML = '';
+            if (term.length < 2) {
+                if (status) status.textContent = 'Type at least 2 characters.';
+                return;
+            }
+            if (status) status.textContent = 'Searching…';
+            var ticketId = parseInt(ticketField.value, 10) || 0;
+            if (window.jQuery) {
+                jQuery.ajax({
+                    url: 'TicketDetail.aspx/SearchResendEmployees',
+                    type: 'POST',
+                    contentType: 'application/json; charset=utf-8',
+                    dataType: 'json',
+                    data: JSON.stringify({ ticketId: ticketId, keyword: term }),
+                    success: function (data) {
+                        var rows = (data && data.d) ? data.d : [];
+                        if (!rows.length) {
+                            if (status) status.textContent = 'No active employees match "' + term + '".';
+                            return;
+                        }
+                        if (status) status.textContent = rows.length + ' match' + (rows.length === 1 ? '' : 'es') + '. Click to add.';
+                        var html = '';
+                        for (var i = 0; i < rows.length; i++) {
+                            var row = rows[i] || {};
+                            var code = row.Code || '';
+                            var name = row.Name || '';
+                            var email = row.Email || '';
+                            html += '<li><button type="button" data-code="' + itsmEscHtml(code) + '">'
+                                + '<span class="mail-emp-code">' + itsmEscHtml(code) + '</span>'
+                                + '<span class="mail-emp-name">' + itsmEscHtml(name) + '</span>'
+                                + (email ? '<span class="mail-emp-email">' + itsmEscHtml(email) + '</span>' : '')
+                                + '</button></li>';
+                        }
+                        results.innerHTML = html;
+                        var buttons = results.querySelectorAll('button[data-code]');
+                        for (var b = 0; b < buttons.length; b++) {
+                            buttons[b].onclick = function () {
+                                itsmAppendResendCode(this.getAttribute('data-code'));
+                                return false;
+                            };
+                        }
+                    },
+                    error: function () {
+                        if (status) status.textContent = 'Search failed. Try again.';
+                    }
+                });
+            } else if (status) {
+                status.textContent = 'Search is unavailable on this page.';
+            }
+        }
+
+        function itsmScheduleResendEmpSearch() {
+            if (itsmResendEmpTimer) clearTimeout(itsmResendEmpTimer);
+            itsmResendEmpTimer = setTimeout(itsmRunResendEmpSearch, 280);
         }
 
         function itsmToggleMailBody(button) {
@@ -1915,17 +2126,46 @@
                                     </ItemTemplate>
                                 </asp:Repeater>
                                 <asp:HiddenField ID="hfResendQueueId" runat="server" />
+                                <asp:HiddenField ID="hfResendToCodes" runat="server" />
+                                <asp:HiddenField ID="hfResendCcCodes" runat="server" />
+                                <asp:HiddenField ID="hfResendBccCodes" runat="server" />
                                 <asp:Panel ID="pnlMailResend" runat="server" Visible="false" CssClass="mail-resend">
                                     <div class="mail-subject"><asp:Label ID="lblResendSubject" runat="server" /></div>
-                                    <div class="mail-meta">To <asp:Label ID="lblResendTo" runat="server" /></div>
-                                    <p class="mail-meta">The current address is read from the employee record. Each copy is queued as its own notice. A hidden copy is not named on the other notices.</p>
-                                    <label for="<%= txtResendCc.ClientID %>">CC employee codes</label>
-                                    <asp:TextBox ID="txtResendCc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO001, AHO002" />
-                                    <label for="<%= txtResendBcc.ClientID %>">BCC employee codes</label>
-                                    <asp:TextBox ID="txtResendBcc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO003" />
+                                    <p class="mail-meta">Only this subject and body are reused. Choose To, CC, and BCC yourself — the original log addresses are not carried over. Use Find for a keyword search, or type codes/names. Review pulls current emails before anything is queued.</p>
+                                    <label for="<%= txtResendTo.ClientID %>">To</label>
+                                    <div class="mail-resend-row">
+                                        <asp:TextBox ID="txtResendTo" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO530, AHO537" />
+                                        <button type="button" class="btn btn-default btn-sm mail-resend-find"
+                                            onclick="return itsmOpenResendEmpSearch('<%= txtResendTo.ClientID %>', 'To');">Find</button>
+                                    </div>
+                                    <label for="<%= txtResendCc.ClientID %>">CC</label>
+                                    <div class="mail-resend-row">
+                                        <asp:TextBox ID="txtResendCc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO001, Payal Gupta" />
+                                        <button type="button" class="btn btn-default btn-sm mail-resend-find"
+                                            onclick="return itsmOpenResendEmpSearch('<%= txtResendCc.ClientID %>', 'CC');">Find</button>
+                                    </div>
+                                    <label for="<%= txtResendBcc.ClientID %>">BCC</label>
+                                    <div class="mail-resend-row">
+                                        <asp:TextBox ID="txtResendBcc" runat="server" CssClass="form-control input-sm" MaxLength="500" placeholder="AHO003" />
+                                        <button type="button" class="btn btn-default btn-sm mail-resend-find"
+                                            onclick="return itsmOpenResendEmpSearch('<%= txtResendBcc.ClientID %>', 'BCC');">Find</button>
+                                    </div>
+                                    <div class="mail-tools">
+                                        <asp:Button ID="btnReviewResend" runat="server" Text="Review recipients" CssClass="btn btn-primary btn-sm" CausesValidation="false" OnClick="btnReviewResend_Click" />
+                                        <asp:Button ID="btnCancelResend" runat="server" Text="Cancel" CssClass="btn btn-default btn-sm" CausesValidation="false" OnClick="btnCancelResend_Click" />
+                                    </div>
+                                </asp:Panel>
+                                <asp:Panel ID="pnlMailResendConfirm" runat="server" Visible="false" CssClass="mail-resend">
+                                    <div class="mail-subject">Confirm resend</div>
+                                    <div class="mail-meta"><asp:Label ID="lblResendConfirmSubject" runat="server" /></div>
+                                    <div class="mail-meta">To <asp:Label ID="lblResendConfirmTo" runat="server" /></div>
+                                    <div class="mail-meta">CC <asp:Label ID="lblResendConfirmCc" runat="server" /></div>
+                                    <div class="mail-meta">BCC <asp:Label ID="lblResendConfirmBcc" runat="server" /></div>
+                                    <p class="mail-meta">Confirm these addresses, then queue the resend.</p>
                                     <div class="mail-tools">
                                         <asp:Button ID="btnSendResend" runat="server" Text="Queue resend" CssClass="btn btn-primary btn-sm" CausesValidation="false" OnClick="btnSendResend_Click" />
-                                        <asp:Button ID="btnCancelResend" runat="server" Text="Cancel" CssClass="btn btn-default btn-sm" CausesValidation="false" OnClick="btnCancelResend_Click" />
+                                        <asp:Button ID="btnEditResend" runat="server" Text="Back" CssClass="btn btn-default btn-sm" CausesValidation="false" OnClick="btnEditResend_Click" />
+                                        <asp:Button ID="btnCancelResendConfirm" runat="server" Text="Cancel" CssClass="btn btn-default btn-sm" CausesValidation="false" OnClick="btnCancelResend_Click" />
                                     </div>
                                 </asp:Panel>
                             </div>
@@ -2113,5 +2353,32 @@
 
             window.addEventListener('pageshow', hideProcessing);
         })();
+
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && document.body.classList.contains('mail-emp-open')) {
+                itsmCloseResendEmpSearch();
+            }
+        });
     </script>
+
+    <div class="mail-emp-backdrop" onclick="return itsmCloseResendEmpSearch();"></div>
+    <div class="mail-emp-popup" id="itsmResendEmpPopup" role="dialog" aria-modal="true" aria-labelledby="itsmResendEmpTitle">
+        <div class="mail-emp-head">
+            <div>
+                <h4 id="itsmResendEmpTitle">Find recipient</h4>
+                <p id="itsmResendEmpSub">Search by employee code or name, then pick a row to add.</p>
+            </div>
+            <button type="button" class="mail-emp-close" onclick="return itsmCloseResendEmpSearch();" aria-label="Close">&times;</button>
+        </div>
+        <div class="mail-emp-body">
+            <label class="sr-only" for="itsmResendEmpKeyword">Keyword</label>
+            <input type="text" id="itsmResendEmpKeyword" class="form-control input-sm" maxlength="80"
+                placeholder="Code or name" autocomplete="off"
+                oninput="itsmScheduleResendEmpSearch();"
+                onkeydown="if (event.key === 'Enter') { event.preventDefault(); itsmRunResendEmpSearch(); }" />
+            <p class="mail-emp-hint">Active employees of this ticket's company. Click a row to add the employee code.</p>
+            <p class="mail-emp-status" id="itsmResendEmpStatus">Type at least 2 characters.</p>
+            <ul class="mail-emp-results" id="itsmResendEmpResults"></ul>
+        </div>
+    </div>
 </asp:Content>
