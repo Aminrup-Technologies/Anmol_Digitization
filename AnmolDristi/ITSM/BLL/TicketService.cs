@@ -381,7 +381,8 @@ namespace AnmolDristi.ITSM.BLL
                                 requester.ReportingManagerCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
                                 "Please approve this ticket. It stays waiting until you do.",
-                                ItsmNotificationAudience.Executor);
+                                ItsmNotificationAudience.Executor,
+                                ItsmNotificationEventKeys.ApprovalRequested);
                         }
 
                         // ── IT Head approval row (CR WHO-1 / flag-driven) ─────
@@ -405,7 +406,8 @@ namespace AnmolDristi.ITSM.BLL
                                 itHeadCode,
                                 "ITSM Approval Requested: " + ticket.TicketNumber,
                                 "Please approve this ticket. It stays waiting until you do.",
-                                ItsmNotificationAudience.Executor);
+                                ItsmNotificationAudience.Executor,
+                                ItsmNotificationEventKeys.ApprovalRequested);
                             OnEnd(onStageEnd, "IT Head approval");
                         }
 
@@ -706,7 +708,8 @@ namespace AnmolDristi.ITSM.BLL
                 recipientName,
                 ItsmNotificationMessage.SubjectWithTitle("ITSM Ticket Created: " + ticket.TicketNumber, ticket.Title),
                 body,
-                audience);
+                audience,
+                ItsmNotificationEventKeys.TicketCreated);
         }
     }
 }

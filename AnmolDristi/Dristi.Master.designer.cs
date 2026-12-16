@@ -463,6 +463,15 @@ namespace AnmolDristi {
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_SupportGroupConfig;
 
         /// <summary>
+        /// ITSM_NotificationConfig control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_NotificationConfig;
+
+        /// <summary>
         /// ITSM_CompanyItTeam control.
         /// </summary>
         /// <remarks>

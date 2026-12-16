@@ -114,6 +114,11 @@ namespace AnmolDristi.ITSM.DAL
         /// </summary>
         public DbSet<ApprovalConfiguration> ApprovalConfigurations { get; set; }
 
+        /// <summary>
+        /// Company and request-type on/off rows for lifecycle mail.
+        /// </summary>
+        public DbSet<TicketNotificationSetting> TicketNotificationSettings { get; set; }
+
         // --- R7 SLA / TAT (itsm schema) ---
 
         public DbSet<SlaCalendar> SlaCalendars { get; set; }

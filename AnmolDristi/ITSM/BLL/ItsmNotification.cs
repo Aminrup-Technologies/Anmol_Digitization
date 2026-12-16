@@ -54,9 +54,15 @@ namespace AnmolDristi.ITSM.BLL
             string subject,
             string introText,
             ItsmNotificationAudience audience,
-            string note)
+            string note,
+            string eventKey)
         {
             if (context == null || string.IsNullOrWhiteSpace(employeeCode))
+            {
+                return;
+            }
+
+            if (!ItsmNotificationSettingsService.IsEventEnabled(context, ticketId, eventKey))
             {
                 return;
             }
@@ -81,7 +87,7 @@ namespace AnmolDristi.ITSM.BLL
             var titled = ItsmNotificationMessage.SubjectWithTitle(
                 subject,
                 facts == null ? null : facts.Title);
-            Enqueue(context, ticketId, user.Email, user.EmployeeName, titled, body, audience);
+            Enqueue(context, ticketId, user.Email, user.EmployeeName, titled, body, audience, eventKey);
         }
 
         public static void EnqueueForEmployee(
@@ -90,9 +96,11 @@ namespace AnmolDristi.ITSM.BLL
             string employeeCode,
             string subject,
             string introText,
-            ItsmNotificationAudience audience)
+            ItsmNotificationAudience audience,
+            string eventKey)
         {
-            EnqueueForEmployee(context, ticketId, employeeCode, subject, introText, audience, null);
+            EnqueueForEmployee(
+                context, ticketId, employeeCode, subject, introText, audience, null, eventKey);
         }
 
         public static void Enqueue(
@@ -102,9 +110,15 @@ namespace AnmolDristi.ITSM.BLL
             string recipientName,
             string subject,
             string body,
-            ItsmNotificationAudience audience)
+            ItsmNotificationAudience audience,
+            string eventKey)
         {
             if (context == null)
+            {
+                return;
+            }
+
+            if (!ItsmNotificationSettingsService.IsEventEnabled(context, ticketId, eventKey))
             {
                 return;
             }
@@ -149,7 +163,8 @@ VALUES
 
         /// <summary>
         /// Queues one copy of an already stored notice. Returns false when the
-        /// delivery rules skip it. Does not rebuild the message.
+        /// delivery rules skip it. Does not rebuild the message. Resend ignores
+        /// the company / request-type on/off matrix.
         /// </summary>
         public static bool TryEnqueueStored(
             ItsmDbContext context,

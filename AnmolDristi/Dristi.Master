@@ -657,6 +657,7 @@
                                                 <li id="ITSM_CompanyItTeam" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CompanyItTeamConfig.aspx") %>">Company IT Team</a></li>
                                                 <li id="ITSM_SlaConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SlaConfig.aspx") %>">SLA Config</a></li>
                                                 <li id="ITSM_SupportGroupConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SupportGroupConfig.aspx") %>">Support Group Config</a></li>
+                                                <li id="ITSM_NotificationConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/NotificationConfig.aspx") %>">Notification Config</a></li>
                                             </ul>
                                         </li>
 

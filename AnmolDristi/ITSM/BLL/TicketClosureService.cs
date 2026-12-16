@@ -418,6 +418,15 @@ namespace AnmolDristi.ITSM.BLL
                         return FailRow(ticketId, ReasonSlaClockRejected);
                     }
 
+                    ItsmNotification.EnqueueForEmployee(
+                        context,
+                        ticket.Id,
+                        ticket.RequesterCode,
+                        "ITSM Ticket Auto-Closed: " + ticket.TicketNumber,
+                        "This ticket was closed automatically after the reopen window ended.",
+                        ItsmNotificationAudience.Requester,
+                        ItsmNotificationEventKeys.TicketAutoClosed);
+
                     context.SaveChanges();
                     transaction.Commit();
 

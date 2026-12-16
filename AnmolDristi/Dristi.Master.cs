@@ -287,6 +287,15 @@ namespace AnmolDristi
                     "ITSM.ApprovalConfig.Manage");
             }
 
+            // Notification Config has no read-only View mode: the page requires
+            // ITSM.NotificationConfig.Manage on load. Gate the menu on Manage
+            // after the module force-show (same pattern as SLA Config).
+            if (ITSM_NotificationConfig != null)
+            {
+                ITSM_NotificationConfig.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.NotificationConfig.Manage");
+            }
+
             // Company IT Team has no dedicated UI.*.View key. The page requires
             // ITSM.CategoryConfig.Manage. Gate the menu on that key after the
             // module force-show, same pattern as Support Group Config.
