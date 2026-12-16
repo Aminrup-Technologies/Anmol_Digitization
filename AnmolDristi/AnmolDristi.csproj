@@ -1637,6 +1637,7 @@
     <Compile Include="ITSM\BLL\ItsmNotificationUrlRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationRecipientRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationMailLogRules.cs" />
+    <Compile Include="ITSM\BLL\ItsmNotificationMailStepRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationEventKeys.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationSettingsRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationSettingsService.cs" />

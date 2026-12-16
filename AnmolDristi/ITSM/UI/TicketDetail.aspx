@@ -553,6 +553,150 @@
         .section-resolution { border-top-color: #16a34a; }
         .section-actions { border-top-color: #6f42c1; }
         .section-approval { border-top-color: #d97706; }
+        .detail-pair {
+            margin-top: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .detail-pair > .detail-section { margin-top: 0; min-width: 0; }
+        .detail-pair.is-side {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            align-items: start;
+        }
+        .detail-pair.is-side > .detail-section:only-child {
+            grid-column: 1 / -1;
+        }
+        .detail-pair.is-side .attach-card {
+            width: 100%;
+            max-width: 240px;
+        }
+        .approval-note {
+            margin: 0 0 12px;
+            font-size: 12px;
+            color: #64748b;
+            line-height: 1.4;
+        }
+        .approval-rail {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .approval-card {
+            position: relative;
+            display: grid;
+            grid-template-columns: 18px 1fr;
+            gap: 12px;
+            padding: 12px 14px;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            background: #fffaf3;
+        }
+        .approval-card.is-approved { background: #f8fafc; border-color: #e2e8f0; }
+        .approval-card.is-rejected { background: #fff5f5; border-color: #fecaca; }
+        .approval-card.is-pending { background: #fffbeb; border-color: #fde68a; }
+        .approval-marker {
+            position: relative;
+            width: 18px;
+        }
+        .approval-marker::before {
+            content: "";
+            position: absolute;
+            left: 7px;
+            top: 18px;
+            bottom: -22px;
+            width: 2px;
+            background: #fcd34d;
+        }
+        .approval-rail > li:last-child .approval-marker::before { display: none; }
+        .approval-dot {
+            position: absolute;
+            left: 2px;
+            top: 4px;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #f59e0b;
+            border: 2px solid #fff;
+            box-shadow: 0 0 0 1px #fcd34d;
+        }
+        .approval-card.is-approved .approval-dot {
+            background: #16a34a;
+            box-shadow: 0 0 0 1px #86efac;
+        }
+        .approval-card.is-rejected .approval-dot {
+            background: #dc2626;
+            box-shadow: 0 0 0 1px #fca5a5;
+        }
+        .approval-card.is-pending .approval-dot {
+            background: #d97706;
+            box-shadow: 0 0 0 1px #fcd34d;
+        }
+        .approval-card.is-approved .approval-marker::before { background: #bbf7d0; }
+        .approval-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+        .approval-level {
+            font-size: 13px;
+            font-weight: 700;
+            color: #92400e;
+        }
+        .approval-status {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #fef3c7;
+            color: #92400e;
+        }
+        .approval-status.is-approved { background: #dcfce7; color: #166534; }
+        .approval-status.is-rejected { background: #fee2e2; color: #991b1b; }
+        .approval-status.is-pending { background: #fef3c7; color: #92400e; }
+        .approval-when {
+            margin-left: auto;
+            font-size: 11px;
+            color: #64748b;
+            white-space: nowrap;
+        }
+        .approval-person {
+            font-size: 13px;
+            color: #0f172a;
+            font-weight: 600;
+        }
+        .approval-comments {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            font-size: 12px;
+            color: #334155;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .approval-gap {
+            grid-column: 1 / -1;
+            justify-self: center;
+            margin: 0 0 2px;
+            padding: 2px 10px;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: 11px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .approval-gap-long { background: #fff7ed; color: #c2410c; }
         .section-audit { border-top-color: #64748b; }
         .section-csat { border-top-color: #0891b2; }
         .detail-section .action-panel {
@@ -627,6 +771,26 @@
             border: 0;
             object-fit: contain;
             background: #0f172a;
+        }
+        .refresh-toggle {
+            position: fixed;
+            right: 0;
+            top: 108px;
+            z-index: 10050;
+            border: 0;
+            border-radius: 8px 0 0 8px;
+            background: #475569;
+            color: #fff;
+            padding: 10px 14px;
+            font-weight: 600;
+            box-shadow: -2px 2px 8px rgba(0, 0, 0, 0.15);
+            text-decoration: none !important;
+        }
+        .refresh-toggle:hover,
+        .refresh-toggle:focus {
+            color: #fff;
+            background: #334155;
+            text-decoration: none !important;
         }
         .chat-toggle {
             position: fixed;
@@ -742,11 +906,14 @@
             font-size: 12px;
         }
         .mail-count:empty { display: none; }
+        body.chat-open .refresh-toggle,
         body.chat-open .mail-toggle,
         body.chat-open .export-toggle,
+        body.mail-open .refresh-toggle,
         body.mail-open .chat-toggle,
         body.mail-open .mail-toggle,
         body.mail-open .export-toggle,
+        body.export-open .refresh-toggle,
         body.export-open .chat-toggle,
         body.export-open .mail-toggle,
         body.export-open .export-toggle { visibility: hidden; }
@@ -799,6 +966,29 @@
             background: #f8fafc;
         }
         .mail-empty { color: #64748b; font-size: 13px; text-align: center; padding: 24px 8px; }
+        .mail-step { margin-bottom: 14px; }
+        .mail-step-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin: 0 0 8px;
+            padding: 0 2px;
+        }
+        .mail-step-label { font-size: 12px; font-weight: 700; color: #1e3a5f; flex: 1 1 auto; text-transform: none; }
+        .mail-step-status {
+            display: inline-block;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.02em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: #e2e8f0;
+            color: #334155;
+        }
+        .mail-step-status.is-sent { background: #dcfce7; color: #166534; }
+        .mail-step-status.is-pending { background: #fef3c7; color: #92400e; }
+        .mail-step-status.is-failed { background: #fee2e2; color: #991b1b; }
         .mail-card {
             margin-bottom: 10px;
             padding: 10px;
@@ -806,6 +996,7 @@
             border-radius: 8px;
             background: #fff;
         }
+        .mail-card:last-child { margin-bottom: 0; }
         .mail-subject { font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 4px; }
         .mail-meta { font-size: 11px; color: #64748b; margin-bottom: 6px; word-break: break-word; }
         .mail-extra:empty { display: none; }
@@ -921,6 +1112,9 @@
             .detail-section {
                 padding: 12px;
             }
+            .detail-pair.is-side {
+                grid-template-columns: 1fr;
+            }
             .action-row {
                 flex-direction: column;
                 align-items: stretch;
@@ -948,6 +1142,10 @@
             .mail-drawer,
             .export-drawer {
                 width: 100%;
+            }
+            .refresh-toggle {
+                top: auto;
+                bottom: 160px;
             }
             .chat-toggle {
                 top: auto;
@@ -984,6 +1182,34 @@
                 max-width: 280px;
             }
         }
+        .itsm-processing {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            left: 0;
+            z-index: 20000;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+            background: rgba(15, 23, 42, 0.28);
+        }
+        .itsm-processing[hidden] { display: none !important; }
+        .itsm-processing__panel {
+            width: 100%;
+            max-width: 280px;
+            padding: 18px 22px;
+            text-align: center;
+            color: #0f172a;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 600;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.18);
+        }
+        .itsm-processing__panel i { margin-right: 8px; color: #1e3a5f; }
     </style>
     <script type="text/javascript">
         // R5: Selecting a status action is the trigger; mandatory input and
@@ -1216,6 +1442,12 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <div id="itsmProcessing" class="itsm-processing" hidden="hidden" role="status" aria-live="polite" aria-busy="false">
+        <div class="itsm-processing__panel">
+            <i class="fa fa-spinner fa-spin" aria-hidden="true"></i>
+            <span>Processing...</span>
+        </div>
+    </div>
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -1358,6 +1590,7 @@
                             </div>
                         </div>
 
+                        <asp:Panel ID="pnlFilesApprovalsPair" runat="server" CssClass="detail-pair is-side">
                         <div class="detail-section section-files">
                             <div class="section-title">Attachments</div>
                             <asp:Label ID="lblNoAttachments" runat="server" Text="No attachments." Visible="false" />
@@ -1381,6 +1614,38 @@
                             </asp:Repeater>
                             </div>
                         </div>
+
+                        <asp:Repeater ID="rptApprovals" runat="server">
+                            <HeaderTemplate>
+                                <div class="detail-section section-approval">
+                                <div class="section-title">Approval History</div>
+                                <p class="approval-note">Manager first, then IT Head. The gap is the wait after the previous approver.</p>
+                                <ul class="approval-rail">
+                            </HeaderTemplate>
+                            <FooterTemplate>
+                                </ul>
+                                </div>
+                            </FooterTemplate>
+                            <ItemTemplate>
+                                <li class='approval-card <%# ApprovalCardClass(Eval("ApprovalStatus")) %>'>
+                                    <%# ApprovalGapMarkup(Eval("GapText")) %>
+                                    <div class="approval-marker"><span class="approval-dot" aria-hidden="true"></span></div>
+                                    <div class="approval-body">
+                                        <div class="approval-head">
+                                            <span class="approval-level"><%# System.Web.HttpUtility.HtmlEncode(ApprovalLevelLabel(Eval("ApprovalLevel"))) %></span>
+                                            <span class='approval-status <%# ApprovalStatusClass(Eval("ApprovalStatus")) %>'><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalStatus"))) %></span>
+                                            <span class="approval-when"><%# System.Web.HttpUtility.HtmlEncode(ApprovalWhenText(Eval("ActionedOn"), Eval("ApprovalStatus"))) %></span>
+                                        </div>
+                                        <div class="approval-person">
+                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApproverName"))) %>
+                                            <%# ApprovalCodeMarkup(Eval("ApproverCode")) %>
+                                        </div>
+                                        <%# ApprovalCommentsMarkup(Eval("Comments")) %>
+                                    </div>
+                                </li>
+                            </ItemTemplate>
+                        </asp:Repeater>
+                        </asp:Panel>
 
                         <asp:Panel ID="pnlResolution" runat="server" Visible="false" CssClass="detail-section section-resolution">
                             <div class="section-title">Resolution</div>
@@ -1535,6 +1800,14 @@
                             </asp:Panel>
                         </asp:Panel>
 
+                        <asp:LinkButton ID="btnRefreshTicket" runat="server"
+                            CssClass="refresh-toggle"
+                            CausesValidation="false"
+                            ToolTip="Refresh ticket"
+                            OnClick="btnRefreshTicket_Click">
+                            <i class="fa fa-refresh" aria-hidden="true"></i>
+                            <span class="sr-only">Refresh</span>
+                        </asp:LinkButton>
                         <button type="button" class="chat-toggle" onclick="return itsmToggleChat();">
                             <i class="fa fa-comments"></i> Conversation
                             <asp:Label ID="lblChatCount" runat="server" CssClass="chat-count" />
@@ -1598,29 +1871,46 @@
                                 <asp:Panel ID="pnlMailEmpty" runat="server" CssClass="mail-empty" Visible="false">
                                     <asp:Label ID="lblMailEmpty" runat="server" />
                                 </asp:Panel>
-                                <asp:Repeater ID="rptMail" runat="server" OnItemCommand="rptMail_ItemCommand">
+                                <asp:Repeater ID="rptMailSteps" runat="server"
+                                    OnItemCommand="rptMailSteps_ItemCommand"
+                                    OnItemDataBound="rptMailSteps_ItemDataBound">
                                     <ItemTemplate>
-                                        <div class="mail-card">
-                                            <div class="mail-subject"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Subject"))) %></div>
-                                            <div class="mail-meta">
-                                                <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("RecipientName"))) %>
-                                                &#183; Current address <%# System.Web.HttpUtility.HtmlEncode(MailAddress(Eval("CurrentAddress"))) %>
-                                                &#183; Queued address <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedAddress"))) %>
-                                                &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Status"))) %>
-                                                &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedOnText"))) %>
-                                            </div>
-                                            <div class="mail-extra mail-meta"><%# System.Web.HttpUtility.HtmlEncode(MailTiming(Eval("SentOnText"), Eval("ErrorMessage"))) %></div>
-                                            <div class="mail-tools">
-                                                <button type="button" class="mail-preview" onclick="return itsmToggleMailBody(this);" aria-label="Preview message" title="Preview message">
-                                                    <i class="fa fa-eye"></i>
-                                                </button>
-                                                <asp:LinkButton ID="btnPrepareResend" runat="server"
+                                        <div class="mail-step">
+                                            <div class="mail-step-head">
+                                                <span class="mail-step-label"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Label"))) %></span>
+                                                <span class='mail-step-status <%# MailStepStatusClass(Eval("Status")) %>'><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Status"))) %></span>
+                                                <asp:LinkButton ID="btnPrepareStepResend" runat="server"
                                                     CommandName="PrepareResend"
-                                                    CommandArgument='<%# Eval("Id") %>'
+                                                    CommandArgument='<%# Eval("LatestQueueId") %>'
                                                     CausesValidation="false"
                                                     CssClass="btn btn-primary btn-sm">Resend</asp:LinkButton>
                                             </div>
-                                            <div class="mail-body"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("BodyText"))) %></div>
+                                            <asp:Repeater ID="rptMailNotices" runat="server" OnItemCommand="rptMailNotices_ItemCommand">
+                                                <ItemTemplate>
+                                                    <div class="mail-card">
+                                                        <div class="mail-subject"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Subject"))) %></div>
+                                                        <div class="mail-meta">
+                                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("RecipientName"))) %>
+                                                            &#183; Current address <%# System.Web.HttpUtility.HtmlEncode(MailAddress(Eval("CurrentAddress"))) %>
+                                                            &#183; Queued address <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedAddress"))) %>
+                                                            &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Status"))) %>
+                                                            &#183; <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("QueuedOnText"))) %>
+                                                        </div>
+                                                        <div class="mail-extra mail-meta"><%# System.Web.HttpUtility.HtmlEncode(MailTiming(Eval("SentOnText"), Eval("ErrorMessage"))) %></div>
+                                                        <div class="mail-tools">
+                                                            <button type="button" class="mail-preview" onclick="return itsmToggleMailBody(this);" aria-label="Preview message" title="Preview message">
+                                                                <i class="fa fa-eye"></i>
+                                                            </button>
+                                                            <asp:LinkButton ID="btnPrepareNoticeResend" runat="server"
+                                                                CommandName="PrepareResend"
+                                                                CommandArgument='<%# Eval("Id") %>'
+                                                                CausesValidation="false"
+                                                                CssClass="btn btn-primary btn-sm">Resend</asp:LinkButton>
+                                                        </div>
+                                                        <div class="mail-body"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("BodyText"))) %></div>
+                                                    </div>
+                                                </ItemTemplate>
+                                            </asp:Repeater>
                                         </div>
                                     </ItemTemplate>
                                 </asp:Repeater>
@@ -1663,37 +1953,6 @@
                                 </asp:LinkButton>
                             </div>
                         </div>
-
-                        <!-- Approvals -->
-                        <asp:Repeater ID="rptApprovals" runat="server">
-                            <HeaderTemplate>
-                                <div class="detail-section section-approval">
-                                <div class="section-title">Approval History</div>
-                            </HeaderTemplate>
-                            <FooterTemplate>
-                                </div>
-                            </FooterTemplate>
-                            <ItemTemplate>
-                                <div style="background: #f8f9fa; padding: 10px; margin-bottom: 8px; border-radius: 2px;">
-                                    <div style="font-size: 12px; color: #666;">
-                                        <strong><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalLevel"))) %></strong> —
-                                        <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApproverName"))) %> —
-                                        <span class="label label-<%# Eval("ApprovalStatus").ToString() == "Approved"
-                                            ? "success" : Eval("ApprovalStatus").ToString() == "Rejected"
-                                            ? "danger" : "warning" %>">
-                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ApprovalStatus"))) %>
-                                        </span>
-                                        <%# Eval("ActionedOn") != null
-                                            ? " on " + Eval("ActionedOn", "{0:dd-MMM-yyyy HH:mm}")
-                                            : "" %>
-                                    </div>
-                                    <%# !string.IsNullOrEmpty(Eval("Comments") as string)
-                                        ? "<div style='margin-top:4px;font-size:12px;color:#555;'>"
-                                          + System.Web.HttpUtility.HtmlEncode(Eval("Comments") as string)
-                                          + "</div>" : "" %>
-                                </div>
-                            </ItemTemplate>
-                        </asp:Repeater>
 
                         <!-- Audit History (GridView — semantic tabular data, §24) -->
                         <div class="detail-section section-audit">
@@ -1769,4 +2028,90 @@
             </div>
         </div>
     </div>
+    <script type="text/javascript">
+        // When: 2026-12-16
+        // What: Full-page Processing spinner for Ticket Detail postbacks.
+        // Why:  Refresh, status, reassign, mail resend, and comments all post
+        //       the form. Show one overlay and block a second submit.
+        (function () {
+            if (window.__itsmTicketDetailProcessing) {
+                return;
+            }
+            window.__itsmTicketDetailProcessing = true;
+            var overlay = document.getElementById('itsmProcessing');
+            var form = document.getElementById('form1') || document.forms[0];
+            var refresh = document.querySelector('.refresh-toggle');
+            var refreshIcon = refresh ? refresh.querySelector('i') : null;
+            var pending = false;
+
+            function showProcessing() {
+                if (!overlay || pending) {
+                    return;
+                }
+                pending = true;
+                overlay.hidden = false;
+                overlay.setAttribute('aria-busy', 'true');
+                if (refreshIcon) {
+                    refreshIcon.classList.add('fa-spin');
+                }
+            }
+
+            function hideProcessing() {
+                pending = false;
+                if (overlay) {
+                    overlay.hidden = true;
+                    overlay.setAttribute('aria-busy', 'false');
+                }
+                if (refreshIcon) {
+                    refreshIcon.classList.remove('fa-spin');
+                }
+            }
+
+            function bindProcessing() {
+                if (form) {
+                    form.addEventListener('submit', function (event) {
+                        if (event.defaultPrevented) {
+                            hideProcessing();
+                            return;
+                        }
+                        if (pending) {
+                            event.preventDefault();
+                            return;
+                        }
+                        showProcessing();
+                    });
+                }
+
+                if (typeof window.__doPostBack === 'function' && !window.__doPostBack.__itsmTicketDetail) {
+                    var postBack = window.__doPostBack;
+                    var guarded = function (target, argument) {
+                        if (pending) {
+                            return;
+                        }
+                        showProcessing();
+                        postBack(target, argument);
+                    };
+                    guarded.__itsmTicketDetail = true;
+                    window.__doPostBack = guarded;
+                }
+
+                if (window.Sys && Sys.WebForms && Sys.WebForms.PageRequestManager) {
+                    var manager = Sys.WebForms.PageRequestManager.getInstance();
+                    if (manager && !manager.__itsmTicketDetailProcessing) {
+                        manager.__itsmTicketDetailProcessing = true;
+                        manager.add_beginRequest(showProcessing);
+                        manager.add_endRequest(hideProcessing);
+                    }
+                }
+            }
+
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', bindProcessing);
+            } else {
+                bindProcessing();
+            }
+
+            window.addEventListener('pageshow', hideProcessing);
+        })();
+    </script>
 </asp:Content>

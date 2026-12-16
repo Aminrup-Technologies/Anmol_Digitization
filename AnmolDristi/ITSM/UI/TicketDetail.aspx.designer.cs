@@ -126,6 +126,8 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnAddComment;
 
+        protected global::System.Web.UI.WebControls.LinkButton btnRefreshTicket;
+
         protected global::System.Web.UI.WebControls.Label lblChatCount;
 
         protected global::System.Web.UI.WebControls.Label lblMailCount;
@@ -136,7 +138,7 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblMailEmpty;
 
-        protected global::System.Web.UI.WebControls.Repeater rptMail;
+        protected global::System.Web.UI.WebControls.Repeater rptMailSteps;
 
         protected global::System.Web.UI.WebControls.HiddenField hfResendQueueId;
 
@@ -159,6 +161,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Panel pnlChatCompose;
 
         protected global::System.Web.UI.WebControls.Repeater rptComments;
+
+        protected global::System.Web.UI.WebControls.Panel pnlFilesApprovalsPair;
 
         protected global::System.Web.UI.WebControls.Label lblNoAttachments;
 

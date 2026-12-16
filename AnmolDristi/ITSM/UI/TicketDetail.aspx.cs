@@ -67,6 +67,19 @@ namespace AnmolDristi.ITSM.UI
             ItsmInvalidRequest.TryWriteRejection(Context, "TicketDetail", GetActorCode());
         }
 
+        protected void btnRefreshTicket_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int ticketId;
+            if (!TryGetTicketId(out ticketId))
+            {
+                ShowNotFound();
+                return;
+            }
+
+            LoadTicket(ticketId);
+        }
+
         // ====================================================================
         // When: 2026-11-25
         // What: R5 executes the selected status transition directly from the
@@ -450,18 +463,24 @@ namespace AnmolDristi.ITSM.UI
             lblChatCount.Text = comments.Count == 0 ? string.Empty : comments.Count.ToString();
             rptComments.DataSource = comments;
             rptComments.DataBind();
-            var mail = dto.MailLog ?? new List<TicketMailLogDto>();
-            pnlMailEmpty.Visible = mail.Count == 0;
-            lblMailEmpty.Text = dto.MailLogShowsAll
-                ? "No mail has been queued for this ticket."
-                : "No mail has been queued in your name.";
-            lblMailScope.Text = dto.MailLogShowsAll
-                ? "Every notice queued for this ticket. The address shown is the queued address. Pending means the row is still waiting for the mail worker."
-                : "Notices queued in your name. The address shown is the queued address. Pending means the row is still waiting for the mail worker.";
-            lblMailCount.Text = mail.Count == 0 ? string.Empty : mail.Count.ToString();
-            rptMail.DataSource = mail;
-            rptMail.DataBind();
+            var steps = dto.MailSteps ?? new List<TicketMailStepDto>();
+            var noticeCount = 0;
+            for (var i = 0; i < steps.Count; i++)
+            {
+                if (steps[i].Notices != null)
+                {
+                    noticeCount += steps[i].Notices.Count;
+                }
+            }
+
+            pnlMailEmpty.Visible = noticeCount == 0;
+            lblMailEmpty.Text = "No mail has been queued for this ticket.";
+            lblMailScope.Text = "Notices grouped by the notification matrix. Each card keeps the queued address and delivery status. Resend ignores the Off matrix.";
+            lblMailCount.Text = noticeCount == 0 ? string.Empty : noticeCount.ToString();
+            rptMailSteps.DataSource = steps;
+            rptMailSteps.DataBind();
             var approvals = dto.Approvals ?? new List<TicketApprovalDto>();
+            ApplyApprovalGaps(approvals);
             rptApprovals.Visible = approvals.Count > 0;
             rptApprovals.DataSource = approvals;
             rptApprovals.DataBind();
@@ -474,6 +493,10 @@ namespace AnmolDristi.ITSM.UI
             rptAttachments.DataSource = attachments;
             rptAttachments.DataBind();
             ShowPendingAttachmentFailures(ticketId);
+            var pairSideBySide = attachments.Count <= 2 && approvals.Count <= 3;
+            pnlFilesApprovalsPair.CssClass = pairSideBySide
+                ? "detail-pair is-side"
+                : "detail-pair is-stack";
 
             hfRowVersion.Value = dto.RowVersion != null
                 ? Convert.ToBase64String(dto.RowVersion)
@@ -627,6 +650,52 @@ namespace AnmolDristi.ITSM.UI
                     ? AuditTrailDisplay.GapLabel(history[i].ActionedOn, history[i + 1].ActionedOn)
                     : string.Empty;
             }
+        }
+
+        /// <summary>
+        /// Wait from the previous approver's action (or row create) to this
+        /// step. Manager → IT Head uses ActionedOn when both have acted.
+        /// </summary>
+        private static void ApplyApprovalGaps(List<TicketApprovalDto> approvals)
+        {
+            if (approvals == null || approvals.Count == 0)
+            {
+                return;
+            }
+
+            approvals[0].GapText = string.Empty;
+            for (var i = 1; i < approvals.Count; i++)
+            {
+                var previous = ApprovalMoment(approvals[i - 1]);
+                var current = ApprovalMoment(approvals[i]);
+                if (!previous.HasValue || !current.HasValue)
+                {
+                    approvals[i].GapText = string.Empty;
+                    continue;
+                }
+
+                approvals[i].GapText = AuditTrailDisplay.GapLabel(current.Value, previous.Value);
+            }
+        }
+
+        private static DateTime? ApprovalMoment(TicketApprovalDto row)
+        {
+            if (row == null)
+            {
+                return null;
+            }
+
+            if (row.ActionedOn.HasValue)
+            {
+                return row.ActionedOn.Value;
+            }
+
+            if (row.CreatedOn != default(DateTime))
+            {
+                return row.CreatedOn;
+            }
+
+            return null;
         }
 
         private void BindPriorityDropdown()
@@ -1279,7 +1348,36 @@ namespace AnmolDristi.ITSM.UI
             return hours.ToString("0.#");
         }
 
-        protected void rptMail_ItemCommand(object source, RepeaterCommandEventArgs e)
+        protected void rptMailSteps_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var step = e.Item.DataItem as TicketMailStepDto;
+            var nested = e.Item.FindControl("rptMailNotices") as Repeater;
+            if (step == null || nested == null)
+            {
+                return;
+            }
+
+            nested.DataSource = step.Notices ?? new List<TicketMailLogDto>();
+            nested.DataBind();
+        }
+
+        protected void rptMailSteps_ItemCommand(object source, RepeaterCommandEventArgs e)
+        {
+            PrepareMailResend(e);
+        }
+
+        protected void rptMailNotices_ItemCommand(object source, RepeaterCommandEventArgs e)
+        {
+            PrepareMailResend(e);
+        }
+
+        private void PrepareMailResend(RepeaterCommandEventArgs e)
         {
             if (!string.Equals(e.CommandName, "PrepareResend", StringComparison.Ordinal))
             {
@@ -1312,6 +1410,123 @@ namespace AnmolDristi.ITSM.UI
             txtResendBcc.Text = string.Empty;
             pnlMailResend.Visible = true;
             OpenMail();
+        }
+
+        protected string MailStepStatusClass(object status)
+        {
+            var text = (Convert.ToString(status) ?? string.Empty).Trim();
+            if (string.Equals(text, "Sent", StringComparison.OrdinalIgnoreCase))
+            {
+                return "is-sent";
+            }
+
+            if (string.Equals(text, "Failed", StringComparison.OrdinalIgnoreCase))
+            {
+                return "is-failed";
+            }
+
+            return "is-pending";
+        }
+
+        protected string ApprovalLevelLabel(object level)
+        {
+            var text = (Convert.ToString(level) ?? string.Empty).Trim();
+            if (string.Equals(text, "ItHead", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(text, "ITHead", StringComparison.OrdinalIgnoreCase))
+            {
+                return "IT Head";
+            }
+
+            if (string.Equals(text, "Manager", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Manager";
+            }
+
+            return text.Length == 0 ? "Approval" : text;
+        }
+
+        protected string ApprovalCardClass(object status)
+        {
+            return ApprovalStatusClass(status);
+        }
+
+        protected string ApprovalStatusClass(object status)
+        {
+            var text = (Convert.ToString(status) ?? string.Empty).Trim();
+            if (string.Equals(text, "Approved", StringComparison.OrdinalIgnoreCase))
+            {
+                return "is-approved";
+            }
+
+            if (string.Equals(text, "Rejected", StringComparison.OrdinalIgnoreCase))
+            {
+                return "is-rejected";
+            }
+
+            return "is-pending";
+        }
+
+        protected string ApprovalWhenText(object actionedOn, object status)
+        {
+            if (actionedOn != null && actionedOn != DBNull.Value)
+            {
+                DateTime when;
+                if (DateTime.TryParse(Convert.ToString(actionedOn), out when))
+                {
+                    return when.ToString("dd-MMM-yyyy HH:mm");
+                }
+            }
+
+            var text = (Convert.ToString(status) ?? string.Empty).Trim();
+            if (string.Equals(text, "Pending", StringComparison.OrdinalIgnoreCase)
+                || text.Length == 0)
+            {
+                return "Waiting";
+            }
+
+            return string.Empty;
+        }
+
+        protected string ApprovalCodeMarkup(object code)
+        {
+            var text = (Convert.ToString(code) ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            return "<span class=\"audit-code\">"
+                + System.Web.HttpUtility.HtmlEncode(text)
+                + "</span>";
+        }
+
+        protected string ApprovalCommentsMarkup(object comments)
+        {
+            var text = (Convert.ToString(comments) ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            return "<div class=\"approval-comments\">"
+                + System.Web.HttpUtility.HtmlEncode(text)
+                + "</div>";
+        }
+
+        protected string ApprovalGapMarkup(object gap)
+        {
+            var text = (Convert.ToString(gap) ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            var longGap = text.IndexOf("hour", StringComparison.OrdinalIgnoreCase) >= 0
+                || text.IndexOf(" day", StringComparison.OrdinalIgnoreCase) >= 0;
+            var css = longGap ? "approval-gap approval-gap-long" : "approval-gap";
+            return "<div class=\"" + css + "\">"
+                + Enc(text) + " after previous approver"
+                + "</div>";
         }
 
         protected void btnSendResend_Click(object sender, EventArgs e)

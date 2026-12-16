@@ -66,6 +66,7 @@ namespace AnmolDristi.ITSM.BLL
         public byte[] RowVersion { get; set; }
         public List<TicketCommentDto> Comments { get; set; }
         public List<TicketMailLogDto> MailLog { get; set; }
+        public List<TicketMailStepDto> MailSteps { get; set; }
         public bool MailLogShowsAll { get; set; }
         public List<TicketApprovalDto> Approvals { get; set; }
         public List<TicketAuditLogDto> AuditHistory { get; set; }
@@ -84,9 +85,20 @@ namespace AnmolDristi.ITSM.BLL
         public string UploadedByName { get; set; }
     }
 
+    public class TicketMailStepDto
+    {
+        public string EventKey { get; set; }
+        public string Label { get; set; }
+        public string Status { get; set; }
+        public int LatestQueueId { get; set; }
+        public List<TicketMailLogDto> Notices { get; set; }
+    }
+
     public class TicketMailLogDto
     {
         public int Id { get; set; }
+        public string EventKey { get; set; }
+        public string EventLabel { get; set; }
         public string RecipientName { get; set; }
         public string QueuedAddress { get; set; }
         public string CurrentAddress { get; set; }
@@ -128,10 +140,13 @@ namespace AnmolDristi.ITSM.BLL
     {
         public int Id { get; set; }
         public string ApprovalLevel { get; set; }
+        public string ApproverCode { get; set; }
         public string ApproverName { get; set; }
         public string ApprovalStatus { get; set; }
         public string Comments { get; set; }
         public DateTime? ActionedOn { get; set; }
+        public DateTime CreatedOn { get; set; }
+        public string GapText { get; set; }
     }
 
     public class TicketAuditLogDto
@@ -350,12 +365,14 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         Id = a.Id,
                         ApprovalLevel = a.ApprovalLevel,
+                        ApproverCode = a.ApproverCode,
                         ApproverName = a.Approver != null
                             ? a.Approver.EmployeeName
                             : a.ApproverCode,
                         ApprovalStatus = a.ApprovalStatus,
                         Comments = a.Comments,
-                        ActionedOn = a.ActionedOn
+                        ActionedOn = a.ActionedOn,
+                        CreatedOn = a.CreatedOn
                     })
                     .ToList();
 
@@ -419,8 +436,11 @@ namespace AnmolDristi.ITSM.BLL
 
         private static void LoadMailLog(ItsmDbContext context, TicketDetailDto dto, string actorCode)
         {
-            dto.MailLogShowsAll = ItsmNotificationMailLogRules.SeesEveryNotice(actorCode, dto.AssigneeCode)
-                || TicketActionPolicy.SameCode(actorCode, dto.RequesterCode);
+            // Ticket Detail already passed CanViewTicket. Lifecycle email
+            // status is ticket-scoped for every authorized viewer so the
+            // matrix steps stay visible to agents and admins, not only the
+            // current assignee.
+            dto.MailLogShowsAll = true;
             var actorName = context.UserMasters
                 .AsNoTracking()
                 .Where(u => u.EmployeeCode == actorCode)
@@ -458,9 +478,12 @@ namespace AnmolDristi.ITSM.BLL
 
                 ItsmMailResend.Person current;
                 ItsmMailResend.MatchByName(people, row.RecipientName, out current);
+                var eventKey = ItsmNotificationMailStepRules.ResolveEventKey(row.Subject);
                 dto.MailLog.Add(new TicketMailLogDto
                 {
                     Id = row.Id,
+                    EventKey = eventKey,
+                    EventLabel = ItsmNotificationMailStepRules.ResolveLabel(eventKey),
                     RecipientName = row.RecipientName ?? string.Empty,
                     QueuedAddress = row.RecipientEmail ?? string.Empty,
                     CurrentAddress = current == null ? string.Empty : (current.Email ?? string.Empty).Trim(),
@@ -474,6 +497,85 @@ namespace AnmolDristi.ITSM.BLL
                         : string.Empty
                 });
             }
+
+            dto.MailSteps = BuildMailSteps(dto.MailLog);
+        }
+
+        private static List<TicketMailStepDto> BuildMailSteps(List<TicketMailLogDto> notices)
+        {
+            var steps = new List<TicketMailStepDto>();
+            if (notices == null || notices.Count == 0)
+            {
+                return steps;
+            }
+
+            var byKey = new Dictionary<string, TicketMailStepDto>(StringComparer.OrdinalIgnoreCase);
+            var catalog = ItsmNotificationEventKeys.All();
+            for (var c = 0; c < catalog.Count; c++)
+            {
+                var definition = catalog[c];
+                var step = new TicketMailStepDto
+                {
+                    EventKey = definition.EventKey,
+                    Label = definition.Label,
+                    Notices = new List<TicketMailLogDto>()
+                };
+                byKey[definition.EventKey] = step;
+                steps.Add(step);
+            }
+
+            TicketMailStepDto otherStep = null;
+            for (var i = 0; i < notices.Count; i++)
+            {
+                var notice = notices[i];
+                var key = string.IsNullOrWhiteSpace(notice.EventKey)
+                    ? ItsmNotificationMailStepRules.OtherEventKey
+                    : notice.EventKey;
+                TicketMailStepDto step;
+                if (!byKey.TryGetValue(key, out step))
+                {
+                    if (otherStep == null)
+                    {
+                        otherStep = new TicketMailStepDto
+                        {
+                            EventKey = ItsmNotificationMailStepRules.OtherEventKey,
+                            Label = ItsmNotificationMailStepRules.OtherLabel,
+                            Notices = new List<TicketMailLogDto>()
+                        };
+                        byKey[ItsmNotificationMailStepRules.OtherEventKey] = otherStep;
+                        steps.Add(otherStep);
+                    }
+
+                    step = otherStep;
+                }
+
+                step.Notices.Add(notice);
+                if (notice.Id >= step.LatestQueueId)
+                {
+                    step.LatestQueueId = notice.Id;
+                }
+            }
+
+            var visible = new List<TicketMailStepDto>();
+            for (var s = 0; s < steps.Count; s++)
+            {
+                var step = steps[s];
+                if (step.Notices == null || step.Notices.Count == 0)
+                {
+                    continue;
+                }
+
+                var statuses = new List<string>();
+                for (var n = 0; n < step.Notices.Count; n++)
+                {
+                    statuses.Add(step.Notices[n].Status);
+                }
+
+                step.Status = ItsmNotificationMailStepRules.SummariseStatus(statuses);
+                visible.Add(step);
+            }
+
+            return visible;
         }
 
         private static void ApplyResolutionFlags(TicketDetailDto dto)

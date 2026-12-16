@@ -33,7 +33,7 @@ namespace AnmolDristi.ITSM.BLL
                 new ItsmNotificationEventDefinition(TicketReassigned, "Ticket reassigned"),
                 new ItsmNotificationEventDefinition(TicketApproved, "Ticket approved"),
                 new ItsmNotificationEventDefinition(TicketRejected, "Ticket rejected"),
-                new ItsmNotificationEventDefinition(TicketOnHold, "Ticket on hold (requester)"),
+                new ItsmNotificationEventDefinition(TicketOnHold, "Ticket on hold"),
                 new ItsmNotificationEventDefinition(TicketResolved, "Ticket resolved"),
                 new ItsmNotificationEventDefinition(TicketClosed, "Ticket closed"),
                 new ItsmNotificationEventDefinition(TicketReopened, "Ticket reopened"),

@@ -8,10 +8,11 @@ namespace AnmolDristi.ITSM.BLL
     /// When: 2026-12-14
     /// What: Decides which dbo.NotificationQueue rows a ticket viewer may see,
     ///       and turns a stored mail body into readable text.
-    /// Why:  The ticket page shows the queue beside Conversation. The assignee
-    ///       sees every ITSM notice for the ticket. Any other viewer sees a
-    ///       row only when its stored recipient name is their employee name.
-    ///       The queue stores that name and the address that was inserted.
+    /// Why:  The ticket page shows lifecycle email status beside Conversation.
+    ///       Authorized Ticket Detail viewers see every ITSM notice for the
+    ///       ticket (matrix steps). IsAddressedTo remains for Resend and any
+    ///       caller that still needs a name match. The queue stores the
+    ///       recipient name and the address that was inserted.
     /// </summary>
     public static class ItsmNotificationMailLogRules
     {

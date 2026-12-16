@@ -1133,15 +1133,20 @@ namespace AnmolDristi.ITSM.BLL
             string toStatus,
             string holdClass)
         {
-            if (toStatus == "On Hold" && TicketActionPolicy.IsHoldClass(holdClass)
-                && holdClass.Trim() == TicketActionPolicy.HoldRequester)
+            if (toStatus == "On Hold" && TicketActionPolicy.IsHoldClass(holdClass))
             {
+                var holdKind = holdClass.Trim();
+                var holdLead = holdKind == TicketActionPolicy.HoldRequester
+                    ? "This ticket is on hold and waiting for you."
+                    : holdKind == TicketActionPolicy.HoldVendor
+                        ? "This ticket is on hold while we wait on a vendor."
+                        : "This ticket is on hold for internal work.";
                 ItsmNotification.EnqueueForEmployee(
                     context,
                     ticket.Id,
                     ticket.RequesterCode,
                     "ITSM Ticket On Hold: " + ticket.TicketNumber,
-                    "This ticket is on hold and waiting for you.",
+                    holdLead,
                     ItsmNotificationAudience.Requester,
                     ItsmNotificationEventKeys.TicketOnHold);
             }
