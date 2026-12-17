@@ -6,7 +6,7 @@ namespace AnmolDristi.ITSM.BLL
 {
     /// <summary>
     /// Extension allowlist from docs/05-data-architecture/compliance-and-security.md §1.1.
-    /// ZIP stays disabled. No MIME map is applied.
+    /// ZIP is allowed as an opaque archive (no server-side extraction). No MIME map is applied.
     /// </summary>
     public static class AttachmentValidationService
     {
@@ -26,7 +26,7 @@ namespace AnmolDristi.ITSM.BLL
             new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".txt", ".csv",
-                ".png", ".jpg", ".jpeg", ".gif"
+                ".png", ".jpg", ".jpeg", ".gif", ".zip"
             };
 
         public static AttachmentValidationResult Validate(string fileName, long declaredLength)

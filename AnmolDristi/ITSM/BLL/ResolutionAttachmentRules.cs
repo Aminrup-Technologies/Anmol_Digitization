@@ -5,7 +5,8 @@ namespace AnmolDristi.ITSM.BLL
 {
     /// <summary>
     /// Resolution-file rules that do not touch the database.
-    /// One Resolution row per ticket. A later resolution updates that row.
+    /// Multiple Resolution rows per ticket are allowed while the ticket is
+    /// Resolved. Upload stops when the ticket leaves Resolved (including Closed).
     /// A file is current when it was stored on or after the ticket's current ResolvedOn.
     /// </summary>
     public static class ResolutionAttachmentRules
@@ -22,6 +23,10 @@ namespace AnmolDristi.ITSM.BLL
 
         public const string ShortenedNamePrefix = "Name shortened. ";
 
+        /// <summary>
+        /// Residual message when a filtered unique index still blocks a second
+        /// Resolution row (index not yet dropped in that environment).
+        /// </summary>
         public const string AlreadyStored = "A resolution file is already stored.";
 
         public const string NotFound = "Ticket not found or access denied.";
@@ -29,13 +34,6 @@ namespace AnmolDristi.ITSM.BLL
         public const string NotAssignee = "Only the current assignee can store a resolution file.";
 
         public const string NotResolved = "A resolution file can be stored only while the ticket is Resolved.";
-
-        public enum WriteKind
-        {
-            Insert,
-            Update,
-            RefuseAlreadyStored
-        }
 
         /// <summary>
         /// Same assignee comparison as ItsmTicketAccess.CanProcessTicket.
@@ -83,35 +81,6 @@ namespace AnmolDristi.ITSM.BLL
             return resolvedOn.HasValue && uploadedOn >= resolvedOn.Value;
         }
 
-        /// <summary>
-        /// No existing row inserts. A current row is refused. A row from an
-        /// earlier resolution is updated and keeps its id.
-        /// </summary>
-        public static WriteKind Decide(int? existingId, DateTime? existingUploadedOn, DateTime? resolvedOn)
-        {
-            if (!existingId.HasValue)
-            {
-                return WriteKind.Insert;
-            }
-
-            if (existingUploadedOn.HasValue && IsCurrent(existingUploadedOn.Value, resolvedOn))
-            {
-                return WriteKind.RefuseAlreadyStored;
-            }
-
-            return WriteKind.Update;
-        }
-
-        public static int? RetainedId(int? existingId, DateTime? existingUploadedOn, DateTime? resolvedOn)
-        {
-            if (Decide(existingId, existingUploadedOn, resolvedOn) != WriteKind.Update)
-            {
-                return null;
-            }
-
-            return existingId;
-        }
-
         public static string AuditNewValue(int attachmentId)
         {
             return attachmentId.ToString(CultureInfo.InvariantCulture);
@@ -138,14 +107,14 @@ namespace AnmolDristi.ITSM.BLL
             return ShortenedNamePrefix + displayName.Substring(0, budget) + ellipsis;
         }
 
-        public static bool CanShowUploadPanel(
-            string statusName,
-            bool actorIsAssignee,
-            bool hasCurrentResolutionFile)
+        /// <summary>
+        /// Upload panel stays available for the assignee while Resolved, including
+        /// after one or more resolution files are already stored, until Closed.
+        /// </summary>
+        public static bool CanShowUploadPanel(string statusName, bool actorIsAssignee)
         {
             return string.Equals(statusName, ResolvedStatus, StringComparison.Ordinal)
-                && actorIsAssignee
-                && !hasCurrentResolutionFile;
+                && actorIsAssignee;
         }
     }
 }

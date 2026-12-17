@@ -19,3 +19,5 @@ Do not treat code review or a local build as evidence that the direct URL is blo
 The per-file limit enforced by the application is 20 MiB (20,971,520 bytes). This release does not change the site-wide request limit. A post whose total size exceeds that existing limit is rejected by IIS or ASP.NET before Create Ticket runs, so the ticket is not created and per-file failure messages are not shown.
 
 ZIP remains disabled. No maximum file count is defined.
+
+**Additive notice (2026-12-17).** The sentence “ZIP remains disabled” above is the R3-era record and stays. Owner direction on 2026-12-17 enables `.zip` in `AttachmentValidationService` (opaque archive; no extraction) and allows multiple resolution attachments while Resolved until Closed. See `docs/INDEX.md` and `docs/itsm-r8-r10-owner-decision-register.md` (`R8-1-RULE` additive note). Index drop is not auto-run: `Database/Deployments/ITSM_AllowMultipleResolutionAttachments_20261217.sql`.

@@ -1838,13 +1838,14 @@
                             </div>
                             <asp:Panel ID="pnlResolutionUpload" runat="server" Visible="false">
                                 <div class="form-group" style="margin-bottom: 15px;">
-                                    <label>Resolution file</label>
+                                    <label>Resolution file(s)</label>
                                     <div style="color:#666;font-size:12px;margin-bottom:6px;">
-                                        Optional. One resolution file is kept for this ticket. A file uploaded on a later resolution replaces it.
+                                        Optional. While the ticket is Resolved, the assignee may upload one or more files, including a .zip archive (up to 20 MB each). Uploads stop when the ticket is Closed. Earlier resolution files are kept.
                                     </div>
-                                    <asp:FileUpload ID="fuResolutionAttachment" runat="server" />
+                                    <asp:FileUpload ID="fuResolutionAttachment" runat="server" AllowMultiple="true"
+                                        accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif,.zip" />
                                     <asp:Button ID="btnUploadResolution" runat="server"
-                                        Text="Upload resolution file"
+                                        Text="Upload resolution file(s)"
                                         CssClass="btn btn-primary btn-sm"
                                         CausesValidation="false"
                                         OnClick="btnUploadResolution_Click" />

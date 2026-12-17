@@ -24,7 +24,7 @@ Ticket attachments are stored on the IIS file system via `itsm.TicketAttachments
 | :--- | :--- |
 | Documents | `.pdf`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.txt`, `.csv` |
 | Images | `.png`, `.jpg`, `.jpeg`, `.gif` |
-| Archives | `.zip` *(optional — enable only if business requires; scanned server-side before extraction)* |
+| Archives | `.zip` *(enabled 2026-12-17 — stored as an opaque archive; no server-side extraction; AV at infrastructure remains recommended)* |
 
 **Blocked by default:** executable and script extensions including but not limited to `.exe`, `.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.aspx`, `.asp`, `.ashx`, `.asmx`, `.dll`, `.msi`, `.scr`, `.hta`, `.html`, `.htm`, `.svg`.
 

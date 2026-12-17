@@ -155,6 +155,8 @@ decisions do **not** authorize implementation, provisioning, or deployment.
 
 **Additive notification-matrix owner decisions (2026-12-16).** The user settled the setup circle for lifecycle email on/off switches: (1) both a company-global matrix and a request-type matrix (IR / SR / CR) exist, with request-type more specific than company; (2) Auto-close has a matrix row; (3) the page first used the existing `ITSM.ApprovalConfig.Manage` permission; (4) Mail Resend ignores the switch and may still queue a stored notice. The user later asked for a dedicated permission on the ITSM Admin role: `UI.ITSM_NotificationConfig.View` and `ITSM.NotificationConfig.Manage`, granted to RoleKey `ITSMAdmin` by `Database/Deployments/ITSM_NotificationConfig_Permission_20261216.sql`. This note records those decisions. It does not by itself certify a LIVE deployment.
 
+**Additive ITSM multi resolution-attachment note (2026-12-17).** Owner request: while Resolved and until Closed, the assignee may upload multiple resolution files or a `.zip`. This supersedes product behaviour of confirmed `R8-1-RULE` (one-active + replace, 2026-11-30); that confirmation stays in `docs/itsm-r8-r10-owner-decision-register.md` with an additive notice. Application changes land with `AttachmentValidationService` (`.zip` allowed), `ResolutionAttachmentRules` / `TicketAttachmentService` (insert-only multi rows), and Ticket Detail multi-upload UI. Index drop script: `Database/Deployments/ITSM_AllowMultipleResolutionAttachments_20261217.sql`. This note does not authorize running that script on UAT or LIVE.
+
 ## 8. Open conflicts and pending decisions
 
 Both sides are preserved and the decision is **pending**. No resolution is

@@ -30,7 +30,7 @@ namespace AnmolDristi.ITSM.AttachmentTests
             ResolutionSummaryIsMandatoryAndAttachmentStaysOptional();
             ResolutionAuditTextFitsAndDoesNotStoreThePath();
             ResolutionFileFailureLeavesTheCreationFile();
-            ResolutionReplaceDeletesOnlyThePreviousFile();
+            MultipleResolutionFilesAreKept();
             ResolutionRuleFailureIsShownToTheUser();
 
             if (_failures == 0)
@@ -121,12 +121,12 @@ namespace AnmolDristi.ITSM.AttachmentTests
                         return null;
                     });
 
-                Expect(inserted == 2, "mixed batch inserts only the allowed files");
-                Expect(failures.Count == 3, "mixed batch reports each rejected file");
+                Expect(inserted == 3, "mixed batch inserts only the allowed files");
+                Expect(failures.Count == 2, "mixed batch reports each rejected file");
                 Expect(failures.Any(f => f.FileName == "run.exe" && f.Reason == AttachmentValidationService.ReasonType),
                     "exe is rejected by the allowlist");
-                Expect(failures.Any(f => f.FileName == "bundle.zip"), "zip stays disabled");
-                Expect(Directory.GetFiles(Path.Combine(root.Path, "8")).Length == 2, "rejected files are not written");
+                Expect(failures.All(f => f.FileName != "bundle.zip"), "zip is allowed");
+                Expect(Directory.GetFiles(Path.Combine(root.Path, "8")).Length == 3, "rejected files are not written");
             }
         }
 
@@ -371,10 +371,6 @@ namespace AnmolDristi.ITSM.AttachmentTests
                 var failures = AttachmentUploadService.SaveFiles(root.Path, 80, null, InsertOk);
                 Expect(failures.Count == 0, "resolution with no file reports no failures");
                 Expect(!Directory.Exists(Path.Combine(root.Path, "80")), "resolution with no file creates no directory");
-                Expect(
-                    ResolutionAttachmentRules.Decide(null, null, DateTime.UtcNow)
-                    == ResolutionAttachmentRules.WriteKind.Insert,
-                    "a ticket with no resolution row inserts when a file is later supplied");
             }
         }
 
@@ -387,8 +383,8 @@ namespace AnmolDristi.ITSM.AttachmentTests
                 "a 256-character name is rejected");
 
             var zip = AttachmentValidationService.Validate("notes.zip", 4);
-            Expect(!zip.IsValid && zip.Reason == AttachmentValidationService.ReasonType,
-                "zip stays disallowed for a resolution file");
+            Expect(zip.IsValid && zip.Extension == ".zip",
+                "zip is allowed for a resolution file");
 
             var over = AttachmentValidationService.Validate("over.pdf", AttachmentValidationService.MaxBytes + 1);
             Expect(!over.IsValid && over.Reason == AttachmentValidationService.ReasonSize,
@@ -426,33 +422,24 @@ namespace AnmolDristi.ITSM.AttachmentTests
                 "the current assignee can store a file while Resolved");
 
             var resolvedOn = new DateTime(2026, 11, 27, 12, 0, 0);
-            var previousUpload = resolvedOn.AddHours(-2);
             Expect(
-                ResolutionAttachmentRules.Decide(17, previousUpload, resolvedOn)
-                == ResolutionAttachmentRules.WriteKind.Update,
-                "re-resolution updates the existing row");
+                ResolutionAttachmentRules.IsCurrent(resolvedOn.AddHours(-2), resolvedOn) == false,
+                "a file from an earlier resolve cycle is not current");
             Expect(
-                ResolutionAttachmentRules.RetainedId(17, previousUpload, resolvedOn) == 17,
-                "re-resolution keeps attachment id 17");
+                ResolutionAttachmentRules.IsCurrent(resolvedOn, resolvedOn),
+                "a file stored on the current ResolvedOn is current");
             Expect(
-                ResolutionAttachmentRules.Decide(17, resolvedOn, resolvedOn)
-                == ResolutionAttachmentRules.WriteKind.RefuseAlreadyStored,
-                "a second file in the same resolution interval is refused");
-            Expect(
-                ResolutionAttachmentRules.RetainedId(17, resolvedOn, resolvedOn) == null,
-                "a refused second file does not allocate another id");
-            Expect(
-                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true, false),
+                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true),
                 "the upload panel is hidden after reopen");
             Expect(
-                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, false),
-                "the panel returns when the new resolution has no current file");
+                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true),
+                "the panel stays available while Resolved for the assignee after files are stored");
             Expect(
-                !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, true),
-                "the panel hides once the current resolution file is stored");
-            Expect(
-                !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", false, false),
+                !ResolutionAttachmentRules.CanShowUploadPanel("Resolved", false),
                 "the panel stays hidden for a user who is not the assignee");
+            Expect(
+                !ResolutionAttachmentRules.CanShowUploadPanel("Closed", true),
+                "the panel is hidden after Closed");
         }
 
         private static void ResolutionSummaryIsMandatoryAndAttachmentStaysOptional()
@@ -473,10 +460,10 @@ namespace AnmolDristi.ITSM.AttachmentTests
             // Sequence (R8 option b): status becomes Resolved first; optional
             // file panel appears only afterward for the assignee.
             Expect(
-                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true, false),
+                !ResolutionAttachmentRules.CanShowUploadPanel("In Progress", true),
                 "attachment control is hidden before the ticket is Resolved");
             Expect(
-                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true, false),
+                ResolutionAttachmentRules.CanShowUploadPanel("Resolved", true),
                 "optional attachment appears after Resolved for the assignee");
             Expect(
                 ResolutionAttachmentRules.AuthorizeActor("agent", "agent", "In Progress")
@@ -533,18 +520,18 @@ namespace AnmolDristi.ITSM.AttachmentTests
             }
         }
 
-        private static void ResolutionReplaceDeletesOnlyThePreviousFile()
+        private static void MultipleResolutionFilesAreKept()
         {
             using (var root = new TempRoot())
             {
-                string oldRelative = null;
+                string firstRelative = null;
                 AttachmentUploadService.SaveFiles(
                     root.Path,
                     82,
-                    new List<IncomingAttachment> { Sample("old.pdf", 4) },
+                    new List<IncomingAttachment> { Sample("first.pdf", 4) },
                     (relative, display) =>
                     {
-                        oldRelative = relative;
+                        firstRelative = relative;
                         return null;
                     });
                 AttachmentUploadService.SaveFiles(
@@ -553,29 +540,31 @@ namespace AnmolDristi.ITSM.AttachmentTests
                     new List<IncomingAttachment> { Sample("create.pdf", 3) },
                     InsertOk);
 
-                string newRelative = null;
+                string secondRelative = null;
                 var saved = AttachmentUploadService.SaveFiles(
                     root.Path,
                     82,
-                    new List<IncomingAttachment> { Sample("new.pdf", 5) },
+                    new List<IncomingAttachment>
+                    {
+                        Sample("second.pdf", 5),
+                        Sample("bundle.zip", 6)
+                    },
                     (relative, display) =>
                     {
-                        newRelative = relative;
+                        secondRelative = relative;
                         return null;
                     });
-                Expect(saved.Count == 0 && newRelative != null && oldRelative != null,
-                    "the replacement bytes are stored before the previous file is deleted");
-                Expect(AttachmentUploadService.DeleteStoredFile(root.Path, oldRelative),
-                    "the previous resolution file is deleted after the metadata commit");
+                Expect(saved.Count == 0 && firstRelative != null && secondRelative != null,
+                    "additional resolution files are stored without deleting earlier ones");
                 Expect(!AttachmentUploadService.DeleteStoredFile(root.Path, "../sentinel.pdf"),
                     "a traversal path is not deleted");
 
                 var names = Directory.GetFiles(Path.Combine(root.Path, "82"))
                     .Select(Path.GetFileName)
                     .ToList();
-                Expect(names.Count == 2, "the creation file and the new resolution file remain");
-                Expect(!names.Contains(Path.GetFileName(oldRelative.Replace('/', Path.DirectorySeparatorChar))),
-                    "the replaced resolution file is gone");
+                Expect(names.Count == 4, "create plus three resolution files remain");
+                Expect(names.Contains(Path.GetFileName(firstRelative.Replace('/', Path.DirectorySeparatorChar))),
+                    "the earlier resolution file remains on disk");
             }
         }
 

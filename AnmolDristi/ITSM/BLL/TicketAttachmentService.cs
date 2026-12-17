@@ -36,18 +36,15 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Stores one optional resolution file for the current assignee while
-        /// the ticket is Resolved. An empty selection does nothing.
+        /// Stores optional resolution file(s) for the current assignee while
+        /// the ticket is Resolved. An empty selection does nothing. Each file
+        /// becomes its own Resolution row; prior resolution files are kept.
         ///
-        /// Failure-safe sequence:
-        /// 1. Write the new bytes to a new guid path. The previous file is not touched.
-        /// 2. In one database transaction, lock the ticket and any resolution row,
-        ///    re-read status and company, then insert or update the row and its audit together.
-        /// 3. If that transaction does not commit, the new file is deleted. The previous
-        ///    file and row stay.
-        /// 4. Only after commit, delete the previous file. If that delete fails, the
-        ///    database already points at the new file; the old bytes are an unreferenced
-        ///    orphan and are traced. The resolution itself is a separate, earlier transaction.
+        /// Failure-safe sequence per file:
+        /// 1. Write the new bytes to a new guid path.
+        /// 2. In one database transaction, lock the ticket, re-read status and
+        ///    company, then insert the row and its audit together.
+        /// 3. If that transaction does not commit, the new file is deleted.
         /// </summary>
         public List<AttachmentFailure> SaveResolutionFile(
             int ticketId,
@@ -60,34 +57,12 @@ namespace AnmolDristi.ITSM.BLL
                 throw new ArgumentException("Actor is required.", "actorCode");
             }
 
-            var replacedPaths = new List<string>();
-            var failures = AttachmentUploadService.SaveFiles(
+            return AttachmentUploadService.SaveFiles(
                 attachmentRoot,
                 ticketId,
                 files,
                 (relativePath, displayName) =>
-                {
-                    string replacedPath;
-                    var error = PersistResolution(
-                        ticketId,
-                        actorCode,
-                        relativePath,
-                        displayName,
-                        out replacedPath);
-                    if (error == null && !string.IsNullOrEmpty(replacedPath))
-                    {
-                        replacedPaths.Add(replacedPath);
-                    }
-
-                    return error;
-                });
-
-            for (var i = 0; i < replacedPaths.Count; i++)
-            {
-                AttachmentUploadService.DeleteStoredFile(attachmentRoot, replacedPaths[i]);
-            }
-
-            return failures;
+                    PersistResolution(ticketId, actorCode, relativePath, displayName));
         }
 
         public AttachmentDownload ResolveDownload(
@@ -163,10 +138,8 @@ namespace AnmolDristi.ITSM.BLL
             int ticketId,
             string actorCode,
             string relativePath,
-            string displayName,
-            out string replacedRelativePath)
+            string displayName)
         {
-            replacedRelativePath = null;
             using (var context = new ItsmDbContext())
             using (var transaction = context.Database.BeginTransaction(IsolationLevel.ReadCommitted))
             {
@@ -203,55 +176,19 @@ namespace AnmolDristi.ITSM.BLL
                         return new ResolutionAttachmentRejectedException(actorError);
                     }
 
-                    var existing = LockResolutionFile(context, ticketId);
-                    var existingId = existing == null ? (int?)null : existing.Id;
-                    var existingUploadedOn = existing == null ? (DateTime?)null : existing.UploadedOn;
-                    var decision = ResolutionAttachmentRules.Decide(
-                        existingId,
-                        existingUploadedOn,
-                        gate.ResolvedOn);
-                    if (decision == ResolutionAttachmentRules.WriteKind.RefuseAlreadyStored)
-                    {
-                        return new ResolutionAttachmentRejectedException(ResolutionAttachmentRules.AlreadyStored);
-                    }
-
                     var now = DateTime.Now;
-                    int attachmentId;
-                    string previousPath = null;
-                    if (decision == ResolutionAttachmentRules.WriteKind.Update)
+                    var row = new TicketAttachment
                     {
-                        var row = context.TicketAttachments.FirstOrDefault(attachment =>
-                            attachment.Id == existing.Id
-                            && attachment.TicketId == ticketId
-                            && attachment.AttachmentPurpose == ResolutionAttachmentRules.PurposeResolution);
-                        if (row == null)
-                        {
-                            return new ResolutionAttachmentRejectedException(
-                                AttachmentValidationService.ReasonSave);
-                        }
-
-                        previousPath = row.FilePath;
-                        row.FileName = displayName;
-                        row.FilePath = relativePath;
-                        row.UploadedByCode = actorCode;
-                        row.UploadedOn = now;
-                        attachmentId = row.Id;
-                    }
-                    else
-                    {
-                        var row = new TicketAttachment
-                        {
-                            TicketId = ticketId,
-                            FileName = displayName,
-                            FilePath = relativePath,
-                            UploadedByCode = actorCode,
-                            UploadedOn = now,
-                            AttachmentPurpose = ResolutionAttachmentRules.PurposeResolution
-                        };
-                        context.TicketAttachments.Add(row);
-                        context.SaveChanges();
-                        attachmentId = row.Id;
-                    }
+                        TicketId = ticketId,
+                        FileName = displayName,
+                        FilePath = relativePath,
+                        UploadedByCode = actorCode,
+                        UploadedOn = now,
+                        AttachmentPurpose = ResolutionAttachmentRules.PurposeResolution
+                    };
+                    context.TicketAttachments.Add(row);
+                    context.SaveChanges();
+                    var attachmentId = row.Id;
 
                     var auditTicket = new Ticket
                     {
@@ -275,12 +212,6 @@ namespace AnmolDristi.ITSM.BLL
 
                     context.SaveChanges();
                     transaction.Commit();
-                    if (!string.IsNullOrEmpty(previousPath)
-                        && !string.Equals(previousPath, relativePath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        replacedRelativePath = previousPath;
-                    }
-
                     return null;
                 }
                 catch (DbUpdateException ex)
@@ -331,35 +262,6 @@ namespace AnmolDristi.ITSM.BLL
                         AssigneeCode = reader.IsDBNull(2) ? null : reader.GetString(2),
                         ResolvedOn = reader.IsDBNull(3) ? (DateTime?)null : reader.GetDateTime(3),
                         StatusName = reader.IsDBNull(4) ? null : reader.GetString(4)
-                    };
-                }
-            }
-        }
-
-        private static ResolutionFileLock LockResolutionFile(ItsmDbContext context, int ticketId)
-        {
-            using (var command = context.Database.Connection.CreateCommand())
-            {
-                command.Transaction = context.Database.CurrentTransaction.UnderlyingTransaction;
-                command.CommandText =
-                    @"SELECT a.Id, a.FilePath, a.UploadedOn
-                      FROM itsm.TicketAttachments AS a WITH (UPDLOCK, HOLDLOCK)
-                      WHERE a.TicketId = @ticketId
-                        AND a.AttachmentPurpose = @purpose";
-                AddParameter(command, "@ticketId", ticketId);
-                AddParameter(command, "@purpose", ResolutionAttachmentRules.PurposeResolution);
-                using (var reader = command.ExecuteReader())
-                {
-                    if (!reader.Read())
-                    {
-                        return null;
-                    }
-
-                    return new ResolutionFileLock
-                    {
-                        Id = reader.GetInt32(0),
-                        FilePath = reader.IsDBNull(1) ? null : reader.GetString(1),
-                        UploadedOn = reader.GetDateTime(2)
                     };
                 }
             }
@@ -462,13 +364,5 @@ namespace AnmolDristi.ITSM.BLL
             public string StatusName { get; set; }
         }
 
-        private sealed class ResolutionFileLock
-        {
-            public int Id { get; set; }
-
-            public string FilePath { get; set; }
-
-            public DateTime UploadedOn { get; set; }
-        }
     }
 }

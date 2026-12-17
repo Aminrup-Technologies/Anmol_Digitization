@@ -145,9 +145,8 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            var posted = fuResolutionAttachment.PostedFile;
-            if (posted == null
-                || (posted.ContentLength <= 0 && string.IsNullOrWhiteSpace(posted.FileName)))
+            var incoming = ReadResolutionAttachments();
+            if (incoming.Count == 0)
             {
                 LoadTicket(ticketId);
                 return;
@@ -157,15 +156,7 @@ namespace AnmolDristi.ITSM.UI
                 ticketId,
                 GetActorCode(),
                 Server.MapPath("~/UploadedFiles/ITSM"),
-                new List<IncomingAttachment>
-                {
-                    new IncomingAttachment
-                    {
-                        FileName = posted.FileName,
-                        DeclaredLength = posted.ContentLength,
-                        Content = posted.InputStream
-                    }
-                });
+                incoming);
             if (failures.Count > 0)
             {
                 Session[ItsmAttachmentFeedback.FailureSessionKey] =
@@ -179,7 +170,9 @@ namespace AnmolDristi.ITSM.UI
             }
 
             LoadTicket(ticketId);
-            ShowMessage("Resolution file stored.", true);
+            ShowMessage(
+                incoming.Count == 1 ? "Resolution file stored." : "Resolution files stored.",
+                true);
         }
 
         protected void btnTakeOwnership_Click(object sender, EventArgs e)
@@ -488,8 +481,7 @@ namespace AnmolDristi.ITSM.UI
             lblResolution.Text = Enc(dto.ResolutionText);
             pnlResolutionUpload.Visible = ResolutionAttachmentRules.CanShowUploadPanel(
                 dto.StatusName,
-                ResolutionAttachmentRules.IsAssignee(GetActorCode(), dto.AssigneeCode),
-                dto.HasCurrentResolutionAttachment);
+                ResolutionAttachmentRules.IsAssignee(GetActorCode(), dto.AssigneeCode));
             if (pnlResolutionUpload.Visible)
             {
                 Page.Form.Enctype = "multipart/form-data";
@@ -1081,6 +1073,32 @@ namespace AnmolDristi.ITSM.UI
             {
                 ShowMessage(result.Error, false);
             }
+        }
+
+        private List<IncomingAttachment> ReadResolutionAttachments()
+        {
+            var incoming = new List<IncomingAttachment>();
+            foreach (HttpPostedFile posted in fuResolutionAttachment.PostedFiles)
+            {
+                if (posted == null)
+                {
+                    continue;
+                }
+
+                if (posted.ContentLength <= 0 && string.IsNullOrWhiteSpace(posted.FileName))
+                {
+                    continue;
+                }
+
+                incoming.Add(new IncomingAttachment
+                {
+                    FileName = posted.FileName,
+                    DeclaredLength = posted.ContentLength,
+                    Content = posted.InputStream
+                });
+            }
+
+            return incoming;
         }
 
         private void ShowPendingAttachmentFailures(int ticketId)

@@ -79,6 +79,7 @@ Second review §9 also says to decide, before any scheduler work: SCHED-1 (with 
 | Dependencies | Resolve with R8-6 and LATE-1. R8 plan §10 also lists LATE-1 as bounding how long a Resolved ticket can still receive a file. R9 plan §4.2 step 5: reopen keeps the R8 file; replacement on the next resolve is this decision. |
 | Blocks implementation | **Cleared for the one-active + replace rule** by the 2026-11-30 confirmation. LATE-1 / remaining R8-6 window questions may still block related eligibility work. |
 | **2026-11-30 confirmation** | Source: business/UAT closure documentation instruction (2026-11-30) stating this rule is already confirmed. Chosen enforcement: **hard one-active resolution attachment**; **replacement** recorded (single active file after replace). Does **not** alone close LATE-1 or mark every R8 UAT matrix row PASS. |
+| **Additive owner direction (2026-12-17)** | Source: owner chat request (2026-12-17): while the ticket is Resolved and until it is Closed, the assignee may attach **one or more** resolution files, including a **`.zip`**. Prior resolution files are kept (no in-place replace). The 2026-11-30 one-active + replace confirmation above is **preserved as history** and is **superseded for product behaviour** by this direction. Companion deploy script (not auto-run): `Database/Deployments/ITSM_AllowMultipleResolutionAttachments_20261217.sql`. Does **not** authorize UAT/LIVE execution by itself. Does **not** alone close LATE-1. |
 
 ### R8-3 choice
 

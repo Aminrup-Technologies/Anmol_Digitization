@@ -498,7 +498,7 @@
                                 </label>
                                 <asp:FileUpload ID="fuAttachments" runat="server" AllowMultiple="true"
                                     CssClass="form-control itsm-ct__field-input"
-                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif" />
+                                    accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif,.zip" />
                             </div>
                         </div>
 
