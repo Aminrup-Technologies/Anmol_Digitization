@@ -3,7 +3,11 @@
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
         .ann-dim select { width: 100%; }
-        .ann-dim label { font-weight: 600; font-size: 12px; }
+        .ann-dim label { font-weight: 600; font-size: 12px; display: block; margin-bottom: 4px; }
+        .ann-dim .ann-list-tools { float: right; font-weight: normal; }
+        .ann-dim .ann-list-tools button { background: none; border: 0; padding: 0 0 0 8px; color: #1ABB9C; font-size: 11px; cursor: pointer; }
+        .ann-dim .ann-list-tools button:hover { text-decoration: underline; }
+        .ann-dim .ann-list-count { font-size: 11px; color: #73879C; }
         .ann-q { border: 1px solid #e6e9ed; border-radius: 4px; padding: 10px; margin-bottom: 10px; background: #fafbfc; }
         .ann-q .ann-q-head { display: flex; align-items: center; margin-bottom: 6px; }
         .ann-q .ann-q-head strong { flex: 1; }
@@ -56,7 +60,7 @@
             <div class="x_title"><h2>2. Survey Questions</h2><div class="clearfix"></div></div>
             <div class="x_content">
                 <div id="qBuilder"></div>
-                <button type="button" class="btn btn-default btn-sm" onclick="annAddQuestion();"><i class="fa fa-plus"></i> Add question</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="annAddQuestion();"><i class="fa fa-plus"></i> Add question</button>
                 <span class="ann-hint">Up to <%= AnmolDristi.DAL.AnnouncementRepository.MaxQuestions %> questions. Choice questions need at least 2 options, one per line.</span>
                 <asp:HiddenField ID="hfQuestions" runat="server" ClientIDMode="Static" ValidateRequestMode="Disabled" />
             </div>
@@ -69,7 +73,7 @@
                 <p class="ann-hint">
                     Only <strong>Active</strong> users are included. Leave a list empty to include everyone for that level.
                     Several values in one list match any of them; different lists must all match.
-                    Hold <kbd>Ctrl</kbd> to select more than one value.
+                    Hold <kbd>Ctrl</kbd> to select more than one value, or use <strong>Select all</strong> / <strong>Clear</strong> above each list.
                 </p>
                 <div class="row">
                     <div class="col-md-3 col-sm-6 form-group ann-dim"><label>Company</label><asp:ListBox ID="lbCompany" runat="server" SelectionMode="Multiple" Rows="5" CssClass="form-control"></asp:ListBox></div>
@@ -121,7 +125,7 @@
                     OnClientClick="return annSerialize() && confirm('Publish now? The audience is fixed at this moment and cannot be changed later.');">
                     <i class="fa fa-paper-plane"></i> Publish
                 </asp:LinkButton>
-                <a href="AnnouncementList.aspx" class="btn btn-default">Cancel</a>
+                <a href="AnnouncementList.aspx" class="btn btn-secondary">Cancel</a>
             </div>
         </div>
     </div>
@@ -256,7 +260,52 @@
             return true;
         }
 
+        // Adds "Select all | Clear" and a selected count above every audience list.
+        function annAddListTools() {
+            var boxes = document.querySelectorAll('.ann-dim');
+            for (var i = 0; i < boxes.length; i++) {
+                (function (box) {
+                    var select = box.querySelector('select');
+                    var label = box.querySelector('label');
+                    if (!select || !label) return;
+
+                    var count = document.createElement('span');
+                    count.className = 'ann-list-count';
+
+                    function refresh() {
+                        var n = 0;
+                        for (var k = 0; k < select.options.length; k++) if (select.options[k].selected) n++;
+                        count.textContent = n > 0 ? ' (' + n + ' of ' + select.options.length + ' selected)' : '';
+                    }
+
+                    function setAll(state) {
+                        for (var k = 0; k < select.options.length; k++) select.options[k].selected = state;
+                        refresh();
+                    }
+
+                    function makeButton(text, state) {
+                        var b = document.createElement('button');
+                        b.type = 'button';
+                        b.textContent = text;
+                        b.onclick = function () { setAll(state); };
+                        return b;
+                    }
+
+                    var tools = document.createElement('span');
+                    tools.className = 'ann-list-tools';
+                    tools.appendChild(makeButton('Select all', true));
+                    tools.appendChild(makeButton('Clear', false));
+
+                    label.appendChild(count);
+                    label.appendChild(tools);
+                    select.addEventListener('change', refresh);
+                    refresh();
+                })(boxes[i]);
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
+            annAddListTools();
             var saved = [];
             try { saved = JSON.parse(document.getElementById('hfQuestions').value || '[]') || []; } catch (e) { saved = []; }
             for (var i = 0; i < saved.length; i++) annAddQuestion(saved[i]);

@@ -950,7 +950,7 @@
                         </div>
                         <div class="modal-footer">
                             <span class="ann-meta mr-auto" id="annPending"></span>
-                            <button type="button" class="btn btn-default btn-sm" id="annSnooze">Remind me later</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="annSnooze">Remind me later</button>
                             <button type="button" class="btn btn-success btn-sm" id="annPrimary"></button>
                         </div>
                     </div>

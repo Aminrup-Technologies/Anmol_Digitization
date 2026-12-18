@@ -38,7 +38,7 @@
                         <asp:LinkButton ID="btnExport" runat="server" CssClass="btn btn-success btn-sm" OnClick="btnExport_Click">
                             <i class="fa fa-file-excel-o"></i> Export to Excel
                         </asp:LinkButton>
-                        <a href="AnnouncementList.aspx" class="btn btn-default btn-sm">Back</a>
+                        <a href="AnnouncementList.aspx" class="btn btn-secondary btn-sm">Back</a>
                     </div>
                     <div class="clearfix"></div>
                 </div>
