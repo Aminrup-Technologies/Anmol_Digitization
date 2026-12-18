@@ -56,11 +56,25 @@ namespace AnmolDristi
         /// </summary>
         private void InitializeBranchFromRequest()
         {
+            bool sessionExpired = Request.QueryString["expired"] == "1";
+
             if (Request.QueryString["BranchId"] != null)
             {
                 string branchId = Request.QueryString["BranchId"].ToString();
                 hfBranchId.Value = branchId;
                 LoadBranchName(branchId);
+
+                if (sessionExpired && string.IsNullOrEmpty(lblMessage.Text))
+                {
+                    lblMessage.ForeColor = ColorTranslator.FromHtml("#8a6d3b");
+                    lblMessage.Text = "Your session has expired. Please verify your mobile number again to view your visit.";
+                }
+            }
+            else if (sessionExpired)
+            {
+                lblMessage.ForeColor = ColorTranslator.FromHtml("#8a6d3b");
+                lblMessage.Text = "Your session has expired. Please scan the QR code at the plant reception again.";
+                pnlRequestOTP.Visible = false;
             }
             else
             {
@@ -77,14 +91,51 @@ namespace AnmolDristi
                 int parsedBranchId;
                 if (int.TryParse(branchId, out parsedBranchId))
                 {
-                    lblBranchName.Text = VmsHelper.GetBranchDisplayName(parsedBranchId);
+                    VmsHelper.PlantDisplayInfo plant = VmsHelper.GetPlantDisplayInfo(parsedBranchId);
+                    if (plant == null || string.IsNullOrWhiteSpace(plant.DisplayName))
+                    {
+                        lblBranchName.Text = "our Facility";
+                        return;
+                    }
+
+                    lblBranchName.Text = HttpUtility.HtmlEncode(plant.DisplayName);
+                    litPlantDetails.Text = BuildPlantDetailsHtml(plant);
                 }
             }
             catch (Exception ex)
             {
                 lblBranchName.Text = "our Facility";
+                litPlantDetails.Text = string.Empty;
                 System.Diagnostics.Debug.WriteLine($"Error fetching branch name: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Plant confirmation lines under the welcome heading: the branch (when it adds
+        /// information beyond the welcome name) and the office address. Values are HTML-encoded.
+        /// </summary>
+        private static string BuildPlantDetailsHtml(VmsHelper.PlantDisplayInfo plant)
+        {
+            var html = new System.Text.StringBuilder();
+
+            string branch = (plant.BranchName ?? string.Empty).Trim();
+            string display = (plant.DisplayName ?? string.Empty).Trim();
+            if (branch.Length > 0 && !string.Equals(branch, display, StringComparison.OrdinalIgnoreCase))
+            {
+                html.Append("<p class=\"plant-line\"><i class=\"fa fa-building-o\" aria-hidden=\"true\"></i> Branch: <strong>")
+                    .Append(HttpUtility.HtmlEncode(branch))
+                    .Append("</strong></p>");
+            }
+
+            string address = (plant.FullAddress ?? string.Empty).Trim();
+            if (address.Length > 0)
+            {
+                html.Append("<p class=\"plant-line\"><i class=\"fa fa-map-marker\" aria-hidden=\"true\"></i> ")
+                    .Append(HttpUtility.HtmlEncode(address))
+                    .Append("</p>");
+            }
+
+            return html.ToString();
         }
 
         /// <summary>
@@ -222,7 +273,8 @@ namespace AnmolDristi
         }
 
         /// <summary>
-        /// Routes a verified visitor to MyVisits or Registration based on BranchId and active visit.
+        /// Routes a verified visitor to MyVisits when they have any visit on record (all plants),
+        /// otherwise to Registration for this plant.
         /// </summary>
         private void ResolveVerifiedVisitor(string mobile, string branchId)
         {
@@ -236,7 +288,7 @@ namespace AnmolDristi
 
             Session["VmsBranchId"] = parsedBranchId;
 
-            if (VmsHelper.HasActiveVisit(mobile, string.Empty, parsedBranchId))
+            if (VmsHelper.HasAnyVisit(mobile))
             {
                 Response.Redirect($"VMS_MyVisits.aspx?BranchId={parsedBranchId}", false);
             }

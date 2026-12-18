@@ -26,6 +26,18 @@
             margin-bottom: 20px;
         }
 
+        .plant-line {
+            margin: 0 0 6px 0;
+            color: #5A738E;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .plant-line i {
+            margin-right: 4px;
+            color: #1ABB9C;
+        }
+
         .otp-box {
             text-align: center;
             letter-spacing: 5px;
@@ -48,6 +60,7 @@
                     <h2 class="brand-text">Anmol VMS</h2>
                     
                     <h4>Welcome to <span style="color:#73879C;"><asp:Label ID="lblBranchName" runat="server" Text="our Facility"></asp:Label></span></h4>
+                    <asp:Literal ID="litPlantDetails" runat="server"></asp:Literal>
                     <p class="text-muted">Please verify your contact details to proceed.</p>
                     
                     <div class="ln_solid"></div>

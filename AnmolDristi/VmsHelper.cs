@@ -123,6 +123,80 @@ namespace AnmolDristi
             return "our Facility";
         }
 
+        /// <summary>Returns the BranchId when <paramref name="value"/> is a positive integer, otherwise null.</summary>
+        public static int? ParseBranchId(object value)
+        {
+            int branchId;
+            return value != null && int.TryParse(value.ToString(), out branchId) && branchId > 0
+                ? branchId
+                : (int?)null;
+        }
+
+        /// <summary>
+        /// Where a visitor goes when the OTP session is gone (timeout, app restart, or the
+        /// session reset that every VMS_SelfLogin load performs). Keeping the BranchId lets
+        /// the visitor verify again at the same plant instead of seeing "Invalid QR Code".
+        /// </summary>
+        public static string BuildSessionExpiredLoginPath(int? branchId)
+        {
+            return branchId.HasValue
+                ? $"VMS_SelfLogin.aspx?BranchId={branchId.Value}&expired=1"
+                : "VMS_SelfLogin.aspx?expired=1";
+        }
+
+        public static string BuildMyVisitsPath(int? branchId)
+        {
+            return branchId.HasValue
+                ? $"VMS_MyVisits.aspx?BranchId={branchId.Value}"
+                : "VMS_MyVisits.aspx";
+        }
+
+        /// <summary>
+        /// What a visitor needs to confirm they scanned the right plant: the public alias,
+        /// the branch description and the office address, all maintained on VMS_OrganizationDetails.
+        /// </summary>
+        public sealed class PlantDisplayInfo
+        {
+            /// <summary>VMS alias when set, otherwise the branch description.</summary>
+            public string DisplayName { get; set; }
+            public string BranchName { get; set; }
+            /// <summary>Null when no address is configured.</summary>
+            public string FullAddress { get; set; }
+        }
+
+        /// <summary>Returns null when the branch does not exist.</summary>
+        public static PlantDisplayInfo GetPlantDisplayInfo(int branchId)
+        {
+            using (SqlConnection con = new SqlConnection(ConnStr))
+            {
+                const string query = @"
+                    SELECT COALESCE(NULLIF(LTRIM(RTRIM(s.AliasName)), ''), b.Branch_Description) AS DisplayName,
+                           b.Branch_Description AS BranchName,
+                           NULLIF(LTRIM(RTRIM(s.FullAddress)), '') AS FullAddress
+                    FROM MST_Branch b
+                    LEFT JOIN VMS_OfficeSettings s ON b.Branch_ID = s.Branch_ID
+                    WHERE b.Branch_ID = @BranchId";
+
+                using (SqlCommand cmd = new SqlCommand(query, con))
+                {
+                    cmd.Parameters.AddWithValue("@BranchId", branchId);
+                    con.Open();
+                    using (SqlDataReader reader = cmd.ExecuteReader())
+                    {
+                        if (!reader.Read())
+                            return null;
+
+                        return new PlantDisplayInfo
+                        {
+                            DisplayName = reader["DisplayName"] == DBNull.Value ? null : reader["DisplayName"].ToString(),
+                            BranchName = reader["BranchName"] == DBNull.Value ? null : reader["BranchName"].ToString(),
+                            FullAddress = reader["FullAddress"] == DBNull.Value ? null : reader["FullAddress"].ToString()
+                        };
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Returns true when the visitor already has a Pending or in-window Approved visit
         /// at the branch (Approved includes Checked-Out while ValidUpto is still in the future,
@@ -135,6 +209,29 @@ namespace AnmolDristi
         public static bool HasActiveVisit(string mobile, string email, int branchId, string hostEmployeeCode = null)
         {
             return GetActiveVisitLogId(mobile, email, branchId, hostEmployeeCode).HasValue;
+        }
+
+        /// <summary>
+        /// True when this mobile has any visit on record (any plant, any date), so a returning
+        /// visitor lands on My Visits to see past visits and passes instead of a blank form.
+        /// </summary>
+        public static bool HasAnyVisit(string mobile)
+        {
+            string normalizedMobile = NormalizeMobile(mobile);
+            if (normalizedMobile == "N/A")
+                return false;
+
+            using (SqlConnection con = new SqlConnection(ConnStr))
+            using (SqlCommand cmd = new SqlCommand(@"
+                SELECT TOP 1 1
+                FROM VMS_VisitLog
+                WHERE VisitorMobile = @Mobile
+                  AND ISNULL(ApprovalStatus, '') <> 'Deleted'", con))
+            {
+                cmd.Parameters.AddWithValue("@Mobile", normalizedMobile);
+                con.Open();
+                return cmd.ExecuteScalar() != null;
+            }
         }
 
         public static int? GetActiveVisitLogId(string mobile, string email, int branchId, string hostEmployeeCode = null)

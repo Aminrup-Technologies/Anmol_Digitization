@@ -77,8 +77,14 @@ namespace AnmolDristi
         {
             // 1. Existing Security Check (Ensure they passed OTP)
             if (Session["VerifiedMobile"] == null ||
-                string.IsNullOrEmpty(Session["VerifiedMobile"].ToString()) ||
-                Request.QueryString["BranchId"] == null)
+                string.IsNullOrEmpty(Session["VerifiedMobile"].ToString()))
+            {
+                Response.Redirect(VmsHelper.BuildSessionExpiredLoginPath(VmsHelper.ParseBranchId(Request.QueryString["BranchId"])), false);
+                Context.ApplicationInstance.CompleteRequest();
+                return false;
+            }
+
+            if (Request.QueryString["BranchId"] == null)
             {
                 Response.Redirect("VMS_SelfLogin.aspx", false);
                 Context.ApplicationInstance.CompleteRequest();
@@ -1032,7 +1038,7 @@ namespace AnmolDristi
                 if (Session["VerifiedMobile"] == null ||
                     string.IsNullOrEmpty(Session["VerifiedMobile"].ToString()))
                 {
-                    Response.Redirect($"VMS_SelfLogin.aspx?BranchId={hfBranchId.Value}", false);
+                    Response.Redirect(VmsHelper.BuildSessionExpiredLoginPath(VmsHelper.ParseBranchId(hfBranchId.Value)), false);
                     Context.ApplicationInstance.CompleteRequest();
                     return;
                 }
@@ -1258,7 +1264,7 @@ namespace AnmolDristi
                 // 16. SUCCESS
                 // ==========================================================
                 Session["VerifiedEmail"] = visitorEmail != "N/A" ? visitorEmail : string.Empty;
-                Response.Redirect("VMS_MyVisits.aspx", false);
+                Response.Redirect(VmsHelper.BuildMyVisitsPath(VmsHelper.ParseBranchId(hfBranchId.Value)), false);
                 Context.ApplicationInstance.CompleteRequest();
             }
             catch (SqlException sqlEx)
@@ -1346,7 +1352,7 @@ namespace AnmolDristi
                             // A pass was literally just generated a millisecond ago. 
                             // Redirect them peacefully without inserting a duplicate.
                             Session["VerifiedContact"] = !string.IsNullOrEmpty(visitorMobile) ? visitorMobile : visitorEmail;
-                            Response.Redirect("VMS_MyVisits.aspx", false);
+                            Response.Redirect(VmsHelper.BuildMyVisitsPath(VmsHelper.ParseBranchId(hfBranchId.Value)), false);
                             Context.ApplicationInstance.CompleteRequest();
                             return;
                         }
@@ -1591,7 +1597,7 @@ namespace AnmolDristi
                 }
 
                 // Smooth redirect to the dashboard
-                Response.Redirect("VMS_MyVisits.aspx", false);
+                Response.Redirect(VmsHelper.BuildMyVisitsPath(VmsHelper.ParseBranchId(hfBranchId.Value)), false);
                 Context.ApplicationInstance.CompleteRequest();
             }
             catch (Exception ex)

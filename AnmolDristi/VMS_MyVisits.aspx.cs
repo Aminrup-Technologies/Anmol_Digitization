@@ -46,6 +46,25 @@ namespace AnmolDristi
 
             pnlAnotherHost.Visible = true;
             lnkAnotherHost.NavigateUrl = $"VMS_Registration.aspx?BranchId={branchId}";
+
+            string mobile = Session["VerifiedMobile"] != null ? Session["VerifiedMobile"].ToString() : string.Empty;
+            if (!VmsHelper.HasActiveVisit(mobile, string.Empty, branchId))
+            {
+                string plantName = VmsHelper.GetBranchDisplayName(branchId);
+                lnkAnotherHost.Text = string.IsNullOrWhiteSpace(plantName)
+                    ? "Register a new visit"
+                    : "Register a new visit at " + HttpUtility.HtmlEncode(plantName);
+            }
+        }
+
+        /// <summary>Login page for this visitor's plant, used when the OTP session is gone.</summary>
+        protected string SessionExpiredLoginPath
+        {
+            get
+            {
+                return VmsHelper.BuildSessionExpiredLoginPath(
+                    VmsHelper.ParseBranchId(Request.QueryString["BranchId"]) ?? VmsHelper.ParseBranchId(Session["VmsBranchId"]));
+            }
         }
 
         private bool ValidateVisitorSession()
@@ -55,7 +74,7 @@ namespace AnmolDristi
                 string.IsNullOrEmpty(Session["VerifiedMobile"].ToString()))
             {
                 // Safe Redirect Pattern
-                Response.Redirect("VMS_SelfLogin.aspx", false);
+                Response.Redirect(SessionExpiredLoginPath, false);
                 Context.ApplicationInstance.CompleteRequest();
                 return false;
             }

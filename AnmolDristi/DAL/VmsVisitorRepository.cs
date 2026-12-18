@@ -206,7 +206,6 @@ namespace AnmolDristi.DAL
                             (@Mobile <> '' AND v.VisitorMobile = @Mobile)
                             OR (@Email <> '' AND @Email <> 'N/A' AND v.VisitorEmail = @Email)
                         )
-                        AND v.CreatedDate >= DATEADD(month, -6, GETDATE())
                     ORDER BY 
                         v.CreatedDate DESC";
 
