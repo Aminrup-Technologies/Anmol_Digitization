@@ -249,6 +249,7 @@
         .vms-status-active { background: #E8F8F5; color: #0E8C74; }
         .vms-status-out { background: #EEF3F8; color: #4A6274; }
         .vms-status-scheduled { background: #FFF6E8; color: #B06B00; }
+        .vms-status-noshow { background: #FDECEC; color: #B03A2E; }
 
         .vms-stack-sep {
             border-top: 1px solid var(--vms-line);
@@ -499,6 +500,7 @@
                                     <asp:ListItem Text="Scheduled (Awaiting Check-In)" Value="Scheduled"></asp:ListItem>
                                     <asp:ListItem Text="Checked-In (Inside Premises)" Value="Checked-In"></asp:ListItem>
                                     <asp:ListItem Text="Checked-Out" Value="Checked-Out"></asp:ListItem>
+                                    <asp:ListItem Text="No-Show (Did Not Arrive)" Value="NoShow"></asp:ListItem>
                                     <asp:ListItem Text="Cancelled / Rejected" Value="Cancelled"></asp:ListItem>
                                     <asp:ListItem Text="All Records (Include Cancelled)" Value="All"></asp:ListItem>
                                 </asp:DropDownList>

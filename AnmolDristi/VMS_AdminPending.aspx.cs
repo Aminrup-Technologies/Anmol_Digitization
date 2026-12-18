@@ -85,13 +85,15 @@ namespace AnmolDristi
             {
                 ExpiredVisitBackflushResult result = _visitorManagementRepository.BackflushExpiredOpenVisits(
                     asOf: DateTime.Now,
-                    actor: "NIGHTLY_BACKFLUSH");
+                    actor: "NIGHTLY_BACKFLUSH",
+                    triggeredBy: ResolveAdminDisplayName());
 
                 if (result.ClosedCount > 0 || result.DaysMarkedNoShow > 0 || result.DaysForcedOut > 0)
                 {
                     lblMessage.ForeColor = Color.Green;
                     lblMessage.Text =
-                        $"<i class='fa fa-check-circle'></i> Nightly backflush: parents closed {result.ClosedCount}; " +
+                        $"<i class='fa fa-check-circle'></i> Nightly backflush: visits closed {result.ClosedCount} " +
+                        $"({result.ClosedCount - result.ParentsMarkedNoShow} Checked-Out, {result.ParentsMarkedNoShow} NoShow); " +
                         $"days Out@23:59 {result.DaysForcedOut}; days NoShow {result.DaysMarkedNoShow}" +
                         (result.SkippedCount > 0 ? $" ({result.SkippedCount} skipped)." : ".");
                 }

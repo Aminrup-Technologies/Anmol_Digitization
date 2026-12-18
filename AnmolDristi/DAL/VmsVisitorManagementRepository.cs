@@ -139,7 +139,10 @@ namespace AnmolDristi.DAL
     public class ExpiredVisitBackflushResult
     {
         public int CandidateCount { get; set; }
+        /// <summary>Expired parents closed (Checked-Out or NoShow).</summary>
         public int ClosedCount { get; set; }
+        /// <summary>Subset of <see cref="ClosedCount"/>: expired parents with no In on any day.</summary>
+        public int ParentsMarkedNoShow { get; set; }
         public int SkippedCount { get; set; }
         public int DaysMarkedNoShow { get; set; }
         public int DaysForcedOut { get; set; }
@@ -930,18 +933,23 @@ namespace AnmolDristi.DAL
 
         /// <summary>
         /// Nightly-style backflush.
-        /// Day policy (VisitDate &lt; as-of date, approved): In present → Checked-Out at 23:59
-        /// that day; neither In nor Out → NoShow. Parent close when ValidUpto &lt; as-of and
-        /// still Scheduled/Checked-In (Out = existing or ValidUpto). Still-valid parents stay
-        /// open after past-day cleanup.
+        /// Day policy (approved days before the as-of date, plus every day of a parent that has
+        /// expired): In present → Checked-Out at 23:59 that day (never later than the as-of
+        /// time); neither In nor Out → NoShow. An expired parent (ValidUpto &lt; as-of, still
+        /// Scheduled/Checked-In) closes as NoShow when no day has an In, otherwise Checked-Out
+        /// with Out = the latest day Out. Still-valid parents stay open after past-day cleanup.
+        /// <paramref name="actor"/> is written to CheckedOutBy; <paramref name="triggeredBy"/>
+        /// (the admin who ran it) and the run time go into the parent ApprovalRemarks tag.
         /// </summary>
         public ExpiredVisitBackflushResult BackflushExpiredOpenVisits(
             DateTime? asOf = null,
-            string actor = null)
+            string actor = null,
+            string triggeredBy = null)
         {
             DateTime asOfLocal = asOf ?? DateTime.Now;
             DateTime asOfDate = asOfLocal.Date;
             string resolvedActor = string.IsNullOrWhiteSpace(actor) ? "NIGHTLY_BACKFLUSH" : actor.Trim();
+            string resolvedTrigger = string.IsNullOrWhiteSpace(triggeredBy) ? resolvedActor : triggeredBy.Trim();
             var result = new ExpiredVisitBackflushResult();
 
             var candidates = new List<int>();
@@ -994,6 +1002,7 @@ namespace AnmolDristi.DAL
                             int daysNoShow;
                             int daysForcedOut;
                             bool parentClosed;
+                            bool parentNoShow;
                             if (!TryBackflushOneVisit(
                                 con,
                                 trans,
@@ -1001,9 +1010,11 @@ namespace AnmolDristi.DAL
                                 asOfLocal,
                                 asOfDate,
                                 resolvedActor,
+                                resolvedTrigger,
                                 out daysNoShow,
                                 out daysForcedOut,
-                                out parentClosed))
+                                out parentClosed,
+                                out parentNoShow))
                             {
                                 try { trans.Rollback(); } catch { }
                                 result.SkippedCount++;
@@ -1018,6 +1029,8 @@ namespace AnmolDristi.DAL
                             {
                                 result.ClosedCount++;
                                 result.ClosedLogIds.Add(logId);
+                                if (parentNoShow)
+                                    result.ParentsMarkedNoShow++;
                             }
                         }
                         catch (Exception ex)
@@ -1034,8 +1047,8 @@ namespace AnmolDristi.DAL
         }
 
         /// <summary>
-        /// Applies past-day NoShow / 23:59 Out policy, then closes the parent when expired.
-        /// Returns false only when the visit parent lock fails or a guarded day update misses.
+        /// Applies the NoShow / 23:59 Out day policy, then closes the parent when expired.
+        /// Returns false only when the visit parent lock fails or a guarded update misses.
         /// </summary>
         private static bool TryBackflushOneVisit(
             SqlConnection con,
@@ -1044,13 +1057,16 @@ namespace AnmolDristi.DAL
             DateTime asOf,
             DateTime asOfDate,
             string actor,
+            string triggeredBy,
             out int daysNoShow,
             out int daysForcedOut,
-            out bool parentClosed)
+            out bool parentClosed,
+            out bool parentNoShow)
         {
             daysNoShow = 0;
             daysForcedOut = 0;
             parentClosed = false;
+            parentNoShow = false;
 
             LockVisitDayRange(con, trans, logId);
             if (!LockVisitParent(con, trans, logId))
@@ -1099,24 +1115,53 @@ namespace AnmolDristi.DAL
                 }
             }
 
-            List<VisitDayLogInfo> days = LockVisitDayLogs(con, trans, logId);
-            if (!ApplyExpiredDayAttendancePolicy(
-                con, trans, logId, days, asOfDate, actor, out daysNoShow, out daysForcedOut))
-                return false;
+            // Once the parent has expired no day of it can still be attended, so today's day
+            // (when inside the expired window) is finalised together with the parent.
+            DateTime lastPolicyDate = parentExpiredOpen && validUpto.HasValue && validUpto.Value.Date >= asOfDate
+                ? validUpto.Value.Date
+                : asOfDate.AddDays(-1);
 
-            bool isSingleDay = string.Equals(scheduleType, "SingleDay", StringComparison.OrdinalIgnoreCase)
-                || days.Count == 1;
-            if (parentExpiredOpen && isSingleDay && days.Count == 1
-                && days[0].IsDayApproved
-                && string.Equals(days[0].VisitStatus, "Scheduled", StringComparison.OrdinalIgnoreCase)
-                && actualInTime.HasValue
-                && !days[0].ActualInTime.HasValue)
+            List<VisitDayLogInfo> days = LockVisitDayLogs(con, trans, logId);
+
+            // Heal runs before the day policy: the policy would otherwise mark this day NoShow
+            // first and the heal's guarded update would miss.
+            // Parent-level attendance (Admin Inline / gate override writes only the parent row):
+            // when the parent has an In and no day has one, carry it to the matching day instead of
+            // marking that day NoShow. Applies to an expired open parent and to an already closed one.
+            bool parentAttendedWithoutDayIn = actualInTime.HasValue
+                && !days.Exists(x => x.ActualInTime.HasValue)
+                && (parentExpiredOpen || actualOutTime.HasValue);
+            VisitDayLogInfo onlyDay = null;
+            if (parentAttendedWithoutDayIn)
             {
-                VisitDayLogInfo onlyDay = days[0];
+                if (days.Count == 1)
+                    onlyDay = days[0];
+                else
+                    onlyDay = days.Find(x => x.VisitDate.Date == actualInTime.Value.Date);
+            }
+
+            if (onlyDay != null
+                && onlyDay.IsDayApproved
+                && string.Equals(onlyDay.VisitStatus, "Scheduled", StringComparison.OrdinalIgnoreCase)
+                && !onlyDay.ActualInTime.HasValue
+                && !onlyDay.ActualOutTime.HasValue)
+            {
                 DateTime dayIn = actualInTime.Value;
-                DateTime dayOut = EndOfDayLocal(dayIn.Date);
-                if (dayOut < dayIn)
-                    dayOut = dayIn;
+                DateTime dayOut;
+                if (actualOutTime.HasValue
+                    && actualOutTime.Value >= dayIn
+                    && actualOutTime.Value.Date == dayIn.Date)
+                {
+                    dayOut = actualOutTime.Value;
+                }
+                else
+                {
+                    dayOut = EndOfDayLocal(dayIn.Date);
+                    if (dayOut > asOf)
+                        dayOut = onlyDay.DayValidUpto < asOf ? onlyDay.DayValidUpto : asOf;
+                    if (dayOut < dayIn)
+                        dayOut = dayIn;
+                }
 
                 using (SqlCommand healCmd = new SqlCommand(@"
                     UPDATE VMS_VisitDayLog
@@ -1140,53 +1185,89 @@ namespace AnmolDristi.DAL
                         return false;
                     daysForcedOut++;
                 }
+
+                days = LockVisitDayLogs(con, trans, logId);
             }
+
+            int policyNoShow;
+            int policyForcedOut;
+            if (!ApplyExpiredDayAttendancePolicy(
+                con, trans, logId, days, lastPolicyDate, asOf, actor, out policyNoShow, out policyForcedOut))
+                return false;
+            daysNoShow += policyNoShow;
+            daysForcedOut += policyForcedOut;
 
             if (!parentExpiredOpen)
                 return true;
 
-            DateTime outTime = actualOutTime ?? validUpto.Value;
-            if (actualInTime.HasValue && outTime < actualInTime.Value)
-                outTime = actualInTime.Value;
+            // Re-read after the day policy so the parent agrees with the final day rows.
+            days = LockVisitDayLogs(con, trans, logId);
+
+            bool attended = actualInTime.HasValue;
+            DateTime? latestDayOut = null;
+            foreach (VisitDayLogInfo day in days)
+            {
+                if (day.ActualInTime.HasValue)
+                    attended = true;
+                if (day.IsDayApproved && day.ActualOutTime.HasValue
+                    && (!latestDayOut.HasValue || day.ActualOutTime.Value > latestDayOut.Value))
+                    latestDayOut = day.ActualOutTime.Value;
+            }
+
+            string newStatus = attended ? "Checked-Out" : "NoShow";
+            DateTime? outTime = null;
+            if (attended)
+            {
+                outTime = latestDayOut ?? actualOutTime ?? validUpto.Value;
+                if (actualInTime.HasValue && outTime.Value < actualInTime.Value)
+                    outTime = actualInTime.Value;
+            }
 
             string auditTrail = string.Format(
                 CultureInfo.InvariantCulture,
-                " | [NIGHTLY_BACKFLUSH {0}->{1:dd-MMM HH:mm} by {2}]",
+                " | [NIGHTLY_BACKFLUSH {0}->{1}{2} run {3:dd-MMM-yyyy HH:mm} by {4}]",
                 visitStatus,
-                outTime,
-                actor);
+                newStatus,
+                outTime.HasValue ? " Out " + outTime.Value.ToString("dd-MMM HH:mm", CultureInfo.InvariantCulture) : string.Empty,
+                asOf,
+                triggeredBy);
 
             using (SqlCommand parentCmd = new SqlCommand(@"
                 UPDATE VMS_VisitLog
-                SET VisitStatus = 'Checked-Out',
+                SET VisitStatus = @NewStatus,
                     ActualOutTime = @OutTime,
                     CheckedOutBy = @Actor,
-                    ApprovalRemarks = LEFT(ISNULL(ApprovalRemarks, '') + @AuditTrail, 250)
+                    ApprovalRemarks = ISNULL(ApprovalRemarks, '') + @AuditTrail
                 WHERE LogID = @LogID
                   AND ApprovalStatus = 'Approved'
                   AND VisitStatus IN ('Scheduled', 'Checked-In')
                   AND ValidUpto IS NOT NULL
                   AND ValidUpto < @AsOf", con, trans))
             {
-                parentCmd.Parameters.AddWithValue("@OutTime", outTime);
+                parentCmd.Parameters.AddWithValue("@NewStatus", newStatus);
+                parentCmd.Parameters.AddWithValue("@OutTime", outTime.HasValue ? (object)outTime.Value : DBNull.Value);
                 parentCmd.Parameters.AddWithValue("@Actor", actor);
                 parentCmd.Parameters.AddWithValue("@AuditTrail", auditTrail);
                 parentCmd.Parameters.AddWithValue("@LogID", logId);
                 parentCmd.Parameters.AddWithValue("@AsOf", asOf);
                 parentClosed = parentCmd.ExecuteNonQuery() == 1;
+                parentNoShow = parentClosed && !attended;
                 return parentClosed;
             }
         }
 
         /// <summary>
-        /// Past approved days: In present → Out at 23:59; neither In nor Out → NoShow.
+        /// Approved days up to <paramref name="lastPolicyDate"/>: In present → Out at 23:59
+        /// (or the day's ValidUpto when 23:59 is still ahead of <paramref name="asOf"/>);
+        /// neither In nor Out → NoShow.
         /// </summary>
         private static bool ApplyExpiredDayAttendancePolicy(
             SqlConnection con,
             SqlTransaction trans,
             int logId,
             List<VisitDayLogInfo> days,
-            DateTime asOfDate,
+            DateTime lastPolicyDate,
+            DateTime asOf,
             string actor,
             out int daysNoShow,
             out int daysForcedOut)
@@ -1199,7 +1280,7 @@ namespace AnmolDristi.DAL
             for (int i = 0; i < days.Count; i++)
             {
                 VisitDayLogInfo day = days[i];
-                if (!day.IsDayApproved || day.VisitDate.Date >= asOfDate)
+                if (!day.IsDayApproved || day.VisitDate.Date > lastPolicyDate.Date)
                     continue;
 
                 string status = string.IsNullOrWhiteSpace(day.VisitStatus) ? "Scheduled" : day.VisitStatus.Trim();
@@ -1209,6 +1290,8 @@ namespace AnmolDristi.DAL
                         || string.Equals(status, "Checked-In", StringComparison.OrdinalIgnoreCase)))
                 {
                     DateTime dayOut = EndOfDayLocal(day.VisitDate.Date);
+                    if (dayOut > asOf)
+                        dayOut = day.DayValidUpto < asOf ? day.DayValidUpto : asOf;
                     if (dayOut < day.ActualInTime.Value)
                         dayOut = day.ActualInTime.Value;
 
@@ -1230,6 +1313,23 @@ namespace AnmolDristi.DAL
                         if (dayCmd.ExecuteNonQuery() != 1)
                             return false;
                         daysForcedOut++;
+                    }
+
+                    // Reception View reads attendance history first; leave no cycle open for a closed day.
+                    using (SqlCommand historyCmd = new SqlCommand(@"
+                        IF OBJECT_ID('dbo.VMS_VisitAttendanceHistory', 'U') IS NOT NULL
+                        BEGIN
+                            UPDATE dbo.VMS_VisitAttendanceHistory
+                            SET CheckOutTime = CASE WHEN CheckInTime > @OutTime THEN CheckInTime ELSE @OutTime END
+                            WHERE DayLogID = @DayLogID
+                              AND LogID = @LogID
+                              AND CheckOutTime IS NULL
+                        END", con, trans))
+                    {
+                        historyCmd.Parameters.AddWithValue("@OutTime", dayOut);
+                        historyCmd.Parameters.AddWithValue("@DayLogID", day.DayLogId);
+                        historyCmd.Parameters.AddWithValue("@LogID", logId);
+                        historyCmd.ExecuteNonQuery();
                     }
                     continue;
                 }

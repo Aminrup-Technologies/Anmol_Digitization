@@ -130,9 +130,15 @@ namespace AnmolDristi
                     h.LogID,
                     CAST(h.CheckInTime AS date) AS AttendanceDate,
                     h.CheckInTime AS ActualInTime,
-                    h.CheckOutTime AS ActualOutTime,
-                    CASE WHEN h.CheckOutTime IS NULL THEN 'Active' ELSE 'Checked-Out' END AS CycleStatus
+                    ISNULL(h.CheckOutTime,
+                           CASE WHEN hd.VisitStatus IN ('Checked-Out', 'NoShow') THEN hd.ActualOutTime END) AS ActualOutTime,
+                    CASE
+                        WHEN h.CheckOutTime IS NOT NULL THEN 'Checked-Out'
+                        WHEN hd.VisitStatus IN ('Checked-Out', 'NoShow') THEN 'Checked-Out'
+                        ELSE 'Active'
+                    END AS CycleStatus
                 FROM VMS_VisitAttendanceHistory h
+                LEFT JOIN VMS_VisitDayLog hd ON hd.DayLogID = h.DayLogID
                 WHERE CAST(h.CheckInTime AS date) >= @FromDate
                   AND CAST(h.CheckInTime AS date) <= @ToDate
 
@@ -158,19 +164,28 @@ namespace AnmolDristi
 
                 UNION ALL
 
+                -- Visits with no day-level In and no attendance history: legacy / admin parent-only
+                -- attendance, never-attended (NoShow, or closed by the pre-fix backflush), pending,
+                -- scheduled, cancelled and rejected. The status filter below decides what is shown.
                 SELECT
                     v2.LogID,
-                    CAST(ISNULL(v2.ValidFrom, ISNULL(v2.RequestedValidFrom, v2.CreatedDate)) AS date) AS AttendanceDate,
-                    CAST(NULL AS datetime) AS ActualInTime,
-                    CAST(NULL AS datetime) AS ActualOutTime,
-                    ISNULL(v2.VisitStatus, 'Scheduled') AS CycleStatus
+                    pd.AttendanceDate,
+                    v2.ActualInTime,
+                    v2.ActualOutTime,
+                    CASE
+                        WHEN v2.ActualInTime IS NOT NULL AND v2.ActualOutTime IS NULL
+                             AND ISNULL(v2.VisitStatus, '') = 'Checked-In' THEN 'Active'
+                        WHEN v2.ActualInTime IS NOT NULL THEN 'Checked-Out'
+                        WHEN ISNULL(v2.ApprovalStatus, '') = 'Approved'
+                             AND ISNULL(v2.VisitStatus, '') IN ('Checked-Out', 'Checked-In', 'NoShow') THEN 'NoShow'
+                        ELSE ISNULL(v2.VisitStatus, 'Scheduled')
+                    END AS CycleStatus
                 FROM VMS_VisitLog v2
-                WHERE CAST(ISNULL(v2.ValidFrom, ISNULL(v2.RequestedValidFrom, v2.CreatedDate)) AS date) >= @FromDate
-                  AND CAST(ISNULL(v2.ValidFrom, ISNULL(v2.RequestedValidFrom, v2.CreatedDate)) AS date) <= @ToDate
-                  AND (
-                        ISNULL(v2.ApprovalStatus, '') = 'Pending'
-                        OR (ISNULL(v2.ApprovalStatus, '') = 'Approved' AND ISNULL(v2.VisitStatus, '') = 'Scheduled')
-                      )
+                CROSS APPLY (
+                    SELECT CAST(ISNULL(v2.ActualInTime, ISNULL(v2.ValidFrom, ISNULL(v2.RequestedValidFrom, v2.CreatedDate))) AS date) AS AttendanceDate
+                ) pd
+                WHERE pd.AttendanceDate >= @FromDate
+                  AND pd.AttendanceDate <= @ToDate
                   AND NOT EXISTS (
                         SELECT 1 FROM VMS_VisitDayLog dx
                         WHERE dx.LogID = v2.LogID AND dx.ActualInTime IS NOT NULL
@@ -208,6 +223,10 @@ namespace AnmolDristi
                 {
                     query += " AND ISNULL(src.CycleStatus, '') = 'Scheduled' ";
                 }
+                else if (ddlStatus.SelectedValue == "NoShow")
+                {
+                    query += " AND src.CycleStatus = 'NoShow' ";
+                }
                 else if (ddlStatus.SelectedValue != "All")
                 {
                     query += " AND ISNULL(v.VisitStatus, '') = @Status ";
@@ -221,7 +240,8 @@ namespace AnmolDristi
                     cmd.Parameters.AddWithValue("@ToDate", toDate);
 
                     if (ddlBranch.SelectedValue != "0") cmd.Parameters.AddWithValue("@BranchID", ddlBranch.SelectedValue);
-                    if (ddlStatus.SelectedValue != "ActiveDefault" && ddlStatus.SelectedValue != "Cancelled" && ddlStatus.SelectedValue != "All")
+                    if (ddlStatus.SelectedValue != "ActiveDefault" && ddlStatus.SelectedValue != "Cancelled" && ddlStatus.SelectedValue != "All"
+                        && ddlStatus.SelectedValue != "NoShow")
                     {
                         cmd.Parameters.AddWithValue("@Status", ddlStatus.SelectedValue);
                     }
@@ -271,6 +291,14 @@ namespace AnmolDristi
                   AND NOT EXISTS (
                         SELECT 1 FROM VMS_VisitAttendanceHistory hx WHERE hx.DayLogID = d.DayLogID
                   )
+                UNION ALL
+                SELECT v2.LogID, CAST(v2.ActualInTime AS date) AS AttendanceDate
+                FROM VMS_VisitLog v2
+                WHERE v2.ActualInTime IS NOT NULL
+                  AND CAST(v2.ActualInTime AS date) >= @FromDate
+                  AND CAST(v2.ActualInTime AS date) <= @ToDate
+                  AND NOT EXISTS (SELECT 1 FROM VMS_VisitDayLog dx WHERE dx.LogID = v2.LogID AND dx.ActualInTime IS NOT NULL)
+                  AND NOT EXISTS (SELECT 1 FROM VMS_VisitAttendanceHistory hx WHERE hx.LogID = v2.LogID)
             ) src
             INNER JOIN VMS_VisitLog v ON v.LogID = src.LogID
             WHERE 1 = 1 ";
@@ -579,6 +607,8 @@ ORDER BY CreatedOn DESC";
                 return "vms-status-out";
             if (string.Equals(status, "Scheduled", StringComparison.OrdinalIgnoreCase))
                 return "vms-status-scheduled";
+            if (string.Equals(status, "NoShow", StringComparison.OrdinalIgnoreCase))
+                return "vms-status-noshow";
             return string.Empty;
         }
 
