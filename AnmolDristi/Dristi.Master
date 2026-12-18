@@ -922,6 +922,245 @@
                 });
             </script>
 
+            <%-- Announcements & Surveys modal (AnnouncementHandler.ashx) --%>
+            <style type="text/css">
+                #annModal .ann-body { white-space: pre-wrap; word-wrap: break-word; color: #2A3F54; }
+                #annModal .ann-meta { font-size: 11px; color: #73879C; }
+                #annModal .ann-question { margin-top: 14px; padding-top: 10px; border-top: 1px solid #eee; }
+                #annModal .ann-question label.ann-q-text { font-weight: 600; display: block; margin-bottom: 6px; }
+                #annModal .ann-required { color: #d9534f; }
+                #annModal .ann-choice { display: block; font-weight: normal; margin: 2px 0; cursor: pointer; }
+                #annModal .ann-choice input { margin-right: 6px; }
+                #annModal .ann-rating button { min-width: 38px; margin-right: 4px; }
+                #annModal .ann-error { display: none; }
+            </style>
+
+            <div class="modal fade" id="annModal" tabindex="-1" role="dialog" aria-labelledby="annTitle" aria-hidden="true" data-backdrop="static" data-keyboard="false">
+                <div class="modal-dialog modal-lg" role="document">
+                    <div class="modal-content">
+                        <div class="modal-header" style="background: #2A3F54; color: #fff;">
+                            <h4 class="modal-title" id="annTitle"></h4>
+                            <span id="annBadge" class="badge" style="margin-left: 8px;"></span>
+                        </div>
+                        <div class="modal-body">
+                            <div class="ann-meta" id="annMeta"></div>
+                            <div class="ann-body" id="annBody" style="margin-top: 8px;"></div>
+                            <div id="annQuestions"></div>
+                            <div class="alert alert-danger ann-error" id="annError" role="alert" style="margin-top: 12px;"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <span class="ann-meta mr-auto" id="annPending"></span>
+                            <button type="button" class="btn btn-default btn-sm" id="annSnooze">Remind me later</button>
+                            <button type="button" class="btn btn-success btn-sm" id="annPrimary"></button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <script type="text/javascript">
+                (function () {
+                    var enabled = <%= (Session["USERID"] != null && !IsAnonymousAccessPage()) ? "true" : "false" %>;
+                    if (!enabled || !window.fetch) return;
+
+                    var URL = '<%= ResolveUrl("~/AnnouncementHandler.ashx") %>';
+                    var POLL_MS = 60 * 1000;
+                    var current = null;
+                    var busy = false;
+                    var modalOpen = false;
+
+                    function $id(id) { return document.getElementById(id); }
+
+                    function el(tag, attrs, text) {
+                        var node = document.createElement(tag);
+                        if (attrs) for (var k in attrs) { if (attrs.hasOwnProperty(k)) node.setAttribute(k, attrs[k]); }
+                        if (text !== undefined && text !== null) node.textContent = text;
+                        return node;
+                    }
+
+                    function showError(message) {
+                        var box = $id('annError');
+                        box.textContent = message || '';
+                        box.style.display = message ? 'block' : 'none';
+                    }
+
+                    function post(action, payload) {
+                        return fetch(URL + '?action=' + action, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: { 'Content-Type': 'application/json; charset=utf-8', 'X-Requested-With': 'XMLHttpRequest' },
+                            body: JSON.stringify(payload)
+                        }).then(function (res) { return res.json(); });
+                    }
+
+                    function renderQuestion(q, index) {
+                        var wrap = el('div', { 'class': 'ann-question', 'data-qid': q.id, 'data-qtype': q.type, 'data-required': q.required ? '1' : '0' });
+                        var label = el('label', { 'class': 'ann-q-text' }, (index + 1) + '. ' + q.text + ' ');
+                        if (q.required) label.appendChild(el('span', { 'class': 'ann-required', title: 'Required' }, '*'));
+                        wrap.appendChild(label);
+
+                        if (q.type === 'SINGLE' || q.type === 'MULTI') {
+                            for (var i = 0; i < q.options.length; i++) {
+                                var choice = el('label', { 'class': 'ann-choice' });
+                                var input = el('input', {
+                                    type: q.type === 'SINGLE' ? 'radio' : 'checkbox',
+                                    name: 'annq_' + q.id,
+                                    value: q.options[i].id
+                                });
+                                choice.appendChild(input);
+                                choice.appendChild(document.createTextNode(q.options[i].text));
+                                wrap.appendChild(choice);
+                            }
+                        } else if (q.type === 'RATING') {
+                            var group = el('div', { 'class': 'ann-rating btn-group', role: 'group' });
+                            for (var r = 1; r <= 5; r++) {
+                                var btn = el('button', { type: 'button', 'class': 'btn btn-outline-secondary btn-sm', 'data-value': r }, String(r));
+                                btn.addEventListener('click', function () {
+                                    var siblings = this.parentNode.querySelectorAll('button');
+                                    for (var s = 0; s < siblings.length; s++) {
+                                        siblings[s].classList.remove('btn-primary');
+                                        siblings[s].classList.add('btn-outline-secondary');
+                                    }
+                                    this.classList.remove('btn-outline-secondary');
+                                    this.classList.add('btn-primary');
+                                    this.parentNode.setAttribute('data-selected', this.getAttribute('data-value'));
+                                });
+                                group.appendChild(btn);
+                            }
+                            wrap.appendChild(group);
+                            wrap.appendChild(el('div', { 'class': 'ann-meta', style: 'margin-top:4px;' }, '1 = Poor, 5 = Excellent'));
+                        } else {
+                            wrap.appendChild(el('textarea', { 'class': 'form-control', rows: '3', maxlength: '2000' }));
+                        }
+                        return wrap;
+                    }
+
+                    function collectAnswers() {
+                        var blocks = $id('annQuestions').querySelectorAll('.ann-question');
+                        var answers = [];
+                        for (var i = 0; i < blocks.length; i++) {
+                            var b = blocks[i];
+                            var qid = parseInt(b.getAttribute('data-qid'), 10);
+                            var type = b.getAttribute('data-qtype');
+                            var required = b.getAttribute('data-required') === '1';
+                            var answer = { questionId: qid, optionIds: [], rating: null, text: null };
+                            var answered = false;
+
+                            if (type === 'SINGLE' || type === 'MULTI') {
+                                var checked = b.querySelectorAll('input:checked');
+                                for (var c = 0; c < checked.length; c++) answer.optionIds.push(parseInt(checked[c].value, 10));
+                                answered = answer.optionIds.length > 0;
+                            } else if (type === 'RATING') {
+                                var sel = b.querySelector('.ann-rating').getAttribute('data-selected');
+                                if (sel) { answer.rating = parseInt(sel, 10); answered = true; }
+                            } else {
+                                var txt = b.querySelector('textarea').value.trim();
+                                answer.text = txt;
+                                answered = txt.length > 0;
+                            }
+
+                            if (required && !answered) {
+                                return { error: 'Please answer question ' + (i + 1) + '.' };
+                            }
+                            answers.push(answer);
+                        }
+                        return { answers: answers };
+                    }
+
+                    function render(item, pendingCount) {
+                        current = item;
+                        showError('');
+                        $id('annTitle').textContent = item.title;
+
+                        var badge = $id('annBadge');
+                        badge.textContent = item.type === 'SURVEY' ? 'Survey' : 'Announcement';
+                        badge.className = 'badge ' + (item.type === 'SURVEY' ? 'badge-info' : 'badge-warning');
+
+                        $id('annMeta').textContent = 'From ' + item.from + ' \u00b7 ' + item.postedOn + (item.mandatory ? ' \u00b7 Action required' : '');
+                        $id('annBody').textContent = item.body || '';
+
+                        var container = $id('annQuestions');
+                        while (container.firstChild) container.removeChild(container.firstChild);
+                        if (item.type === 'SURVEY') {
+                            for (var i = 0; i < item.questions.length; i++) container.appendChild(renderQuestion(item.questions[i], i));
+                        }
+
+                        $id('annPrimary').textContent = item.type === 'SURVEY' ? 'Submit' : 'Acknowledge';
+                        $id('annSnooze').style.display = item.mandatory ? 'none' : '';
+                        $id('annPending').textContent = pendingCount > 1 ? (pendingCount - 1) + ' more waiting' : '';
+
+                        if (!modalOpen) {
+                            modalOpen = true;
+                            window.jQuery('#annModal').modal('show');
+                        }
+                    }
+
+                    function closeModal() {
+                        current = null;
+                        modalOpen = false;
+                        window.jQuery('#annModal').modal('hide');
+                    }
+
+                    function checkPending() {
+                        if (busy || modalOpen || document.hidden || window.__signingOut) return;
+                        busy = true;
+                        fetch(URL + '?action=pending', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
+                            .then(function (res) { return res.ok ? res.json() : null; })
+                            .then(function (data) {
+                                if (data && data.ok && data.item) render(data.item, data.pendingCount);
+                            })
+                            .catch(function () { })
+                            .then(function () { busy = false; });
+                    }
+
+                    function act(action, payload) {
+                        if (busy || !current) return;
+                        busy = true;
+                        var primary = $id('annPrimary');
+                        primary.disabled = true;
+                        post(action, payload)
+                            .then(function (data) {
+                                if (data && data.ok) {
+                                    closeModal();
+                                    busy = false;
+                                    setTimeout(checkPending, 600);
+                                } else {
+                                    showError((data && data.msg) || 'Could not save. Please try again.');
+                                    busy = false;
+                                }
+                            })
+                            .catch(function () {
+                                showError('Network error. Please try again.');
+                                busy = false;
+                            })
+                            .then(function () { primary.disabled = false; });
+                    }
+
+                    $id('annPrimary').addEventListener('click', function () {
+                        if (!current) return;
+                        if (current.type === 'SURVEY') {
+                            var collected = collectAnswers();
+                            if (collected.error) { showError(collected.error); return; }
+                            act('submit', { id: current.id, answers: collected.answers });
+                        } else {
+                            act('ack', { id: current.id });
+                        }
+                    });
+
+                    $id('annSnooze').addEventListener('click', function () {
+                        if (current && !current.mandatory) act('snooze', { id: current.id });
+                    });
+
+                    document.addEventListener('visibilitychange', function () {
+                        if (!document.hidden) checkPending();
+                    });
+
+                    window.jQuery(function () {
+                        setTimeout(checkPending, 1500);
+                        setInterval(checkPending, POLL_MS);
+                    });
+                })();
+            </script>
+
         </form>
     </div>
 </body>

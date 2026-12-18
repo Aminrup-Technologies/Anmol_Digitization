@@ -97,6 +97,9 @@
                                 <span class="badge bg-green">OK<asp:Label ID="Label20" runat="server" Text="0" Visible="false"></asp:Label></span>
                                 <i class="fa fa-edit"></i>Access
                             </a>
+                            <a class="btn btn-app" href="AnnouncementList.aspx" id="btn_Announcements" runat="server" visible="false">
+                                <i class="fa fa-bullhorn"></i>Announcements
+                            </a>
                         </div>
                     </div>
                 </div>

@@ -65,6 +65,7 @@ namespace AnmolDristi
             LockControl(btn_ManageUser, "btn_ManageUser", permittedControls);
             LockControl(btn_UserRoles, "btn_UserRoles", permittedControls);
             LockControl(btn_UserAccess, "btn_UserAccess", permittedControls);
+            btn_Announcements.Visible = HasPermission(AnmolDristi.DAL.AnnouncementRepository.ManagePermission);
 
             LockControl(btn_ProdPlants, "btn_ProdPlants", permittedControls);
             LockControl(btn_ProdLines, "btn_ProdLines", permittedControls);

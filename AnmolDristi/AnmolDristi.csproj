@@ -220,6 +220,9 @@
     <Content Include="aata_maida_frmctrl.aspx" />
     <Content Include="Aata_Maida_Submitter.aspx" />
     <Content Include="AccessDenied.aspx" />
+    <Content Include="AnnouncementCompose.aspx" />
+    <Content Include="AnnouncementList.aspx" />
+    <Content Include="AnnouncementResults.aspx" />
     <Content Include="AddMachine.aspx" />
     <Content Include="add_branch.aspx" />
     <Content Include="add_brandtypes.aspx" />
@@ -444,6 +447,7 @@
     <Content Include="webdetails.aspx" />
     <Content Include="WebsiteCredentialsView.aspx" />
     <Content Include="LogoutHandler.ashx" />
+    <Content Include="AnnouncementHandler.ashx" />
     <Content Include="DownloadExpense.ashx" />
     <None Include="NLog.xsd">
       <SubType>Designer</SubType>
@@ -529,6 +533,30 @@
     </Compile>
     <Compile Include="AccessDenied.aspx.designer.cs">
       <DependentUpon>AccessDenied.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="AnnouncementCompose.aspx.cs">
+      <DependentUpon>AnnouncementCompose.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="AnnouncementCompose.aspx.designer.cs">
+      <DependentUpon>AnnouncementCompose.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="AnnouncementHandler.ashx.cs">
+      <DependentUpon>AnnouncementHandler.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="AnnouncementList.aspx.cs">
+      <DependentUpon>AnnouncementList.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="AnnouncementList.aspx.designer.cs">
+      <DependentUpon>AnnouncementList.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="AnnouncementResults.aspx.cs">
+      <DependentUpon>AnnouncementResults.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="AnnouncementResults.aspx.designer.cs">
+      <DependentUpon>AnnouncementResults.aspx</DependentUpon>
     </Compile>
     <Compile Include="AddMachine.aspx.cs">
       <DependentUpon>AddMachine.aspx</DependentUpon>
@@ -1593,6 +1621,7 @@
     <Compile Include="DAL\VmsAdminNotificationRepository.cs" />
     <Compile Include="DAL\EmployeeLookupRepository.cs" />
     <Compile Include="DAL\VmsVisitorEmailCard.cs" />
+    <Compile Include="DAL\AnnouncementRepository.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestType.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestTypeTaxonomyAvailability.cs" />
     <Compile Include="ITSM\DAL\Entities\Category.cs" />
