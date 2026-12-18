@@ -1,5 +1,6 @@
 ﻿<%@ Page Title="Visitor Login" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_SelfLogin.aspx.cs" Inherits="AnmolDristi.VMS_SelfLogin" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
         .mobile-card {
@@ -35,6 +36,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col" role="main" style="background-color: #f7f7f7; min-height: 100vh;">
         <div class="row">
             <div class="col-md-4 col-md-offset-4 col-sm-6 col-sm-offset-3 col-xs-12">

@@ -1,5 +1,7 @@
 ﻿<%@ Page Language="C#" AutoEventWireup="true" CodeBehind="VMS_HostQuickLogin.aspx.cs" Inherits="AnmolDristi.VMS_HostQuickLogin" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
+
 <!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head runat="server">
@@ -41,6 +43,7 @@
 </head>
 <body>
     <form id="form1" runat="server">
+        <vms:Processing runat="server" ShowUntilLoaded="true" />
         <div class="card">
             <h2 style="color:#333; margin-top:0;">Visitor Request</h2>
             <hr style="border: 0; border-top: 1px solid #eee; margin-bottom: 20px;" />

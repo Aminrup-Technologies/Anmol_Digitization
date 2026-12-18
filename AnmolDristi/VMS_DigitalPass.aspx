@@ -1,5 +1,7 @@
 ﻿<%@ Page Language="C#" AutoEventWireup="true" CodeBehind="VMS_DigitalPass.aspx.cs" Inherits="AnmolDristi.VMS_DigitalPass" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
+
 <!DOCTYPE html>
 <html lang="en">
 <head runat="server">
@@ -44,6 +46,7 @@
 </head>
 <body>
     <form id="form1" runat="server">
+        <vms:Processing runat="server" ShowUntilLoaded="true" />
         <div class="container pass-container">
             
             <asp:Panel ID="pnlError" runat="server" Visible="false" CssClass="alert alert-danger text-center">

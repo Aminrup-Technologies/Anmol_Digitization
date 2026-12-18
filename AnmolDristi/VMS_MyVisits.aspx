@@ -1,5 +1,6 @@
 ﻿<%@ Page Title="My Visits" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_MyVisits.aspx.cs" Inherits="AnmolDristi.VMS_MyVisits" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
         .visit-card {
@@ -163,6 +164,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col" role="main" style="background-color: #f7f7f7; min-height: 100vh;">
         <div class="row">
             <div class="col-md-6 col-md-offset-3 col-sm-8 col-sm-offset-2 col-xs-12" style="margin-top: 20px;">

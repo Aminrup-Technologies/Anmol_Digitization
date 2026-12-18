@@ -1,5 +1,6 @@
 ﻿<%@ Page Title="Visitor Logs & Reports" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_ReceptionistLogs.aspx.cs" Inherits="AnmolDristi.VMS_ReceptionistLogs" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -465,6 +466,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col vms-logs-page" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -503,7 +505,7 @@
                             </div>
                             <div class="vms-actions">
                                 <asp:Button ID="btnSearch" runat="server" Text="Search" CssClass="btn btn-primary" OnClick="btnSearch_Click" />
-                                <asp:Button ID="btnExport" runat="server" Text="Export Excel" CssClass="btn btn-success" OnClick="btnExport_Click" />
+                                <asp:Button ID="btnExport" runat="server" Text="Export Excel" CssClass="btn btn-success" OnClick="btnExport_Click" data-vms-download="true" />
                             </div>
                         </div>
 

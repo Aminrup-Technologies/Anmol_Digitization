@@ -1,5 +1,7 @@
 ﻿<%@ Page Title="Organization Details" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_OrganizationDetails.aspx.cs" Inherits="AnmolDristi.VMS_OrganizationDetails" ValidateRequest="false" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
         .required {
@@ -30,6 +32,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -57,7 +60,7 @@
 
                                         <asp:TemplateField HeaderText="Reception Kiosk">
                                             <ItemTemplate>
-                                                <asp:LinkButton ID="btnGenerateQR" runat="server" CommandName="GenerateQR"
+                                                <asp:LinkButton ID="btnGenerateQR" runat="server" CommandName="GenerateQR" data-vms-download="true"
                                                     CommandArgument='<%# Eval("Branch_ID") + "|" + Eval("AliasName") + "|" + Eval("FullAddress") + "|" + Eval("Branch_Description") %>'
                                                     CssClass="btn btn-danger btn-xs"><i class="fa fa-file-pdf-o"></i> Visitor QR
                                                 </asp:LinkButton>
@@ -66,7 +69,7 @@
 
                                         <asp:TemplateField HeaderText="Security Gate">
                                             <ItemTemplate>
-                                                <asp:LinkButton ID="btnGenerateGateQR" runat="server" CommandName="GenerateGateQR"
+                                                <asp:LinkButton ID="btnGenerateGateQR" runat="server" CommandName="GenerateGateQR" data-vms-download="true"
                                                     CommandArgument='<%# Eval("Branch_ID") + "|" + Eval("AliasName") + "|" + Eval("FullAddress") + "|" + Eval("Branch_Description") %>'
                                                     CssClass="btn btn-warning btn-xs"><i class="fa fa-qrcode"></i> Gate QR
                                                 </asp:LinkButton>
@@ -90,6 +93,9 @@
                                     </li>
                                     <li role="presentation">
                                         <a href="#tab_hosts_comms" id="hosts-comms-tab" role="tab" data-toggle="tab" aria-expanded="false">Hosts &amp; Communications</a>
+                                    </li>
+                                    <li role="presentation">
+                                        <a href="#tab_branch_contacts" id="branch-contacts-tab" role="tab" data-toggle="tab" aria-expanded="false">Branch Contacts</a>
                                     </li>
                                     <li role="presentation">
                                         <a href="#tab_office_timings" id="office-timings-tab" role="tab" data-toggle="tab" aria-expanded="false">Office Timings</a>
@@ -144,16 +150,8 @@
                                             <div class="form-group">
                                                 <label class="control-label col-md-3 col-sm-3 col-xs-12">Pre-configured Default Hosts</label>
                                                 <div class="col-md-6 col-sm-6 col-xs-12">
-                                                    <asp:TextBox ID="txtPreconfiguredHosts" runat="server" CssClass="form-control" placeholder="e.g. AIL0102, AIL0405"></asp:TextBox>
-                                                    <span class="help-block">Enter comma-separated Employee Codes for default branch hosts</span>
-                                                </div>
-                                            </div>
-
-                                            <div class="form-group">
-                                                <label class="control-label col-md-3 col-sm-3 col-xs-12">Escalation Email Addresses</label>
-                                                <div class="col-md-6 col-sm-6 col-xs-12">
-                                                    <asp:TextBox ID="txtEscalationEmails" runat="server" CssClass="form-control" TextMode="MultiLine" Rows="2" placeholder="e.g. plant.hr@anmolindustries.com, security.head@anmolindustries.com"></asp:TextBox>
-                                                    <span class="help-block">Enter comma-separated Email Addresses to be CC'd on all branch visit requests</span>
+                                                    <uc:EmployeePicker ID="pickPreconfiguredHosts" runat="server" Multiple="true" ActiveOnly="true" Placeholder="Search active employees by name or code" />
+                                                    <span class="help-block">Type at least 2 characters of a name or employee code and pick one or more default branch hosts. Saved with <strong>Save Details</strong>.</span>
                                                 </div>
                                             </div>
 
@@ -161,6 +159,183 @@
                                                 <label class="control-label col-md-3 col-sm-3 col-xs-12">Escalation Threshold (Minutes)</label>
                                                 <div class="col-md-3 col-sm-3 col-xs-12">
                                                     <asp:TextBox ID="txtEscalationTimeout" runat="server" CssClass="form-control" TextMode="Number" Text="15"></asp:TextBox>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <%-- Tab 2b: Branch Contacts (saved immediately per Add/Remove) --%>
+                                    <div role="tabpanel" class="tab-pane fade" id="tab_branch_contacts" aria-labelledby="branch-contacts-tab">
+                                        <div style="margin-top: 20px;">
+                                            <p class="text-muted">
+                                                <i class="fa fa-info-circle"></i> Tag branch contacts used for manual admin notifications from <strong>Admin Pending &rarr; Notify</strong>. Active <strong>Security</strong> emails also receive CC copies of new visitor requests for this branch. Adding or removing a contact saves immediately.
+                                            </p>
+
+                                            <asp:Panel ID="pnlContactsTableMissing" runat="server" Visible="false" CssClass="alert alert-warning">
+                                                <i class="fa fa-exclamation-triangle"></i> <strong>Database deployment pending:</strong> <code>dbo.VMS_BranchContacts</code> is not yet created in this database. Run the approved deployment script before adding contacts.
+                                            </asp:Panel>
+
+                                            <asp:Label ID="lblContactMsg" runat="server" Font-Bold="true" Style="display: block; margin-bottom: 12px;"></asp:Label>
+
+                                            <div class="row">
+                                                <%-- Factory Manager --%>
+                                                <div class="col-md-6 col-sm-12 col-xs-12">
+                                                    <div class="x_panel">
+                                                        <div class="x_title">
+                                                            <h2><i class="fa fa-industry"></i> Factory Manager <small>Employee Code</small></h2>
+                                                            <div class="clearfix"></div>
+                                                        </div>
+                                                        <div class="x_content">
+                                                            <div class="row" style="margin-bottom: 10px;">
+                                                                <div class="col-xs-9" style="padding-right: 4px;">
+                                                                    <uc:EmployeePicker ID="pickFactoryManager" runat="server" ActiveOnly="true" RequireEmail="true" Placeholder="Search by name or employee code" />
+                                                                </div>
+                                                                <div class="col-xs-3" style="padding-left: 4px;">
+                                                                    <asp:LinkButton ID="btnAddFactoryManager" runat="server" CssClass="btn btn-success btn-block" OnClick="btnAddFactoryManager_Click"><i class="fa fa-plus"></i> Add</asp:LinkButton>
+                                                                </div>
+                                                            </div>
+                                                            <asp:GridView ID="gvFactoryManagers" runat="server" AutoGenerateColumns="False" CssClass="table table-striped table-bordered table-condensed"
+                                                                OnRowCommand="gvBranchContacts_RowCommand" EmptyDataText="No Factory Manager tagged for this branch.">
+                                                                <Columns>
+                                                                    <asp:BoundField DataField="EmployeeCode" HeaderText="Emp Code" />
+                                                                    <asp:BoundField DataField="EmployeeName" HeaderText="Name" NullDisplayText="(Not Found)" />
+                                                                    <asp:BoundField DataField="Email" HeaderText="Email" NullDisplayText="(No Email)" />
+                                                                    <asp:TemplateField HeaderText="Status" ItemStyle-Width="90px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <span class='<%# Convert.ToBoolean(Eval("IsDeliverable")) ? "label label-success" : "label label-warning" %>'>
+                                                                                <%# Convert.ToBoolean(Eval("IsDeliverable")) ? "Active" : "Unavailable" %>
+                                                                            </span>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                    <asp:TemplateField HeaderText="Action" ItemStyle-Width="75px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <asp:LinkButton ID="btnRemoveContact" runat="server" CommandName="RemoveContact" CommandArgument='<%# Eval("ContactId") %>'
+                                                                                CssClass="btn btn-danger btn-xs" OnClientClick="return confirm('Remove this Factory Manager contact?');"><i class="fa fa-times"></i></asp:LinkButton>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                </Columns>
+                                                            </asp:GridView>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <%-- HR Head --%>
+                                                <div class="col-md-6 col-sm-12 col-xs-12">
+                                                    <div class="x_panel">
+                                                        <div class="x_title">
+                                                            <h2><i class="fa fa-users"></i> HR Head <small>Employee Code</small></h2>
+                                                            <div class="clearfix"></div>
+                                                        </div>
+                                                        <div class="x_content">
+                                                            <div class="row" style="margin-bottom: 10px;">
+                                                                <div class="col-xs-9" style="padding-right: 4px;">
+                                                                    <uc:EmployeePicker ID="pickHrHead" runat="server" ActiveOnly="true" RequireEmail="true" Placeholder="Search by name or employee code" />
+                                                                </div>
+                                                                <div class="col-xs-3" style="padding-left: 4px;">
+                                                                    <asp:LinkButton ID="btnAddHrHead" runat="server" CssClass="btn btn-success btn-block" OnClick="btnAddHrHead_Click"><i class="fa fa-plus"></i> Add</asp:LinkButton>
+                                                                </div>
+                                                            </div>
+                                                            <asp:GridView ID="gvHrHeads" runat="server" AutoGenerateColumns="False" CssClass="table table-striped table-bordered table-condensed"
+                                                                OnRowCommand="gvBranchContacts_RowCommand" EmptyDataText="No HR Head tagged for this branch.">
+                                                                <Columns>
+                                                                    <asp:BoundField DataField="EmployeeCode" HeaderText="Emp Code" />
+                                                                    <asp:BoundField DataField="EmployeeName" HeaderText="Name" NullDisplayText="(Not Found)" />
+                                                                    <asp:BoundField DataField="Email" HeaderText="Email" NullDisplayText="(No Email)" />
+                                                                    <asp:TemplateField HeaderText="Status" ItemStyle-Width="90px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <span class='<%# Convert.ToBoolean(Eval("IsDeliverable")) ? "label label-success" : "label label-warning" %>'>
+                                                                                <%# Convert.ToBoolean(Eval("IsDeliverable")) ? "Active" : "Unavailable" %>
+                                                                            </span>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                    <asp:TemplateField HeaderText="Action" ItemStyle-Width="75px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <asp:LinkButton ID="btnRemoveContact" runat="server" CommandName="RemoveContact" CommandArgument='<%# Eval("ContactId") %>'
+                                                                                CssClass="btn btn-danger btn-xs" OnClientClick="return confirm('Remove this HR Head contact?');"><i class="fa fa-times"></i></asp:LinkButton>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                </Columns>
+                                                            </asp:GridView>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div class="row">
+                                                <%-- Receptionists --%>
+                                                <div class="col-md-6 col-sm-12 col-xs-12">
+                                                    <div class="x_panel">
+                                                        <div class="x_title">
+                                                            <h2><i class="fa fa-desktop"></i> Receptionists <small>Employee Code</small></h2>
+                                                            <div class="clearfix"></div>
+                                                        </div>
+                                                        <div class="x_content">
+                                                            <div class="row" style="margin-bottom: 10px;">
+                                                                <div class="col-xs-9" style="padding-right: 4px;">
+                                                                    <uc:EmployeePicker ID="pickReceptionist" runat="server" ActiveOnly="true" RequireEmail="true" Placeholder="Search by name or employee code" />
+                                                                </div>
+                                                                <div class="col-xs-3" style="padding-left: 4px;">
+                                                                    <asp:LinkButton ID="btnAddReceptionist" runat="server" CssClass="btn btn-success btn-block" OnClick="btnAddReceptionist_Click"><i class="fa fa-plus"></i> Add</asp:LinkButton>
+                                                                </div>
+                                                            </div>
+                                                            <asp:GridView ID="gvReceptionists" runat="server" AutoGenerateColumns="False" CssClass="table table-striped table-bordered table-condensed"
+                                                                OnRowCommand="gvBranchContacts_RowCommand" EmptyDataText="No Receptionist tagged for this branch.">
+                                                                <Columns>
+                                                                    <asp:BoundField DataField="EmployeeCode" HeaderText="Emp Code" />
+                                                                    <asp:BoundField DataField="EmployeeName" HeaderText="Name" NullDisplayText="(Not Found)" />
+                                                                    <asp:BoundField DataField="Email" HeaderText="Email" NullDisplayText="(No Email)" />
+                                                                    <asp:TemplateField HeaderText="Status" ItemStyle-Width="90px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <span class='<%# Convert.ToBoolean(Eval("IsDeliverable")) ? "label label-success" : "label label-warning" %>'>
+                                                                                <%# Convert.ToBoolean(Eval("IsDeliverable")) ? "Active" : "Unavailable" %>
+                                                                            </span>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                    <asp:TemplateField HeaderText="Action" ItemStyle-Width="75px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <asp:LinkButton ID="btnRemoveContact" runat="server" CommandName="RemoveContact" CommandArgument='<%# Eval("ContactId") %>'
+                                                                                CssClass="btn btn-danger btn-xs" OnClientClick="return confirm('Remove this Receptionist contact?');"><i class="fa fa-times"></i></asp:LinkButton>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                </Columns>
+                                                            </asp:GridView>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <%-- Security Email Addresses --%>
+                                                <div class="col-md-6 col-sm-12 col-xs-12">
+                                                    <div class="x_panel">
+                                                        <div class="x_title">
+                                                            <h2><i class="fa fa-shield"></i> Security Email Addresses <small>Gate &amp; Visit CC</small></h2>
+                                                            <div class="clearfix"></div>
+                                                        </div>
+                                                        <div class="x_content">
+                                                            <div class="row" style="margin-bottom: 6px;">
+                                                                <div class="col-xs-9" style="padding-right: 4px;">
+                                                                    <uc:EmployeePicker ID="pickSecurity" runat="server" ActiveOnly="true" RequireEmail="true" Placeholder="Search employee by name or code" />
+                                                                </div>
+                                                                <div class="col-xs-3" style="padding-left: 4px;">
+                                                                    <asp:LinkButton ID="btnAddSecurityEmail" runat="server" CssClass="btn btn-success btn-block" OnClick="btnAddSecurityEmail_Click"><i class="fa fa-plus"></i> Add</asp:LinkButton>
+                                                                </div>
+                                                            </div>
+                                                            <asp:TextBox ID="txtAddSecurityEmail" runat="server" CssClass="form-control" MaxLength="200" placeholder="or type a shared gate email, e.g. security.gate@anmolindustries.com" Style="margin-bottom: 4px;"></asp:TextBox>
+                                                            <span class="help-block" style="margin-bottom: 10px;">Pick an employee (their email is saved) <em>or</em> type a shared mailbox, then click Add. Used for manual gate notifications and automatic CC on new visitor registrations at this branch.</span>
+                                                            <asp:GridView ID="gvSecurityContacts" runat="server" AutoGenerateColumns="False" CssClass="table table-striped table-bordered table-condensed"
+                                                                OnRowCommand="gvBranchContacts_RowCommand" EmptyDataText="No Security email configured for this branch.">
+                                                                <Columns>
+                                                                    <asp:BoundField DataField="Email" HeaderText="Email Address" />
+                                                                    <asp:BoundField DataField="CreatedOn" HeaderText="Added On" DataFormatString="{0:dd MMM yyyy}" ItemStyle-Width="110px" />
+                                                                    <asp:TemplateField HeaderText="Action" ItemStyle-Width="75px" ItemStyle-CssClass="text-center">
+                                                                        <ItemTemplate>
+                                                                            <asp:LinkButton ID="btnRemoveContact" runat="server" CommandName="RemoveContact" CommandArgument='<%# Eval("ContactId") %>'
+                                                                                CssClass="btn btn-danger btn-xs" OnClientClick="return confirm('Remove this Security email address?');"><i class="fa fa-times"></i></asp:LinkButton>
+                                                                        </ItemTemplate>
+                                                                    </asp:TemplateField>
+                                                                </Columns>
+                                                            </asp:GridView>
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>

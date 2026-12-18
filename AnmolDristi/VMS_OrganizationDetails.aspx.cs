@@ -7,17 +7,20 @@ using System.Configuration;
 using System.Web.UI.WebControls;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using QRCoder;
 using System.Web.UI;
 using iTextSharp.text;
 using iTextSharp.text.pdf;
 using System.Web;
+using AnmolDristi.DAL;
 
 namespace AnmolDristi
 {
     public partial class VMS_OrganizationDetails : System.Web.UI.Page
     {
         string connStr = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
+        private readonly VmsBranchContactRepository _branchContactRepository = new VmsBranchContactRepository();
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -61,6 +64,7 @@ namespace AnmolDristi
                 pnlList.Visible = false;
                 pnlEdit.Visible = true;
                 lblMsg.Text = "";
+                lblContactMsg.Text = "";
                 LoadOfficeDetails(branchId);
             }
             else if (e.CommandName == "GenerateQR" || e.CommandName == "GenerateGateQR")
@@ -367,7 +371,7 @@ namespace AnmolDristi
 
                 string querySettings = @"
                     SELECT AliasName, FullAddress, VisitorPolicyText, TimeZone,
-                           PreconfiguredHostCodes, EscalationEmailList, EscalationTimeoutMinutes
+                           PreconfiguredHostCodes, EscalationTimeoutMinutes
                     FROM VMS_OfficeSettings
                     WHERE Branch_ID = @BranchID";
                 using (SqlCommand cmd = new SqlCommand(querySettings, con))
@@ -384,12 +388,10 @@ namespace AnmolDristi
                             txtAlias.Text = currentAlias;
                             txtAddress.Text = dt.Rows[0]["FullAddress"].ToString();
                             txtPolicy.Text = dt.Rows[0]["VisitorPolicyText"].ToString();
-                            txtPreconfiguredHosts.Text = dt.Rows[0]["PreconfiguredHostCodes"] != DBNull.Value
-                                ? dt.Rows[0]["PreconfiguredHostCodes"].ToString()
-                                : "";
-                            txtEscalationEmails.Text = dt.Rows[0]["EscalationEmailList"] != DBNull.Value
-                                ? dt.Rows[0]["EscalationEmailList"].ToString()
-                                : "";
+                            pickPreconfiguredHosts.SetSelectedCodes(EmployeeLookupRepository.ParseCodeList(
+                                dt.Rows[0]["PreconfiguredHostCodes"] != DBNull.Value
+                                    ? dt.Rows[0]["PreconfiguredHostCodes"].ToString()
+                                    : ""));
                             txtEscalationTimeout.Text = dt.Rows[0]["EscalationTimeoutMinutes"] != DBNull.Value
                                 ? dt.Rows[0]["EscalationTimeoutMinutes"].ToString()
                                 : "15";
@@ -404,14 +406,14 @@ namespace AnmolDristi
                             txtAlias.Text = "";
                             txtAddress.Text = "";
                             txtPolicy.Text = "1. Suit Up! Wear required Hair Net...\n2. No Smoking or Gutkha...\n3. Stay Alert! Be mindful of moving machinery...";
-                            txtPreconfiguredHosts.Text = "";
-                            txtEscalationEmails.Text = "";
+                            pickPreconfiguredHosts.Clear();
                             txtEscalationTimeout.Text = "15";
                         }
                     }
                 }
 
                 LoadOfficeTimings(branchId);
+                LoadBranchContacts(branchId);
 
                 // NEW: Load the on-screen QR visual previews
                 LoadQRPreviews(branchId.ToString(), currentAlias);
@@ -484,7 +486,6 @@ namespace AnmolDristi
                     VisitorPolicyText = @Policy, 
                     TimeZone = @TimeZone, 
                     PreconfiguredHostCodes = @PreconfiguredHostCodes,
-                    EscalationEmailList = @EscalationEmailList,
                     EscalationTimeoutMinutes = @EscalationTimeout,
                     UpdatedAt = GETDATE(), 
                     UpdatedBy = @EmpCode
@@ -493,15 +494,24 @@ namespace AnmolDristi
             ELSE
             BEGIN
                 INSERT INTO VMS_OfficeSettings 
-                (Branch_ID, AliasName, FullAddress, VisitorPolicyText, TimeZone, PreconfiguredHostCodes, EscalationEmailList, EscalationTimeoutMinutes, UpdatedBy)
+                (Branch_ID, AliasName, FullAddress, VisitorPolicyText, TimeZone, PreconfiguredHostCodes, EscalationTimeoutMinutes, UpdatedBy)
                 VALUES 
-                (@BranchID, @AliasName, @FullAddress, @Policy, @TimeZone, @PreconfiguredHostCodes, @EscalationEmailList, @EscalationTimeout, @EmpCode)
+                (@BranchID, @AliasName, @FullAddress, @Policy, @TimeZone, @PreconfiguredHostCodes, @EscalationTimeout, @EmpCode)
             END";
 
             try
             {
-                string preconfiguredHosts = txtPreconfiguredHosts.Text.Trim();
-                string escalationEmails = txtEscalationEmails.Text.Trim();
+                List<string> unknownHostCodes = pickPreconfiguredHosts.GetUnknownSelectedCodes();
+                if (unknownHostCodes.Count > 0)
+                {
+                    lblMsg.ForeColor = Color.Red;
+                    lblMsg.Text = "Nothing was saved. These Pre-configured Host codes do not exist in the employee master: "
+                        + HttpUtility.HtmlEncode(string.Join(", ", unknownHostCodes))
+                        + ". Remove them on the Hosts &amp; Communications tab.";
+                    return;
+                }
+
+                string preconfiguredHosts = string.Join(", ", pickPreconfiguredHosts.SelectedCodes);
 
                 // VMS_OfficeSettings and VMS_PlantTimings commit or roll back together.
                 using (SqlConnection con = new SqlConnection(connStr))
@@ -532,8 +542,6 @@ namespace AnmolDristi
                                 cmd.Parameters.AddWithValue("@EmpCode", empCode);
                                 cmd.Parameters.AddWithValue("@PreconfiguredHostCodes",
                                     string.IsNullOrEmpty(preconfiguredHosts) ? (object)DBNull.Value : preconfiguredHosts);
-                                cmd.Parameters.AddWithValue("@EscalationEmailList",
-                                    string.IsNullOrEmpty(escalationEmails) ? (object)DBNull.Value : escalationEmails);
                                 cmd.Parameters.AddWithValue("@EscalationTimeout", string.IsNullOrEmpty(txtEscalationTimeout.Text) ? 15 : Convert.ToInt32(txtEscalationTimeout.Text));
                                 cmd.ExecuteNonQuery();
                             }
@@ -574,8 +582,192 @@ namespace AnmolDristi
 
         private void ClearHostsAndEscalationFields()
         {
-            txtPreconfiguredHosts.Text = "";
-            txtEscalationEmails.Text = "";
+            pickPreconfiguredHosts.Clear();
+            pickFactoryManager.Clear();
+            pickHrHead.Clear();
+            pickReceptionist.Clear();
+            txtAddSecurityEmail.Text = "";
+            pickSecurity.Clear();
+            lblContactMsg.Text = "";
+        }
+
+        private string ResolveCurrentActor()
+        {
+            if (Session["EmployeeCode"] != null && !string.IsNullOrWhiteSpace(Session["EmployeeCode"].ToString()))
+                return Session["EmployeeCode"].ToString().Trim();
+            if (Session["UserName"] != null && !string.IsNullOrWhiteSpace(Session["UserName"].ToString()))
+                return Session["UserName"].ToString().Trim();
+            return "Admin";
+        }
+
+        private void ShowBranchContactsTab()
+        {
+            ScriptManager.RegisterStartupScript(
+                this,
+                GetType(),
+                "ShowBranchContactsTab",
+                "$(function(){ $('#orgEditTabs a[href=\"#tab_branch_contacts\"]').tab('show'); });",
+                true);
+        }
+
+        private void LoadBranchContacts(int branchId)
+        {
+            bool tableDeployed = _branchContactRepository.IsTableDeployed();
+            pnlContactsTableMissing.Visible = !tableDeployed;
+
+            List<VmsBranchContactItem> all = tableDeployed
+                ? _branchContactRepository.GetActiveContactsForBranch(branchId)
+                : new List<VmsBranchContactItem>();
+
+            gvFactoryManagers.DataSource = FilterContactsByRole(all, VmsBranchContactRole.FactoryManager);
+            gvFactoryManagers.DataBind();
+
+            gvHrHeads.DataSource = FilterContactsByRole(all, VmsBranchContactRole.HrHead);
+            gvHrHeads.DataBind();
+
+            gvReceptionists.DataSource = FilterContactsByRole(all, VmsBranchContactRole.Receptionist);
+            gvReceptionists.DataBind();
+
+            gvSecurityContacts.DataSource = FilterContactsByRole(all, VmsBranchContactRole.Security);
+            gvSecurityContacts.DataBind();
+        }
+
+        private static List<VmsBranchContactItem> FilterContactsByRole(
+            List<VmsBranchContactItem> items,
+            string roleCode)
+        {
+            var filtered = new List<VmsBranchContactItem>();
+            foreach (VmsBranchContactItem item in items)
+            {
+                if (string.Equals(item.RoleCode, roleCode, StringComparison.OrdinalIgnoreCase))
+                    filtered.Add(item);
+            }
+            return filtered;
+        }
+
+        private void AddEmployeeRoleContact(string roleCode, global::AnmolDristi.Controls.EmployeePicker picker)
+        {
+            int branchId;
+            if (!int.TryParse(hfBranchID.Value, out branchId) || branchId <= 0)
+            {
+                lblContactMsg.ForeColor = Color.Red;
+                lblContactMsg.Text = "Invalid branch selection.";
+                ShowBranchContactsTab();
+                return;
+            }
+
+            VmsBranchContactMutationResult result = _branchContactRepository.AddEmployeeContact(
+                branchId,
+                roleCode,
+                picker.SelectedCode,
+                ResolveCurrentActor());
+
+            lblContactMsg.ForeColor = result.Succeeded ? Color.Green : Color.Red;
+            lblContactMsg.Text = HttpUtility.HtmlEncode(result.Message);
+            if (result.Succeeded)
+                picker.Clear();
+
+            LoadBranchContacts(branchId);
+            ShowBranchContactsTab();
+        }
+
+        protected void btnAddFactoryManager_Click(object sender, EventArgs e)
+        {
+            AddEmployeeRoleContact(VmsBranchContactRole.FactoryManager, pickFactoryManager);
+        }
+
+        protected void btnAddHrHead_Click(object sender, EventArgs e)
+        {
+            AddEmployeeRoleContact(VmsBranchContactRole.HrHead, pickHrHead);
+        }
+
+        protected void btnAddReceptionist_Click(object sender, EventArgs e)
+        {
+            AddEmployeeRoleContact(VmsBranchContactRole.Receptionist, pickReceptionist);
+        }
+
+        protected void btnAddSecurityEmail_Click(object sender, EventArgs e)
+        {
+            int branchId;
+            if (!int.TryParse(hfBranchID.Value, out branchId) || branchId <= 0)
+            {
+                lblContactMsg.ForeColor = Color.Red;
+                lblContactMsg.Text = "Invalid branch selection.";
+                ShowBranchContactsTab();
+                return;
+            }
+
+            string typedEmail = txtAddSecurityEmail.Text.Trim();
+            string pickedCode = pickSecurity.SelectedCode;
+
+            if (typedEmail.Length > 0 && pickedCode.Length > 0)
+            {
+                lblContactMsg.ForeColor = Color.Red;
+                lblContactMsg.Text = "Use either the employee search or the typed email, not both.";
+                LoadBranchContacts(branchId);
+                ShowBranchContactsTab();
+                return;
+            }
+
+            string emailToAdd = typedEmail;
+            if (pickedCode.Length > 0)
+            {
+                EmployeeLookupItem employee = new EmployeeLookupRepository()
+                    .GetByCodes(new[] { pickedCode }).FirstOrDefault();
+                if (employee == null || !employee.IsActive || !employee.HasValidEmail)
+                {
+                    lblContactMsg.ForeColor = Color.Red;
+                    lblContactMsg.Text = "The selected employee is not active or has no valid email address.";
+                    LoadBranchContacts(branchId);
+                    ShowBranchContactsTab();
+                    return;
+                }
+                emailToAdd = employee.Email;
+            }
+
+            VmsBranchContactMutationResult result = _branchContactRepository.AddSecurityEmail(
+                branchId,
+                emailToAdd,
+                ResolveCurrentActor());
+
+            lblContactMsg.ForeColor = result.Succeeded ? Color.Green : Color.Red;
+            lblContactMsg.Text = HttpUtility.HtmlEncode(result.Message);
+            if (result.Succeeded)
+            {
+                txtAddSecurityEmail.Text = string.Empty;
+                pickSecurity.Clear();
+            }
+
+            LoadBranchContacts(branchId);
+            ShowBranchContactsTab();
+        }
+
+        protected void gvBranchContacts_RowCommand(object sender, GridViewCommandEventArgs e)
+        {
+            if (e.CommandName != "RemoveContact")
+                return;
+
+            int branchId;
+            int contactId;
+            if (!int.TryParse(hfBranchID.Value, out branchId)
+                || !int.TryParse(Convert.ToString(e.CommandArgument), out contactId))
+            {
+                lblContactMsg.ForeColor = Color.Red;
+                lblContactMsg.Text = "Unable to identify contact to remove.";
+                ShowBranchContactsTab();
+                return;
+            }
+
+            VmsBranchContactMutationResult result = _branchContactRepository.DeactivateContact(
+                contactId,
+                branchId,
+                ResolveCurrentActor());
+
+            lblContactMsg.ForeColor = result.Succeeded ? Color.Green : Color.Red;
+            lblContactMsg.Text = HttpUtility.HtmlEncode(result.Message);
+
+            LoadBranchContacts(branchId);
+            ShowBranchContactsTab();
         }
 
         private void LoadOfficeTimings(int branchId)

@@ -1,5 +1,6 @@
 ﻿<%@ Page Title="VMS | Admin Pending" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_AdminPending.aspx.cs" MaintainScrollPositionOnPostback="true" Inherits="AnmolDristi.VMS_AdminPending" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
         /* Typography & Layout Enhancements */
@@ -26,6 +27,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -43,6 +45,7 @@
                                 <ul class="nav nav-tabs" id="adminTabs" role="tablist">
                                     <li class="active"><a data-toggle="tab" href="#tabPending" id="pending-tab" role="tab"><i class="fa fa-clock-o"></i> Pending Actions</a></li>
                                     <li><a data-toggle="tab" href="#tabGateOverride" id="override-tab" role="tab"><i class="fa fa-edit"></i> Inline Gate Override</a></li>
+                                    <li><a data-toggle="tab" href="#tabNotify" id="notify-tab" role="tab"><i class="fa fa-paper-plane"></i> Notify</a></li>
                                 </ul>
 
                                 <div class="tab-content" style="padding-top: 20px;">
@@ -151,6 +154,57 @@
                                             </div>
                                         </div>
 
+                                        <div class="well well-sm" style="background-color: #f9fbfd; border-color: #dce4ec;">
+                                            <div class="row">
+                                                <div class="col-md-7 col-sm-12 col-xs-12" style="margin-bottom: 8px;">
+                                                    <label style="display: block; margin-bottom: 6px;"><i class="fa fa-paper-plane"></i> Visit Notification recipients (used by each row's Notify button):</label>
+                                                    <table class="table table-condensed" style="width: auto; margin-bottom: 4px;">
+                                                        <thead>
+                                                            <tr>
+                                                                <th style="padding: 2px 10px 2px 0;">Recipient</th>
+                                                                <th style="padding: 2px 10px;">Send as</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkGateHost" runat="server" /> Host</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlGateHostField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkGateFactoryManager" runat="server" /> Factory Manager</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlGateFactoryManagerField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkGateHrHead" runat="server" /> HR Head</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlGateHrHeadField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkGateSecurity" runat="server" /> Security</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlGateSecurityField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkGateReceptionist" runat="server" /> Receptionists</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlGateReceptionistField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                    <label class="checkbox-inline" style="padding-top: 0;">
+                                                        <asp:CheckBox ID="chkGateCombined" runat="server" /> <b>Send as one email</b> (To / CC / BCC)
+                                                    </label>
+                                                    <div style="font-size: 11px; color: #73879C;">
+                                                        <asp:Label ID="lblGateCombinedHint" runat="server"></asp:Label>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-5 col-sm-12 col-xs-12">
+                                                    <label>Optional Admin Note (included in email):</label>
+                                                    <asp:TextBox ID="txtGateAdminNote" runat="server" CssClass="form-control input-sm" MaxLength="300" placeholder="Optional note for recipients..."></asp:TextBox>
+                                                    <div style="margin-top: 6px; font-size: 11px; color: #73879C;">
+                                                        Each row's email type is detected when you click Notify: Overstay (no Check-Out), No Check-In, or Multi-Day IN/OUT Mismatch; otherwise a Visit Status Update.
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+
                                         <div class="table-responsive">
                                             <asp:GridView ID="gvAdminGateOverride" runat="server" AutoGenerateColumns="False"
                                                 CssClass="table table-striped table-bordered table-hover"
@@ -241,6 +295,156 @@
                                                         <ItemTemplate>
                                                             <asp:TextBox ID="txtValidUpto" runat="server" TextMode="DateTimeLocal" AutoPostBack="true" OnTextChanged="InlineEdit_TextChanged" Text='<%# Eval("ValidUpto") != DBNull.Value ? Convert.ToDateTime(Eval("ValidUpto")).ToString("yyyy-MM-ddTHH:mm") : "" %>' CssClass="form-control input-sm"></asp:TextBox>
                                                             <%# RenderTimeSuggestion("VALID", Eval("ValidUpto"), Eval("CreatedDate"), Eval("ApprovedOn"), Eval("ActualInTime")) %>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:TemplateField HeaderText="Notify" ItemStyle-Width="150px" ItemStyle-CssClass="text-center">
+                                                        <ItemTemplate>
+                                                            <asp:Literal ID="litGateNotifyStatus" runat="server"></asp:Literal>
+                                                            <asp:LinkButton ID="btnGateNotify" runat="server" CommandName="GateNotify" CommandArgument='<%# Eval("LogID") %>'
+                                                                CssClass="btn btn-primary btn-sm btn-block" Style="margin-top: 6px;"
+                                                                OnClientClick="return confirm('Queue the notification email for this visit to the recipients ticked above?');">
+                                                                <i class="fa fa-paper-plane"></i> Notify
+                                                            </asp:LinkButton>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+                                                </Columns>
+                                            </asp:GridView>
+                                        </div>
+                                    </div>
+
+                                    <div id="tabNotify" class="tab-pane fade" role="tabpanel">
+                                        <div class="well well-sm" style="background-color: #f9fbfd; border-color: #dce4ec;">
+                                            <div class="row">
+                                                <div class="col-md-4 col-sm-6 col-xs-12" style="margin-bottom: 10px;">
+                                                    <label>Branch:</label>
+                                                    <asp:DropDownList ID="ddlNotifyBranch" runat="server" CssClass="form-control" AutoPostBack="true" OnSelectedIndexChanged="ddlNotifyBranch_SelectedIndexChanged"></asp:DropDownList>
+                                                </div>
+                                                <div class="col-md-5 col-sm-6 col-xs-12" style="margin-bottom: 10px;">
+                                                    <label>Exception Scenario:</label>
+                                                    <asp:DropDownList ID="ddlNotifyScenario" runat="server" CssClass="form-control" AutoPostBack="true" OnSelectedIndexChanged="ddlNotifyScenario_SelectedIndexChanged">
+                                                        <asp:ListItem Value="PENDING_APPROVAL" Text="Pending Visitor Request Approvals" Selected="True"></asp:ListItem>
+                                                        <asp:ListItem Value="APPROVED_NO_CHECKIN" Text="After Approval - No Check-In"></asp:ListItem>
+                                                        <asp:ListItem Value="CHECKEDIN_NO_CHECKOUT" Text="Check-In Done - No Check-Out (Overstay)"></asp:ListItem>
+                                                        <asp:ListItem Value="MULTIDAY_MISMATCH" Text="Multi-Day Past IN / OUT Mismatch"></asp:ListItem>
+                                                    </asp:DropDownList>
+                                                </div>
+                                                <div class="col-md-3 col-sm-12 col-xs-12 text-right" style="padding-top: 24px; margin-bottom: 10px;">
+                                                    <asp:LinkButton ID="btnRefreshNotify" runat="server" CssClass="btn btn-default btn-sm" OnClick="btnRefreshNotify_Click">
+                                                        <i class="fa fa-refresh"></i> Refresh
+                                                    </asp:LinkButton>
+                                                    <asp:LinkButton ID="btnSendBranchDigest" runat="server" CssClass="btn btn-primary btn-sm" OnClick="btnSendBranchDigest_Click"
+                                                        OnClientClick="return confirm('Queue one Branch Digest email per selected branch role contact for all visits listed below? (Host checkbox applies to per-visit sends only.)');">
+                                                        <i class="fa fa-envelope"></i> Send Branch Digest
+                                                    </asp:LinkButton>
+                                                </div>
+                                            </div>
+
+                                            <hr style="margin: 8px 0 12px 0;" />
+
+                                            <div class="row">
+                                                <div class="col-md-7 col-sm-12 col-xs-12" style="margin-bottom: 8px;">
+                                                    <label style="display: block; margin-bottom: 6px;">Recipients (defaults pre-ticked per scenario; adjust before sending):</label>
+                                                    <table class="table table-condensed" style="width: auto; margin-bottom: 4px;">
+                                                        <thead>
+                                                            <tr>
+                                                                <th style="padding: 2px 10px 2px 0;">Recipient</th>
+                                                                <th style="padding: 2px 10px;">Send as</th>
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkNotifyHost" runat="server" /> Host <small class="text-muted">(per-visit only)</small></label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlNotifyHostField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkNotifyFactoryManager" runat="server" /> Factory Manager</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlNotifyFactoryManagerField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkNotifyHrHead" runat="server" /> HR Head</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlNotifyHrHeadField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkNotifySecurity" runat="server" /> Security</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlNotifySecurityField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                            <tr>
+                                                                <td style="padding: 2px 10px 2px 0;"><label class="checkbox-inline" style="padding-top: 0;"><asp:CheckBox ID="chkNotifyReceptionist" runat="server" /> Receptionists</label></td>
+                                                                <td style="padding: 2px 10px;"><asp:DropDownList ID="ddlNotifyReceptionistField" runat="server" CssClass="input-sm" Style="height: 24px; padding: 0 4px;"><asp:ListItem Value="TO">To</asp:ListItem><asp:ListItem Value="CC" Selected="True">CC</asp:ListItem><asp:ListItem Value="BCC">BCC</asp:ListItem></asp:DropDownList></td>
+                                                            </tr>
+                                                        </tbody>
+                                                    </table>
+                                                    <label class="checkbox-inline" style="padding-top: 0;">
+                                                        <asp:CheckBox ID="chkNotifyCombined" runat="server" /> <b>Send as one email</b> (To / CC / BCC)
+                                                    </label>
+                                                    <div style="font-size: 11px; color: #73879C;">
+                                                        <asp:Label ID="lblNotifyCombinedHint" runat="server"></asp:Label>
+                                                    </div>
+                                                    <div style="margin-top: 4px; font-size: 11px; color: #73879C;">
+                                                        <asp:Label ID="lblDigestHint" runat="server"></asp:Label>
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-5 col-sm-12 col-xs-12">
+                                                    <label>Optional Admin Note (included in email):</label>
+                                                    <asp:TextBox ID="txtNotifyAdminNote" runat="server" CssClass="form-control input-sm" MaxLength="300" placeholder="Optional note for recipients..."></asp:TextBox>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <div class="table-responsive">
+                                            <asp:GridView ID="gvAdminNotify" runat="server" AutoGenerateColumns="False"
+                                                CssClass="table table-striped table-bordered table-hover"
+                                                DataKeyNames="LogId" OnRowCommand="gvAdminNotify_RowCommand"
+                                                EmptyDataText="No visits match the selected branch and scenario."
+                                                EmptyDataRowStyle-CssClass="alert alert-success text-center">
+                                                <Columns>
+                                                    <asp:TemplateField HeaderText="Log ID" ItemStyle-Width="70px" ItemStyle-CssClass="text-center">
+                                                        <ItemTemplate>
+                                                            <strong>#<%# Eval("LogId") %></strong><br />
+                                                            <asp:LinkButton ID="btnNotifyViewEmails" runat="server" CommandName="ViewEmails" CommandArgument='<%# Eval("LogId") %>'
+                                                                CssClass="btn btn-info btn-xs" ToolTip="View Email Logs" Style="margin-top: 5px;"><i class="fa fa-envelope"></i> Logs</asp:LinkButton>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:TemplateField HeaderText="Branch" ItemStyle-Width="140px">
+                                                        <ItemTemplate>
+                                                            <strong><%# Eval("BranchDescription") %></strong><br />
+                                                            <small class="text-muted"><i class="fa fa-map-marker"></i> ID: <%# Eval("TargetBranchId") %></small>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:TemplateField HeaderText="Visitor" ItemStyle-Width="200px">
+                                                        <ItemTemplate>
+                                                            <strong style="color: #333;"><%# Eval("VisitorName") %></strong><br />
+                                                            <small class="text-muted"><%# Eval("VisitorCompany") %></small><br />
+                                                            <small style="color: #73879C;">Purpose: <%# Eval("PurposeOfVisit") %></small>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:TemplateField HeaderText="Host" ItemStyle-Width="180px">
+                                                        <ItemTemplate>
+                                                            <strong><%# Eval("HostName") %></strong><br />
+                                                            <small class="text-muted"><i class="fa fa-id-badge"></i> <%# Eval("HostEmployeeCode") %></small><br />
+                                                            <small class="text-muted"><i class="fa fa-envelope"></i> <%# Eval("HostEmail") %></small>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:BoundField DataField="ScheduleSummary" HeaderText="Schedule" />
+
+                                                    <asp:TemplateField HeaderText="Exception Detail">
+                                                        <ItemTemplate>
+                                                            <span style="color: #a94442; font-weight: 600;"><%# Eval("TriggerSummary") %></span>
+                                                        </ItemTemplate>
+                                                    </asp:TemplateField>
+
+                                                    <asp:TemplateField HeaderText="Action" ItemStyle-Width="110px" ItemStyle-CssClass="text-center">
+                                                        <ItemTemplate>
+                                                            <asp:LinkButton ID="btnSendVisitNotify" runat="server" CommandName="SendVisitNotify" CommandArgument='<%# Eval("LogId") %>'
+                                                                CssClass="btn btn-primary btn-sm btn-block"
+                                                                OnClientClick="return confirm('Queue notification email(s) for this visit to the ticked recipients?');">
+                                                                <i class="fa fa-paper-plane"></i> Notify
+                                                            </asp:LinkButton>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
                                                 </Columns>

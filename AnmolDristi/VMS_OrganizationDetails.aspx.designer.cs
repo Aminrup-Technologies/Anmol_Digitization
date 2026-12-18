@@ -85,22 +85,13 @@ namespace AnmolDristi {
         protected global::System.Web.UI.WebControls.TextBox txtAddress;
         
         /// <summary>
-        /// txtPreconfiguredHosts control.
+        /// pickPreconfiguredHosts control.
         /// </summary>
         /// <remarks>
         /// Auto-generated field.
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
-        protected global::System.Web.UI.WebControls.TextBox txtPreconfiguredHosts;
-        
-        /// <summary>
-        /// txtEscalationEmails control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.TextBox txtEscalationEmails;
+        protected global::AnmolDristi.Controls.EmployeePicker pickPreconfiguredHosts;
         
         /// <summary>
         /// txtEscalationTimeout control.
@@ -110,6 +101,22 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.TextBox txtEscalationTimeout;
+
+        protected global::System.Web.UI.WebControls.Panel pnlContactsTableMissing;
+        protected global::System.Web.UI.WebControls.Label lblContactMsg;
+        protected global::AnmolDristi.Controls.EmployeePicker pickFactoryManager;
+        protected global::System.Web.UI.WebControls.LinkButton btnAddFactoryManager;
+        protected global::System.Web.UI.WebControls.GridView gvFactoryManagers;
+        protected global::AnmolDristi.Controls.EmployeePicker pickHrHead;
+        protected global::System.Web.UI.WebControls.LinkButton btnAddHrHead;
+        protected global::System.Web.UI.WebControls.GridView gvHrHeads;
+        protected global::AnmolDristi.Controls.EmployeePicker pickReceptionist;
+        protected global::System.Web.UI.WebControls.LinkButton btnAddReceptionist;
+        protected global::System.Web.UI.WebControls.GridView gvReceptionists;
+        protected global::AnmolDristi.Controls.EmployeePicker pickSecurity;
+        protected global::System.Web.UI.WebControls.TextBox txtAddSecurityEmail;
+        protected global::System.Web.UI.WebControls.LinkButton btnAddSecurityEmail;
+        protected global::System.Web.UI.WebControls.GridView gvSecurityContacts;
         
         /// <summary>
         /// txtPolicy control.

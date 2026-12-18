@@ -497,21 +497,12 @@ namespace AnmolDristi
                     }
 
                     // ==========================================================
-                    // 14b. ESCALATION / CC ROUTING (branch EscalationEmailList)
+                    // 14b. SECURITY CC ROUTING (active SECURITY contacts in VMS_BranchContacts)
                     // ==========================================================
-                    string escalationEmailList = null;
-                    using (SqlCommand escCmd = new SqlCommand(@"
-                                    SELECT EscalationEmailList
-                                    FROM VMS_OfficeSettings
-                                    WHERE Branch_ID = @BranchId", con))
-                    {
-                        escCmd.Parameters.AddWithValue("@BranchId", Convert.ToInt32(hfBranchId.Value));
-                        object escResult = escCmd.ExecuteScalar();
-                        if (escResult != null && escResult != DBNull.Value)
-                            escalationEmailList = escResult.ToString();
-                    }
+                    int ccBranchId = Convert.ToInt32(hfBranchId.Value);
+                    List<string> securityCcEmails = new VmsBranchContactRepository().GetActiveSecurityEmails(ccBranchId, con);
 
-                    if (!string.IsNullOrWhiteSpace(escalationEmailList))
+                    if (securityCcEmails.Count > 0)
                     {
                         string ccQueueQuery = @"
                                         INSERT INTO NotificationQueue
@@ -539,12 +530,34 @@ namespace AnmolDristi
                                             'VMS_REG_CC'
                                         )";
 
-                        string ccSubject = "[CC] " + subject;
-                        string ccRecipientName = "[CC] " + (string.IsNullOrWhiteSpace(hostName) ? "Escalation" : hostName);
+                        string ccSubject = "[Security CC] " + subject;
+                        string ccRecipientName = "Branch Security";
+                        string encodedVisitor = HttpUtility.HtmlEncode(fullName);
+                        string encodedCompany = HttpUtility.HtmlEncode(txtCompany.Text);
+                        string encodedHost = HttpUtility.HtmlEncode(string.IsNullOrWhiteSpace(hostName) ? hostEmpCode : hostName);
+                        string encodedSchedule = HttpUtility.HtmlEncode(scheduleSummary);
+                        string ccStatusNote = currentApprovalStatus == "Pending"
+                            ? "Pending Host Approval (approval action link sent only to the Host)."
+                            : "Automatically Approved (Internal Colleague).";
 
-                        foreach (string rawEmail in escalationEmailList.Split(','))
+                        VmsVisitorEmailCardData ccCard = VmsVisitorEmailCard.TryLoad(con, visitId);
+                        string ccBody = ccCard == null
+                            ? $@"<div style='font-family:Arial,sans-serif;padding:20px;border:1px solid #ddd;'>
+                                            <h3 style='color:#34495E;margin-top:0;'>Branch Security Notification (Visit #{visitId})</h3>
+                                            <p><strong>Visitor:</strong> {encodedVisitor} ({encodedCompany})</p>
+                                            <p><strong>Host:</strong> {encodedHost}</p>
+                                            <p><strong>Schedule:</strong> {encodedSchedule}</p>
+                                            <p><strong>Status:</strong> {ccStatusNote}</p>
+                                           </div>"
+                            : $@"<div style='font-family:Arial,sans-serif;padding:20px;border:1px solid #ddd;'>
+                                            <h3 style='color:#34495E;margin-top:0;'>Branch Security Notification (Visit #{visitId})</h3>
+                                            <p><strong>Status:</strong> {ccStatusNote}</p>"
+                                + VmsVisitorEmailCard.BuildVisitorSectionHtml(ccCard)
+                                + VmsVisitorEmailCard.BuildGatePassSectionHtml(ccCard, VmsHelper.GetBranchDisplayName(ccBranchId))
+                                + "</div>";
+
+                        foreach (string ccEmail in securityCcEmails)
                         {
-                            string ccEmail = rawEmail.Trim();
                             if (!IsValidNotificationEmail(ccEmail))
                                 continue;
 
@@ -554,7 +567,7 @@ namespace AnmolDristi
                                 ccCmd.Parameters.AddWithValue("@Email", ccEmail);
                                 ccCmd.Parameters.AddWithValue("@Name", ccRecipientName);
                                 ccCmd.Parameters.AddWithValue("@Subject", ccSubject);
-                                ccCmd.Parameters.AddWithValue("@Body", body);
+                                ccCmd.Parameters.AddWithValue("@Body", ccBody);
                                 ccCmd.ExecuteNonQuery();
                             }
                         }

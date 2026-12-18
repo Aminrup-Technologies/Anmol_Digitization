@@ -4,6 +4,7 @@ using System.Data;
 using System.Data.SqlClient;
 using System.Configuration;
 using System.Globalization;
+using System.Web;
 using System.Web.UI.WebControls;
 using System.Drawing;
 using System.Web.UI;
@@ -16,7 +17,10 @@ namespace AnmolDristi
         string connStr = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
         private readonly VmsVisitorManagementRepository _visitorManagementRepository =
             new VmsVisitorManagementRepository();
+        private readonly VmsAdminNotificationRepository _adminNotificationRepository =
+            new VmsAdminNotificationRepository();
         private Dictionary<int, List<VisitDayLogInfo>> _dayLogsByVisit;
+        private Dictionary<int, VmsGateNotifyStatus> _gateNotifyStatuses;
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -29,6 +33,9 @@ namespace AnmolDristi
                 }
 
                 LoadBranches();
+                ApplyCombinedMailAvailability();
+                ApplyScenarioRecipientDefaults(ddlNotifyScenario.SelectedValue);
+                ApplyGateRecipientDefaults();
                 BindAllGrids();
             }
         }
@@ -53,6 +60,12 @@ namespace AnmolDristi
                     ddlBranchFilter.DataValueField = "Branch_ID";
                     ddlBranchFilter.DataBind();
                     ddlBranchFilter.Items.Insert(0, new ListItem("-- All Branches --", "0"));
+
+                    ddlNotifyBranch.DataSource = dt;
+                    ddlNotifyBranch.DataTextField = "Branch_Description";
+                    ddlNotifyBranch.DataValueField = "Branch_ID";
+                    ddlNotifyBranch.DataBind();
+                    ddlNotifyBranch.Items.Insert(0, new ListItem("-- All Branches --", "0"));
                 }
             }
         }
@@ -160,11 +173,14 @@ namespace AnmolDristi
                 }
 
                 LoadDayLogs(dtPending, dtActive);
+                LoadGateNotifyStatuses(branchFilter);
                 gvAdminPending.DataSource = dtPending;
                 gvAdminPending.DataBind();
                 gvAdminGateOverride.DataSource = dtActive;
                 gvAdminGateOverride.DataBind();
             }
+
+            BindNotifyGrid();
         }
 
         private void LoadDayLogs(DataTable pending, DataTable active)
@@ -175,6 +191,23 @@ namespace AnmolDristi
             _dayLogsByVisit = logIds.Count == 0
                 ? new Dictionary<int, List<VisitDayLogInfo>>()
                 : _visitorManagementRepository.GetDayLogsForVisits(logIds);
+        }
+
+        private void LoadGateNotifyStatuses(string branchFilter)
+        {
+            int branchId;
+            if (!int.TryParse(branchFilter, out branchId))
+                branchId = 0;
+
+            try
+            {
+                _gateNotifyStatuses = _adminNotificationRepository.GetGateNotifyStatuses(branchId);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("Gate notify status detection failed: " + ex);
+                _gateNotifyStatuses = new Dictionary<int, VmsGateNotifyStatus>();
+            }
         }
 
         private static void CollectLogIds(DataTable dt, List<int> logIds)
@@ -459,6 +492,7 @@ namespace AnmolDristi
                 BindMultiDayAttendanceCells(e.Row);
 
                 int currentRowLogId = Convert.ToInt32(gvAdminGateOverride.DataKeys[e.Row.RowIndex].Values["LogID"]);
+                BindGateNotifyCell(e.Row, currentRowLogId);
 
                 // Preserve the typed audit reason during postbacks
                 if (ViewState["LastOverrideLogID"] != null && ViewState["LastOverrideReason"] != null)
@@ -1272,6 +1306,58 @@ namespace AnmolDristi
                 ViewEmailLogs(logId);
                 KeepTabActive("tabGateOverride");
             }
+            else if (e.CommandName == "GateNotify")
+            {
+                int logId;
+                if (!int.TryParse(Convert.ToString(e.CommandArgument), out logId) || logId <= 0)
+                {
+                    KeepTabActive("tabGateOverride");
+                    return;
+                }
+
+                try
+                {
+                    VmsManualNotificationResult result = _adminNotificationRepository.SendGateVisitNotification(
+                        logId,
+                        ReadGateRecipientSelection(),
+                        txtGateAdminNote.Text,
+                        ResolveAdminDisplayName());
+
+                    ApplyManualNotifyFeedback(result);
+                }
+                catch (Exception ex)
+                {
+                    lblMessage.ForeColor = Color.Red;
+                    lblMessage.Text = "<i class='fa fa-exclamation-triangle'></i> Notification failed: " + HttpUtility.HtmlEncode(ex.Message);
+                }
+
+                BindAllGrids();
+                KeepTabActive("tabGateOverride");
+            }
+        }
+
+        private void BindGateNotifyCell(GridViewRow row, int logId)
+        {
+            Literal litStatus = row.FindControl("litGateNotifyStatus") as Literal;
+            if (litStatus == null)
+                return;
+
+            VmsGateNotifyStatus status = null;
+            if (_gateNotifyStatuses != null)
+                _gateNotifyStatuses.TryGetValue(logId, out status);
+
+            if (status == null)
+            {
+                litStatus.Text = "<span class='label label-default'>Status Update</span>";
+                return;
+            }
+
+            string labelCss = status.IsException ? "label label-danger" : "label label-default";
+            litStatus.Text =
+                $"<span class='{labelCss}' style='white-space: normal; display: inline-block;'>{HttpUtility.HtmlEncode(VmsNotifyScenario.GetShortLabel(status.ScenarioCode))}</span>" +
+                (string.IsNullOrWhiteSpace(status.TriggerSummary)
+                    ? string.Empty
+                    : $"<div style='font-size: 11px; color: #73879C; margin-top: 4px;'>{HttpUtility.HtmlEncode(status.TriggerSummary)}</div>");
         }
 
         private void ShowValidationError(string message)
@@ -1482,6 +1568,272 @@ namespace AnmolDristi
 
             if (suggestedTime > DateTime.Now && fieldType != "VALID") { suggestedTime = DateTime.Now; }
             return $"<div style='margin-top:6px; text-align:center;'><span class='label label-info' style='cursor:pointer; display:inline-block; padding:5px 8px;' onclick=\"applySmartTime(this, '{suggestedTime:yyyy-MM-ddTHH:mm}')\"><i class='fa fa-magic'></i> {suggestedTime:dd MMM, HH:mm}</span></div>";
+        }
+
+        // ==========================================
+        // TAB 3: MANUAL SCENARIO NOTIFICATIONS & DIGEST
+        // ==========================================
+        private void FocusNotifyTab()
+        {
+            ScriptManager.RegisterStartupScript(
+                upAdminGrid,
+                GetType(),
+                "FocusNotifyTab",
+                "$('#adminTabs a[href=\"#tabNotify\"]').tab('show');",
+                true);
+        }
+
+        private void ApplyScenarioRecipientDefaults(string scenarioCode)
+        {
+            VmsRecipientSelection defaults = VmsNotifyScenario.GetDefaultRecipients(scenarioCode);
+            chkNotifyHost.Checked = defaults.IncludeHost;
+            chkNotifyFactoryManager.Checked = defaults.IncludeFactoryManager;
+            chkNotifyHrHead.Checked = defaults.IncludeHrHead;
+            chkNotifySecurity.Checked = defaults.IncludeSecurity;
+            chkNotifyReceptionist.Checked = defaults.IncludeReceptionist;
+
+            ddlNotifyHostField.SelectedValue = VmsMailField.Normalize(defaults.HostField);
+            ddlNotifyFactoryManagerField.SelectedValue = VmsMailField.Normalize(defaults.FactoryManagerField);
+            ddlNotifyHrHeadField.SelectedValue = VmsMailField.Normalize(defaults.HrHeadField);
+            ddlNotifySecurityField.SelectedValue = VmsMailField.Normalize(defaults.SecurityField);
+            ddlNotifyReceptionistField.SelectedValue = VmsMailField.Normalize(defaults.ReceptionistField);
+        }
+
+        private void ApplyCombinedMailAvailability()
+        {
+            bool available;
+            try
+            {
+                available = _adminNotificationRepository.IsCombinedMailAvailable();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("Combined mail availability check failed: " + ex);
+                available = false;
+            }
+
+            const string availableHint =
+                "One email per send: one To address, everyone else as CC or BCC. A Host approval link is always sent to the Host separately.";
+            const string unavailableHint =
+                "Not enabled on this server, so each ticked recipient gets a separate email. Requires the CcEmails/BccEmails queue columns and VmsNotifyCombinedMailEnabled=true once the mail sender reads them.";
+
+            SetCombinedControls(available, chkNotifyCombined, lblNotifyCombinedHint, availableHint, unavailableHint,
+                ddlNotifyHostField, ddlNotifyFactoryManagerField, ddlNotifyHrHeadField, ddlNotifySecurityField, ddlNotifyReceptionistField);
+            SetCombinedControls(available, chkGateCombined, lblGateCombinedHint,
+                "One email per visit: one To address, everyone else as CC or BCC.", unavailableHint,
+                ddlGateHostField, ddlGateFactoryManagerField, ddlGateHrHeadField, ddlGateSecurityField, ddlGateReceptionistField);
+        }
+
+        private static void SetCombinedControls(
+            bool available,
+            CheckBox chkCombined,
+            Label lblHint,
+            string availableHint,
+            string unavailableHint,
+            params DropDownList[] fieldLists)
+        {
+            chkCombined.Enabled = available;
+            chkCombined.Checked = available;
+            foreach (DropDownList ddl in fieldLists)
+                ddl.Enabled = available;
+            lblHint.Text = available ? availableHint : unavailableHint;
+        }
+
+        private void ApplyGateRecipientDefaults()
+        {
+            VmsRecipientSelection defaults = VmsNotifyScenario.GetDefaultRecipients(VmsNotifyScenario.VisitStatusUpdate);
+            chkGateHost.Checked = defaults.IncludeHost;
+            chkGateFactoryManager.Checked = defaults.IncludeFactoryManager;
+            chkGateHrHead.Checked = defaults.IncludeHrHead;
+            chkGateSecurity.Checked = defaults.IncludeSecurity;
+            chkGateReceptionist.Checked = defaults.IncludeReceptionist;
+
+            ddlGateHostField.SelectedValue = VmsMailField.Normalize(defaults.HostField);
+            ddlGateFactoryManagerField.SelectedValue = VmsMailField.Normalize(defaults.FactoryManagerField);
+            ddlGateHrHeadField.SelectedValue = VmsMailField.Normalize(defaults.HrHeadField);
+            ddlGateSecurityField.SelectedValue = VmsMailField.Normalize(defaults.SecurityField);
+            ddlGateReceptionistField.SelectedValue = VmsMailField.Normalize(defaults.ReceptionistField);
+        }
+
+        private VmsRecipientSelection ReadNotifyRecipientSelection()
+        {
+            return new VmsRecipientSelection
+            {
+                IncludeHost = chkNotifyHost.Checked,
+                IncludeFactoryManager = chkNotifyFactoryManager.Checked,
+                IncludeHrHead = chkNotifyHrHead.Checked,
+                IncludeSecurity = chkNotifySecurity.Checked,
+                IncludeReceptionist = chkNotifyReceptionist.Checked,
+                CombineIntoSingleEmail = chkNotifyCombined.Enabled && chkNotifyCombined.Checked,
+                HostField = ddlNotifyHostField.SelectedValue,
+                FactoryManagerField = ddlNotifyFactoryManagerField.SelectedValue,
+                HrHeadField = ddlNotifyHrHeadField.SelectedValue,
+                SecurityField = ddlNotifySecurityField.SelectedValue,
+                ReceptionistField = ddlNotifyReceptionistField.SelectedValue
+            };
+        }
+
+        private VmsRecipientSelection ReadGateRecipientSelection()
+        {
+            return new VmsRecipientSelection
+            {
+                IncludeHost = chkGateHost.Checked,
+                IncludeFactoryManager = chkGateFactoryManager.Checked,
+                IncludeHrHead = chkGateHrHead.Checked,
+                IncludeSecurity = chkGateSecurity.Checked,
+                IncludeReceptionist = chkGateReceptionist.Checked,
+                CombineIntoSingleEmail = chkGateCombined.Enabled && chkGateCombined.Checked,
+                HostField = ddlGateHostField.SelectedValue,
+                FactoryManagerField = ddlGateFactoryManagerField.SelectedValue,
+                HrHeadField = ddlGateHrHeadField.SelectedValue,
+                SecurityField = ddlGateSecurityField.SelectedValue,
+                ReceptionistField = ddlGateReceptionistField.SelectedValue
+            };
+        }
+
+        private void BindNotifyGrid()
+        {
+            int branchId;
+            if (!int.TryParse(ddlNotifyBranch.SelectedValue, out branchId))
+                branchId = 0;
+
+            string scenarioCode = ddlNotifyScenario.SelectedValue;
+            List<VmsNotifyCandidateRow> candidates =
+                _adminNotificationRepository.GetScenarioCandidates(scenarioCode, branchId);
+
+            gvAdminNotify.DataSource = candidates;
+            gvAdminNotify.DataBind();
+
+            bool canSendDigest = branchId > 0 && candidates.Count > 0;
+            btnSendBranchDigest.Enabled = canSendDigest;
+            if (branchId <= 0)
+            {
+                lblDigestHint.Text = "Select a specific branch above to enable Send Branch Digest.";
+            }
+            else if (candidates.Count == 0)
+            {
+                lblDigestHint.Text = "No matching visits for this branch — Send Branch Digest is disabled.";
+            }
+            else
+            {
+                lblDigestHint.Text = $"Branch Digest ready ({candidates.Count} visit(s)). Digest emails go to ticked branch roles; Host applies to per-row Notify only.";
+            }
+        }
+
+        protected void ddlNotifyBranch_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            BindNotifyGrid();
+            FocusNotifyTab();
+        }
+
+        protected void ddlNotifyScenario_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            ApplyScenarioRecipientDefaults(ddlNotifyScenario.SelectedValue);
+            BindNotifyGrid();
+            FocusNotifyTab();
+        }
+
+        protected void btnRefreshNotify_Click(object sender, EventArgs e)
+        {
+            BindNotifyGrid();
+            FocusNotifyTab();
+        }
+
+        protected void btnSendBranchDigest_Click(object sender, EventArgs e)
+        {
+            int branchId;
+            if (!int.TryParse(ddlNotifyBranch.SelectedValue, out branchId) || branchId <= 0)
+            {
+                lblMessage.ForeColor = Color.Red;
+                lblMessage.Text = "<i class='fa fa-exclamation-triangle'></i> Select a specific branch before sending a Branch Digest.";
+                FocusNotifyTab();
+                return;
+            }
+
+            try
+            {
+                VmsManualNotificationResult result = _adminNotificationRepository.SendBranchDigestNotification(
+                    branchId,
+                    ddlNotifyScenario.SelectedValue,
+                    ReadNotifyRecipientSelection(),
+                    txtNotifyAdminNote.Text,
+                    ResolveAdminDisplayName());
+
+                ApplyManualNotifyFeedback(result);
+            }
+            catch (Exception ex)
+            {
+                lblMessage.ForeColor = Color.Red;
+                lblMessage.Text = "<i class='fa fa-exclamation-triangle'></i> Digest failed: " + HttpUtility.HtmlEncode(ex.Message);
+            }
+
+            BindNotifyGrid();
+            FocusNotifyTab();
+        }
+
+        protected void gvAdminNotify_RowCommand(object sender, GridViewCommandEventArgs e)
+        {
+            int logId;
+            if (!int.TryParse(Convert.ToString(e.CommandArgument), out logId) || logId <= 0)
+            {
+                FocusNotifyTab();
+                return;
+            }
+
+            if (e.CommandName == "ViewEmails")
+            {
+                ViewEmailLogs(logId);
+                FocusNotifyTab();
+                return;
+            }
+
+            if (e.CommandName == "SendVisitNotify")
+            {
+                try
+                {
+                    VmsManualNotificationResult result = _adminNotificationRepository.SendVisitNotification(
+                        logId,
+                        ddlNotifyScenario.SelectedValue,
+                        ReadNotifyRecipientSelection(),
+                        txtNotifyAdminNote.Text,
+                        ResolveAdminDisplayName());
+
+                    ApplyManualNotifyFeedback(result);
+                }
+                catch (Exception ex)
+                {
+                    lblMessage.ForeColor = Color.Red;
+                    lblMessage.Text = "<i class='fa fa-exclamation-triangle'></i> Notification failed: " + HttpUtility.HtmlEncode(ex.Message);
+                }
+
+                BindNotifyGrid();
+                FocusNotifyTab();
+            }
+        }
+
+        private void ApplyManualNotifyFeedback(VmsManualNotificationResult result)
+        {
+            if (result.Succeeded)
+            {
+                lblMessage.ForeColor = Color.Green;
+                lblMessage.Text = "<i class='fa fa-check-circle'></i> " + HttpUtility.HtmlEncode(result.Message);
+            }
+            else
+            {
+                lblMessage.ForeColor = Color.Red;
+                lblMessage.Text = "<i class='fa fa-exclamation-triangle'></i> " + HttpUtility.HtmlEncode(result.Message);
+            }
+        }
+
+        private string ResolveAdminDisplayName()
+        {
+            if (Session["UserName"] != null && !string.IsNullOrWhiteSpace(Session["UserName"].ToString()))
+                return Session["UserName"].ToString().Trim();
+            if (Session["EmployeeCode"] != null && !string.IsNullOrWhiteSpace(Session["EmployeeCode"].ToString()))
+                return Session["EmployeeCode"].ToString().Trim();
+            if (Session["WORKMAN"] != null && !string.IsNullOrWhiteSpace(Session["WORKMAN"].ToString()))
+                return Session["WORKMAN"].ToString().Trim();
+            return "VMS Admin";
         }
     }
 }

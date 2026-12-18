@@ -65,6 +65,39 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.GridView gvAdminGateOverride;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyBranch;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyScenario;
+        protected global::System.Web.UI.WebControls.LinkButton btnRefreshNotify;
+        protected global::System.Web.UI.WebControls.LinkButton btnSendBranchDigest;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyHost;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyFactoryManager;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyHrHead;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifySecurity;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyReceptionist;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyHostField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyFactoryManagerField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyHrHeadField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifySecurityField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlNotifyReceptionistField;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyCombined;
+        protected global::System.Web.UI.WebControls.Label lblNotifyCombinedHint;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateHost;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateFactoryManager;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateHrHead;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateSecurity;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateReceptionist;
+        protected global::System.Web.UI.WebControls.DropDownList ddlGateHostField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlGateFactoryManagerField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlGateHrHeadField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlGateSecurityField;
+        protected global::System.Web.UI.WebControls.DropDownList ddlGateReceptionistField;
+        protected global::System.Web.UI.WebControls.CheckBox chkGateCombined;
+        protected global::System.Web.UI.WebControls.Label lblGateCombinedHint;
+        protected global::System.Web.UI.WebControls.TextBox txtGateAdminNote;
+        protected global::System.Web.UI.WebControls.Label lblDigestHint;
+        protected global::System.Web.UI.WebControls.TextBox txtNotifyAdminNote;
+        protected global::System.Web.UI.WebControls.GridView gvAdminNotify;
         
         /// <summary>
         /// upEmailLogs control.

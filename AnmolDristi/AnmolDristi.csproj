@@ -369,6 +369,9 @@
     <Content Include="Scripts\HrmsBatchManager.js" />
     <Content Include="css\HrmsBatchManager.css" />
     <Content Include="Controls\HrmsSyncInfoPanel.ascx" />
+    <Content Include="Controls\EmployeePicker.ascx" />
+    <Content Include="Controls\VmsProcessingOverlay.ascx" />
+    <Content Include="Scripts\employee-picker.js" />
     <Content Include="SubmitClaim.aspx" />
     <Content Include="UiControlMapper.aspx" />
     <Content Include="UserRoleAudit.aspx" />
@@ -450,6 +453,7 @@
       <SubType>Designer</SubType>
     </Content>
     <Content Include="PermDump.ashx" />
+    <Content Include="EmployeeLookup.ashx" />
     <None Include="Properties\PublishProfiles\ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml" />
     <None Include="Properties\PublishProfiles\LIVE.pubxml" />
     <None Include="Properties\PublishProfiles\LocalDeploy.pubxml" />
@@ -853,6 +857,13 @@
     <Compile Include="Controls\HrmsSyncInfoPanel.ascx.designer.cs">
       <DependentUpon>HrmsSyncInfoPanel.ascx</DependentUpon>
     </Compile>
+    <Compile Include="Controls\EmployeePicker.ascx.cs">
+      <DependentUpon>EmployeePicker.ascx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Controls\EmployeePicker.ascx.designer.cs">
+      <DependentUpon>EmployeePicker.ascx</DependentUpon>
+    </Compile>
     <Compile Include="HrmsBatchManager.aspx.cs">
       <DependentUpon>HrmsBatchManager.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -1009,6 +1020,9 @@
     <Compile Include="PasswordHasher.cs" />
     <Compile Include="PermDump.ashx.cs">
       <DependentUpon>PermDump.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="EmployeeLookup.ashx.cs">
+      <DependentUpon>EmployeeLookup.ashx</DependentUpon>
     </Compile>
     <Compile Include="PermissionCache.cs" />
     <Compile Include="PermissionHelper.cs" />
@@ -1575,6 +1589,10 @@
     <Compile Include="DAL\VmsVisitorRepository.cs" />
     <Compile Include="DAL\VmsVisitorManagementRepository.cs" />
     <Compile Include="DAL\VmsGateScannerRepository.cs" />
+    <Compile Include="DAL\VmsBranchContactRepository.cs" />
+    <Compile Include="DAL\VmsAdminNotificationRepository.cs" />
+    <Compile Include="DAL\EmployeeLookupRepository.cs" />
+    <Compile Include="DAL\VmsVisitorEmailCard.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestType.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestTypeTaxonomyAvailability.cs" />
     <Compile Include="ITSM\DAL\Entities\Category.cs" />

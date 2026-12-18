@@ -1,5 +1,6 @@
 ﻿<%@ Page Title="Gate Scanner" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="VMS_GateScanner.aspx.cs" Inherits="AnmolDristi.VMS_GateScanner" %>
 
+<%@ Register Src="~/Controls/VmsProcessingOverlay.ascx" TagPrefix="vms" TagName="Processing" %>
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <style>
@@ -94,6 +95,7 @@
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
+    <vms:Processing runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-10 col-md-offset-1 col-sm-12 col-xs-12">
