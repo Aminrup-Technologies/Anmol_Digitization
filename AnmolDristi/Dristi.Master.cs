@@ -267,6 +267,16 @@ namespace AnmolDristi
             if (ITSM_CreateTicket != null)
                 ITSM_CreateTicket.Visible = true;
 
+            // VMS "My Visitors" is the host's own approval list: every query and action on the
+            // page is scoped to the logged-in employee's HostEmployeeCode, so it is shown to
+            // every authenticated employee. The other VMS items (Org Details, Gate Scanner,
+            // Admin Pending, Reception View, My Visits) stay driven by UI.*.View permissions
+            // applied above. Force the parent first: Control.Visible is false while any parent is hidden.
+            if (VMS_Module != null)
+                VMS_Module.Visible = true;
+            if (VMS_MyVisitors != null)
+                VMS_MyVisitors.Visible = true;
+
             // SLA Config has no read-only View mode: the page requires
             // ITSM.SlaConfig.Manage on load. Gate the menu on Manage after
             // ITSM_Module is forced visible — Control.Visible is false while

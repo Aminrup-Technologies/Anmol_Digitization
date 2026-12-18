@@ -76,6 +76,13 @@
                                 <div role="tabpanel" class="tab-pane fade" id="tab_history" aria-labelledby="profile-tab">
                                     <div class="table-responsive" style="margin-top:15px;">
                                         <asp:GridView ID="gvHistory" runat="server" AutoGenerateColumns="False" CssClass="table table-striped table-bordered" DataKeyNames="LogID" OnRowCommand="gvHistory_RowCommand" OnRowDataBound="gvHistory_RowDataBound">
+                                            <EmptyDataTemplate>
+                                                <div class="text-center" style="padding: 30px; color: #73879C;">
+                                                    <i class="fa fa-users fa-3x"></i>
+                                                    <h4>No visitors have been assigned to you yet.</h4>
+                                                    <p>Visit requests that name you as the host will appear here.</p>
+                                                </div>
+                                            </EmptyDataTemplate>
                                             <Columns>
                                                 <asp:BoundField DataField="VisitorName" HeaderText="Visitor Name" />
                                                 <asp:BoundField DataField="VisitorCompany" HeaderText="Company" />
