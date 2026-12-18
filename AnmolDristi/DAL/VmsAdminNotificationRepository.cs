@@ -575,7 +575,7 @@ namespace AnmolDristi.DAL
                                 includeHostApproveLink: false,
                                 adminNote: adminNote,
                                 adminActor: adminActor,
-                                audienceHtml: BuildAudienceHtml(plan, individualRecipients.Count > 0));
+                                audienceHtml: string.Empty);
 
                             InsertCombinedQueueRow(con, trans, visit.LogId, plan, subject, combinedBody, sourceModule);
                             queued++;
@@ -753,7 +753,7 @@ namespace AnmolDristi.DAL
                                 plan.To[0],
                                 adminNote,
                                 adminActor,
-                                BuildAudienceHtml(plan, hostSentSeparately: false));
+                                string.Empty);
 
                             InsertCombinedQueueRow(con, trans, 0, plan, subject, combinedBody, sourceModule);
                             queued++;
@@ -1415,6 +1415,10 @@ namespace AnmolDristi.DAL
             return sb.ToString();
         }
 
+        /// <summary>
+        /// A null <paramref name="audienceHtml"/> means a per-recipient email. Any non-null value
+        /// means one combined email; recipients are carried in the To/CC/BCC headers, not the body.
+        /// </summary>
         private static void AppendGreeting(StringBuilder sb, string encRecipient, string encRole, string audienceHtml)
         {
             if (audienceHtml == null)
@@ -1554,27 +1558,6 @@ namespace AnmolDristi.DAL
             foreach (ResolvedRecipient r in recipients)
                 emails.Add(r.Email);
             return string.Join("; ", emails);
-        }
-
-        private static string BuildAudienceHtml(CombinedMailPlan plan, bool hostSentSeparately)
-        {
-            var sb = new StringBuilder();
-            sb.Append("<p style='font-size:12px;color:#73879C;margin:4px 0 12px;'>");
-            sb.Append("<b>To:</b> ").Append(FormatAudienceNames(plan.To));
-            if (plan.Cc.Count > 0)
-                sb.Append("<br/><b>CC:</b> ").Append(FormatAudienceNames(plan.Cc));
-            if (hostSentSeparately)
-                sb.Append("<br/><i>The Host was sent a separate email with the approval link.</i>");
-            sb.Append("</p>");
-            return sb.ToString();
-        }
-
-        private static string FormatAudienceNames(List<ResolvedRecipient> recipients)
-        {
-            var parts = new List<string>(recipients.Count);
-            foreach (ResolvedRecipient r in recipients)
-                parts.Add(HttpUtility.HtmlEncode(r.DisplayName) + " (" + HttpUtility.HtmlEncode(r.RoleLabel) + ")");
-            return string.Join("; ", parts);
         }
 
         private static void InsertCombinedQueueRow(
