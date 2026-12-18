@@ -105,7 +105,7 @@
                                                     <ItemTemplate>
                                                         <asp:LinkButton ID="btnManualCheckIn" runat="server" CommandName="ManualCheckIn" CommandArgument='<%# Eval("LogID") %>' 
                                                             CssClass="btn btn-info btn-xs" 
-                                                            Visible='<%# Convert.ToString(Eval("ApprovalStatus")) == "Approved" && Convert.ToString(Eval("VisitStatus")) != "Checked-In" && Convert.ToString(Eval("VisitStatus")) != "Checked-Out" %>' 
+                                                            Visible='<%# Convert.ToString(Eval("ApprovalStatus")) == "Approved" && Convert.ToString(Eval("VisitStatus")) != "Checked-In" && Convert.ToString(Eval("VisitStatus")) != "Checked-Out" && Convert.ToString(Eval("VisitStatus")) != "NoShow" %>' 
                                                             OnClientClick="return confirm('Are you sure you want to manually Check-IN this visitor?');">
                                                             <i class="fa fa-sign-in"></i> Check-In
                                                         </asp:LinkButton>

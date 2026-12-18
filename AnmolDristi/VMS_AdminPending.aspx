@@ -146,7 +146,7 @@
                                             <div class="col-md-8 text-right" style="padding-top: 25px;">
                                                 <asp:LinkButton ID="btnBackflushExpired" runat="server" CssClass="btn btn-warning btn-sm"
                                                     OnClick="btnBackflushExpired_Click"
-                                                    OnClientClick="return confirm('Nightly backflush: past days with In get Out at 23:59; past days with neither In nor Out become NoShow; expired parents close using existing Out / ValidUpto. Still-valid future days stay open.');"
+                                                    OnClientClick="return confirm('Nightly backflush: past days with In get Out at 23:59; past days with neither In nor Out become NoShow. Expired visits close as Checked-Out (Out = last day Out) or as NoShow when the visitor never checked in. Still-valid future days stay open.');"
                                                     ToolTip="Close expired open visits with original timestamps">
                                                     <i class="fa fa-history"></i> Backflush Expired (Nightly)
                                                 </asp:LinkButton>
