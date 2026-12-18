@@ -11,18 +11,74 @@ namespace AnmolDristi
 {
     public partial class viewusers : BasePage
     {
+        // Same gates that unlock the Manage Users link on datamastering_home.aspx.
+        private const string ManageUsersControlId = "btn_ManageUser";
+
+        // Must stay above the 60-second client and server heartbeat interval.
+        private const int OnlineWindowMinutes = 3;
+
         protected void Page_Load(object sender, EventArgs e)
         {
+            if (Session["USERID"] == null || Session["USERNAME"] == null || Session["WORKMAN"] == null)
+            {
+                Response.Redirect("login.aspx");
+                return;
+            }
+
+            // Redirect with endResponse so grid commands cannot run on a denied postback.
+            if (!CanManageUsers())
+            {
+                Response.Redirect("~/AccessDenied.aspx?perm=" + HttpUtility.UrlEncode(ManageUsersControlId));
+                return;
+            }
+
             if (!IsPostBack)
             {
-                if (Session["USERID"] == null || Session["USERNAME"] == null || Session["WORKMAN"] == null)
-                {
-                    Response.Redirect("login.aspx");
-                }
-                else
-                {
-                    BindEmployeeData();
-                }
+                BindEmployeeData();
+            }
+        }
+
+        // Used by the grid: "just now", "5 min ago", "3 h ago", "2 d ago".
+        protected string FormatRelativeTime(object value)
+        {
+            if (value == null || value == DBNull.Value) return string.Empty;
+
+            TimeSpan age = DateTime.Now - Convert.ToDateTime(value);
+            if (age.TotalSeconds < 0) age = TimeSpan.Zero;
+
+            if (age.TotalMinutes < 1) return "just now";
+            if (age.TotalMinutes < 60) return (int)age.TotalMinutes + " min ago";
+            if (age.TotalHours < 24) return (int)age.TotalHours + " h ago";
+            return (int)age.TotalDays + " d ago";
+        }
+
+        private bool CanManageUsers()
+        {
+            return HasPermission("UI.AdminControl.View")
+                && HasPermission("UI.DataMST.View")
+                && HasUiControlAccess(ManageUsersControlId);
+        }
+
+        private bool HasUiControlAccess(string controlId)
+        {
+            int userId;
+            if (!TryGetCurrentUserId(out userId)) return false;
+
+            string query = @"
+                SELECT TOP 1 1
+                FROM dbo.UserRole ur WITH(NOLOCK)
+                INNER JOIN dbo.RolePermission rp WITH(NOLOCK) ON ur.RoleId = rp.RoleId
+                INNER JOIN dbo.UiControlMap m WITH(NOLOCK) ON rp.PermissionId = m.PermissionId
+                WHERE ur.UserId = @UserId AND LTRIM(RTRIM(m.ControlId)) = @ControlId";
+
+            string connectionString = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
+            using (SqlConnection conn = new SqlConnection(connectionString))
+            using (SqlCommand cmd = new SqlCommand(query, conn))
+            {
+                cmd.Parameters.AddWithValue("@UserId", userId);
+                cmd.Parameters.AddWithValue("@ControlId", controlId);
+                conn.Open();
+                return cmd.ExecuteScalar() != null;
             }
         }
 
@@ -34,7 +90,10 @@ namespace AnmolDristi
                     u.EmployeeCode, 
                     u.EmployeeName, 
                     u.Mobile, 
+                    u.Email,
                     u.EmployeeStatus,
+                    u.DPDPConsentGiven,
+                    u.DPDPConsentDate,
                     u.ReportingManager,
                     u.ReportingManagerCode,
                     d.Department_Description AS DepartmentName,
@@ -44,7 +103,9 @@ namespace AnmolDristi
                     r.Region_Description AS RegionName,
                     g.Grade_Description AS GradeName,
                     s.LoginTime AS LastLogin,
-                    s.IsActive AS IsOnline
+                    COALESCE(s.LastHeartbeat, s.LoginTime) AS LastSeen,
+                    CASE WHEN s.LoginTime IS NOT NULL THEN s.LogoutTime ELSE u.LastLogoutDate END AS LastLogout,
+                    CAST(ISNULL(o.IsOnline, 0) AS BIT) AS IsOnline
                 FROM dbo.MST_UserMaster u
                 LEFT JOIN dbo.MST_Designation desg ON u.Designation_ID = desg.Id
                 LEFT JOIN dbo.MST_Branch b ON u.BranchId = b.Branch_ID
@@ -53,9 +114,15 @@ namespace AnmolDristi
                 LEFT JOIN dbo.MST_Region r ON CAST(u.RegionId AS VARCHAR(50)) = r.Region_ID
                 LEFT JOIN dbo.MST_Grade g ON CAST(u.GradeId AS VARCHAR(50)) = g.Grade_ID
                 OUTER APPLY (
-                    SELECT TOP 1 LoginTime, IsActive FROM ActiveUserSession WITH(NOLOCK) 
+                    SELECT TOP 1 LoginTime, LastHeartbeat, LogoutTime FROM ActiveUserSession WITH(NOLOCK) 
                     WHERE EmployeeCode = u.EmployeeCode ORDER BY LoginTime DESC
                 ) s
+                OUTER APPLY (
+                    SELECT TOP 1 1 AS IsOnline FROM ActiveUserSession WITH(NOLOCK)
+                    WHERE EmployeeCode = u.EmployeeCode
+                      AND IsActive = 1
+                      AND COALESCE(LastHeartbeat, LoginTime) >= DATEADD(MINUTE, -@OnlineWindowMinutes, GETDATE())
+                ) o
                 WHERE 1=1";
 
             // 1. Name/Code Search Filter
@@ -74,7 +141,7 @@ namespace AnmolDristi
             if (activityFilter != "All")
             {
                 if (activityFilter == "OnlineNow")
-                    query += " AND s.IsActive = 1";
+                    query += " AND o.IsOnline = 1";
                 else if (activityFilter == "Active30")
                     query += " AND s.LoginTime >= DATEADD(day, -30, GETDATE())";
                 else if (activityFilter == "Inactive30")
@@ -90,6 +157,8 @@ namespace AnmolDristi
             {
                 using (SqlCommand cmd = new SqlCommand(query, conn))
                 {
+                    cmd.Parameters.AddWithValue("@OnlineWindowMinutes", OnlineWindowMinutes);
+
                     if (!string.IsNullOrEmpty(searchKeyword))
                         cmd.Parameters.AddWithValue("@Search", "%" + searchKeyword.Trim() + "%");
 

@@ -125,7 +125,30 @@
 
                                     <Columns>
                                         <asp:BoundField DataField="EmployeeCode" HeaderText="Emp Code" />
-                                        <asp:BoundField DataField="EmployeeName" HeaderText="Employee Name" ControlStyle-Font-Bold="true"/>
+                                        <asp:TemplateField HeaderText="Employee Name">
+                                            <ItemTemplate>
+                                                <strong><%# HttpUtility.HtmlEncode(Convert.ToString(Eval("EmployeeName"))) %></strong>
+                                                <div style="font-size: 11px; margin-top: 3px; color: #73879C;">
+                                                    <i class="fa fa-phone"></i>
+                                                    <%# string.IsNullOrWhiteSpace(Convert.ToString(Eval("Mobile")))
+                                                        ? "<span class='text-muted'>N/A</span>"
+                                                        : HttpUtility.HtmlEncode(Convert.ToString(Eval("Mobile")).Trim()) %>
+                                                </div>
+                                                <div style="font-size: 11px; color: #73879C; word-break: break-all;">
+                                                    <i class="fa fa-envelope-o"></i>
+                                                    <%# string.IsNullOrWhiteSpace(Convert.ToString(Eval("Email")))
+                                                        ? "<span class='text-muted'>N/A</span>"
+                                                        : HttpUtility.HtmlEncode(Convert.ToString(Eval("Email")).Trim()) %>
+                                                </div>
+                                                <div style="margin-top: 4px;">
+                                                    <%# (Eval("DPDPConsentGiven") != DBNull.Value && Convert.ToBoolean(Eval("DPDPConsentGiven")))
+                                                        ? "<span class='label label-success' style='font-size: 10px;' title='DPDP consent given'><i class='fa fa-check'></i> DPDP Consent"
+                                                            + (Eval("DPDPConsentDate") != DBNull.Value ? " " + Convert.ToDateTime(Eval("DPDPConsentDate")).ToString("dd-MMM-yy") : "")
+                                                            + "</span>"
+                                                        : "<span class='label label-warning' style='font-size: 10px;' title='DPDP consent not recorded'><i class='fa fa-clock-o'></i> DPDP Pending</span>" %>
+                                                </div>
+                                            </ItemTemplate>
+                                        </asp:TemplateField>
 
                                         <asp:BoundField DataField="GradeName" HeaderText="Grade" />
                                         <asp:BoundField DataField="DesignationName" HeaderText="Designation" />
@@ -153,9 +176,24 @@
                                                     </span>
                                                 </div>
 
-                                                <div style="color: #73879C; margin-top: 2px; font-size: 11px;">
-                                                    <i class="fa fa-clock-o"></i> <%# Eval("LastLogin") != DBNull.Value ? Convert.ToDateTime(Eval("LastLogin")).ToString("dd-MMM-yy HH:mm") : "Never Logged In" %>
+                                                <div style="color: #73879C; margin-top: 2px; font-size: 11px;" title="Start of the user's most recent session">
+                                                    <i class="fa fa-sign-in"></i> Login:
+                                                    <%# Eval("LastLogin") != DBNull.Value ? Convert.ToDateTime(Eval("LastLogin")).ToString("dd-MMM-yy HH:mm") : "Never Logged In" %>
                                                 </div>
+
+                                                <%# Eval("LastSeen") != DBNull.Value
+                                                    ? "<div style='color: #73879C; font-size: 11px;' title='Last time the portal heard from the user&#39;s browser'>"
+                                                        + "<i class='fa fa-eye'></i> Last seen: "
+                                                        + Convert.ToDateTime(Eval("LastSeen")).ToString("dd-MMM-yy HH:mm")
+                                                        + " <span class='text-muted'>(" + FormatRelativeTime(Eval("LastSeen")) + ")</span></div>"
+                                                    : "" %>
+
+                                                <%# Eval("LastLogout") != DBNull.Value
+                                                    ? "<div style='color: #73879C; font-size: 11px;' title='When the user&#39;s latest session ended (sign-out, idle timeout, or session cleanup)'>"
+                                                        + "<i class='fa fa-sign-out'></i> Last logout: "
+                                                        + Convert.ToDateTime(Eval("LastLogout")).ToString("dd-MMM-yy HH:mm")
+                                                        + "</div>"
+                                                    : "" %>
                                             </ItemTemplate>
                                         </asp:TemplateField>
 

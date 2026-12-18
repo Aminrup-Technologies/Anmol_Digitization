@@ -146,16 +146,17 @@
     <script type="text/javascript">
         var idleTimeout;
         var logoutTime;
+        var IDLE_LIMIT_MS = 10 * 60 * 1000;
+        // Shared across tabs so activity in one tab keeps the others from ending the common server session.
+        var LAST_ACTIVITY_KEY = 'app_lastActivity';
+        var lastActivityWrite = 0;
+        var idleLoggingOut = false;
 
         function startIdleTimer() {
-            idleTimeout = setTimeout(function () {
-                if (typeof showSigningOut === 'function') showSigningOut();
-                location.href = window.__loginUrl;
-            }, 10 * 60 * 1000); // 10 minutes in milliseconds
+            idleTimeout = setTimeout(onIdleTimeout, IDLE_LIMIT_MS);
 
             // Calculate the logout time
-            logoutTime = new Date();
-            logoutTime.setMinutes(logoutTime.getMinutes() + 10); // Adding 5 minutes to the current time
+            logoutTime = new Date(Date.now() + IDLE_LIMIT_MS);
 
             // Update the display
             updateDisplay();
@@ -166,8 +167,40 @@
             startIdleTimer();
         }
 
+        function recordSharedActivity() {
+            var now = Date.now();
+            if (now - lastActivityWrite < 5000) return;
+            lastActivityWrite = now;
+            try { localStorage.setItem(LAST_ACTIVITY_KEY, String(now)); } catch (e) { }
+        }
+
+        function sharedLastActivity() {
+            try { return parseInt(localStorage.getItem(LAST_ACTIVITY_KEY), 10) || 0; } catch (e) { return 0; }
+        }
+
+        function onIdleTimeout() {
+            if (idleLoggingOut) return;
+
+            var remaining = sharedLastActivity() + IDLE_LIMIT_MS - Date.now();
+            if (remaining > 0) {
+                clearTimeout(idleTimeout);
+                idleTimeout = setTimeout(onIdleTimeout, remaining);
+                logoutTime = new Date(Date.now() + remaining);
+                return;
+            }
+
+            idleLoggingOut = true;
+            if (typeof window.appDoLogout === 'function') {
+                window.appDoLogout('idle');
+                return;
+            }
+            if (typeof showSigningOut === 'function') showSigningOut();
+            location.href = window.__loginUrl;
+        }
+
         function handleUserActivity() {
             resetIdleTimer();
+            recordSharedActivity();
         }
 
         function updateDisplay() {
@@ -187,8 +220,7 @@
 
             // If we've reached 0 minutes and 0 seconds, initiate logout
             if (timeLeft <= 0) {
-                if (typeof showSigningOut === 'function') showSigningOut();
-                location.href = window.__loginUrl;
+                onIdleTimeout();
                 return;
             }
         }
@@ -197,6 +229,7 @@
             // ERP idle timeout must not run on anonymous/public VMS pages.
             // Flag is server-rendered from IsAnonymousAccessPage() — do not add client page lists.
             if (!window.__anonymousAccessPage) {
+                recordSharedActivity();
                 startIdleTimer();
                 setInterval(updateDisplay, 1000);
                 document.addEventListener("mousemove", handleUserActivity);
@@ -344,7 +377,9 @@
                 if (token) {
                     // Best-effort call to server to mark session inactive
                     fetch(window.__logoutHandlerUrl + '?loginToken=' + encodeURIComponent(token), {
-                        method: 'GET'
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        keepalive: true
                     }).catch(function () {
                         // ignore network errors, still proceed
                     });
