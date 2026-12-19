@@ -75,6 +75,8 @@
                                 <div class="clearfix"></div>
                             </div>
                             <div class="x_content">
+                                <%-- SAP Code links an HR plant (MST_Plant, written by the HRMS import) to a QA/QC plant (MST_PlantDetails.sap_code); the import never writes it. --%>
+                                <asp:Literal ID="lit_PlantHealth" runat="server"></asp:Literal>
                                 <div class="row">
                                     <div class="card-box col-md-12 col-sm-12" style="width: 100%; height: 450px; overflow: scroll;">
                                         <asp:GridView ID="GridViewPlants" runat="server" AutoGenerateColumns="False" DataKeyNames="Id"
@@ -87,10 +89,31 @@
                                             OnRowDataBound="GridViewPlants_RowDataBound" OnPageIndexChanging="GridViewPlants_PageIndexChanging" >
                                             <Columns>
                                                 <asp:BoundField DataField="Id" HeaderText="ID" ReadOnly="True" />
-                                                <asp:BoundField DataField="PlantID_Description" HeaderText="Plant Description" />
-                                                <asp:BoundField DataField="PlantID_ID" HeaderText="Plant ID" />
+                                                <asp:TemplateField HeaderText="Plant Description">
+                                                    <ItemTemplate><%# HttpUtility.HtmlEncode(Convert.ToString(Eval("PlantID_Description"))) %></ItemTemplate>
+                                                    <EditItemTemplate>
+                                                        <asp:TextBox ID="TextBox1" runat="server" CssClass="form-control form-control-sm" MaxLength="50" Text='<%# Bind("PlantID_Description") %>'></asp:TextBox>
+                                                    </EditItemTemplate>
+                                                </asp:TemplateField>
+                                                <asp:TemplateField HeaderText="Plant ID">
+                                                    <ItemTemplate><%# HttpUtility.HtmlEncode(Convert.ToString(Eval("PlantID_ID"))) %></ItemTemplate>
+                                                    <EditItemTemplate>
+                                                        <asp:TextBox ID="TextBox2" runat="server" CssClass="form-control form-control-sm" MaxLength="50" Text='<%# Bind("PlantID_ID") %>'></asp:TextBox>
+                                                    </EditItemTemplate>
+                                                </asp:TemplateField>
+                                                <asp:TemplateField HeaderText="SAP Code">
+                                                    <ItemTemplate><%# Eval("SAP_Code") %></ItemTemplate>
+                                                    <EditItemTemplate>
+                                                        <asp:TextBox ID="TB_SapCode" runat="server" CssClass="form-control form-control-sm" MaxLength="9" Placeholder="blank = none" Text='<%# Bind("SAP_Code") %>'></asp:TextBox>
+                                                        <asp:RegularExpressionValidator ID="REV_SapCode" runat="server" ControlToValidate="TB_SapCode" ValidationGroup="GridEdit" ForeColor="Red" ErrorMessage="Numbers only" ValidationExpression="^[0-9]{0,9}$" Display="Dynamic"></asp:RegularExpressionValidator>
+                                                    </EditItemTemplate>
+                                                </asp:TemplateField>
+                                                <asp:TemplateField HeaderText="Linked QA/QC Plant">
+                                                    <ItemTemplate><asp:Literal ID="lit_QcLink" runat="server"></asp:Literal></ItemTemplate>
+                                                </asp:TemplateField>
+                                                <asp:BoundField DataField="ActiveEmployees" HeaderText="Active Employees" ReadOnly="True" />
 
-                                                <asp:CommandField ShowEditButton="True" ShowDeleteButton="True" ControlStyle-CssClass="btn btn-primary btn-sm" />
+                                                <asp:CommandField ShowEditButton="True" ShowDeleteButton="True" ValidationGroup="GridEdit" ControlStyle-CssClass="btn btn-primary btn-sm" />
                                             </Columns>
                                         </asp:GridView>
                                     </div>

@@ -55,6 +55,7 @@ namespace AnmolDristi
             {
                 BindAllDropdowns();
                 LoadEmployeeDetails(_target);
+                BindQcPlants();
                 BindHeader();
                 BindRoles();
                 BindPermissions();
@@ -230,7 +231,6 @@ namespace AnmolDristi
             DatabaseHelper.BindDropDownList("SELECT Department_Description, Department_ID FROM MST_Department", DDL_Department, "Department_Description", "Department_ID", out recordsBound);
             DatabaseHelper.BindDropDownList("SELECT SubDepartment_Description, SubDepartment_ID FROM MST_SubDepartment", DDL_SubDepartment, "SubDepartment_Description", "SubDepartment_ID", out recordsBound);
             DatabaseHelper.BindDropDownList("SELECT Category_Description, Category_ID FROM MST_Category", DDL_Category, "Category_Description", "Category_ID", out recordsBound);
-            DatabaseHelper.BindDropDownList("SELECT PlantID_Description, PlantID_ID FROM MST_Plant", DDL_Plant, "PlantID_Description", "PlantID_ID", out recordsBound);
             DatabaseHelper.BindDropDownList("SELECT Grade_Description, Grade_ID FROM MST_Grade", DDL_Grade, "Grade_Description", "Grade_ID", out recordsBound);
             DatabaseHelper.BindDropDownList("SELECT Branch_Description, Branch_ID FROM MST_Branch", DDL_Branch, "Branch_Description", "Branch_ID", out recordsBound);
 
@@ -253,7 +253,6 @@ namespace AnmolDristi
                 new OrgBinding("DepartmentId", DDL_Department),
                 new OrgBinding("SubDepartmentId", DDL_SubDepartment),
                 new OrgBinding("CategoryId", DDL_Category),
-                new OrgBinding("PlantId", DDL_Plant),
                 new OrgBinding("GradeId", DDL_Grade),
                 new OrgBinding("BranchId", DDL_Branch)
             };
@@ -459,16 +458,28 @@ namespace AnmolDristi
                 ? (manager != null && manager.ManagerCode != null ? manager.ManagerCode : string.Empty)
                 : oldManager2Code;
             string changes = GetAllFieldChanges(resolvedOrg, oldManager2Code, newManager2Code);
-            if (string.IsNullOrEmpty(changes))
+
+            string plantError;
+            QcPlantIntent plantIntent = ReadQcIntent(out plantError);
+            if (plantError != null)
+            {
+                ShowNotification("Plant Name", plantError, "error");
+                return;
+            }
+            bool plantChanged = plantIntent != null
+                && !string.Equals(plantIntent.Key, Convert.ToString(ViewState[ViewStateQcOriginal]), StringComparison.Ordinal);
+
+            if (string.IsNullOrEmpty(changes) && !plantChanged)
             {
                 ShowNotification("No Changes", "No data was modified.", "info");
                 return;
             }
 
+            // MST_UserMaster.PlantId is HR-owned (HRMS sync); the Plant Name field saves the QA/QC plant assignment instead.
             string query = @"UPDATE MST_UserMaster SET 
                                 EmployeeName = @EmployeeName, CompanyId = @CompanyId, RegionId = @RegionId, 
                                 DivisionId = @DivisionId, DepartmentId = @DepartmentId, SubDepartmentId = @SubDepartmentId, 
-                                CategoryId = @CategoryId, PlantId = @PlantId, GradeId = @GradeId, BranchId = @BranchId, 
+                                CategoryId = @CategoryId, GradeId = @GradeId, BranchId = @BranchId, 
                                 DOJ = @DOJ, Email = @Email, Mobile = @Mobile, Gender = @Gender,
                                 Designation_ID = @DesignationId, EmployeeStatus = @EmployeeStatus,
                                 ReportingManager = CASE WHEN @HierarchyChanged = 1 THEN @ReportingManager ELSE ReportingManager END,
@@ -481,74 +492,95 @@ namespace AnmolDristi
 
             try
             {
-                using (SqlConnection conn = new SqlConnection(connectionString))
+                string extra = string.Empty;
+                if (!string.IsNullOrEmpty(changes))
                 {
-                    using (SqlCommand cmd = new SqlCommand(query, conn))
+                    using (SqlConnection conn = new SqlConnection(connectionString))
                     {
-                        cmd.Parameters.AddWithValue("@EmployeeCode", _targetCode);
-                        cmd.Parameters.AddWithValue("@EmployeeName", TB_EmpName.Text.Trim());
-                        cmd.Parameters.AddWithValue("@CompanyId", DDL_Company.SelectedValue);
-                        cmd.Parameters.AddWithValue("@RegionId", resolvedOrg["RegionId"]);
-                        cmd.Parameters.AddWithValue("@DivisionId", resolvedOrg["DivisionId"]);
-                        cmd.Parameters.AddWithValue("@DepartmentId", resolvedOrg["DepartmentId"]);
-                        cmd.Parameters.AddWithValue("@SubDepartmentId", resolvedOrg["SubDepartmentId"]);
-                        cmd.Parameters.AddWithValue("@CategoryId", resolvedOrg["CategoryId"]);
-                        cmd.Parameters.AddWithValue("@PlantId", resolvedOrg["PlantId"]);
-                        cmd.Parameters.AddWithValue("@GradeId", resolvedOrg["GradeId"]);
-                        cmd.Parameters.AddWithValue("@BranchId", resolvedOrg["BranchId"]);
-                        cmd.Parameters.AddWithValue("@DOJ", TB_DOJ.Text);
-                        cmd.Parameters.AddWithValue("@Email", TB_Email.Text.Trim());
-                        cmd.Parameters.AddWithValue("@Mobile", TB_Mobile.Text.Trim());
-                        cmd.Parameters.AddWithValue("@Gender", RBL_Gender.SelectedItem != null ? RBL_Gender.SelectedItem.Text : "");
+                        using (SqlCommand cmd = new SqlCommand(query, conn))
+                        {
+                            cmd.Parameters.AddWithValue("@EmployeeCode", _targetCode);
+                            cmd.Parameters.AddWithValue("@EmployeeName", TB_EmpName.Text.Trim());
+                            cmd.Parameters.AddWithValue("@CompanyId", DDL_Company.SelectedValue);
+                            cmd.Parameters.AddWithValue("@RegionId", resolvedOrg["RegionId"]);
+                            cmd.Parameters.AddWithValue("@DivisionId", resolvedOrg["DivisionId"]);
+                            cmd.Parameters.AddWithValue("@DepartmentId", resolvedOrg["DepartmentId"]);
+                            cmd.Parameters.AddWithValue("@SubDepartmentId", resolvedOrg["SubDepartmentId"]);
+                            cmd.Parameters.AddWithValue("@CategoryId", resolvedOrg["CategoryId"]);
+                            cmd.Parameters.AddWithValue("@GradeId", resolvedOrg["GradeId"]);
+                            cmd.Parameters.AddWithValue("@BranchId", resolvedOrg["BranchId"]);
+                            cmd.Parameters.AddWithValue("@DOJ", TB_DOJ.Text);
+                            cmd.Parameters.AddWithValue("@Email", TB_Email.Text.Trim());
+                            cmd.Parameters.AddWithValue("@Mobile", TB_Mobile.Text.Trim());
+                            cmd.Parameters.AddWithValue("@Gender", RBL_Gender.SelectedItem != null ? RBL_Gender.SelectedItem.Text : "");
 
-                        int designationId;
-                        cmd.Parameters.Add("@DesignationId", SqlDbType.Int).Value =
-                            int.TryParse(DDL_Designation.SelectedValue, out designationId) && designationId > 0 ? (object)designationId : DBNull.Value;
-                        cmd.Parameters.Add("@EmployeeStatus", SqlDbType.VarChar, 50).Value = newStatus;
+                            int designationId;
+                            cmd.Parameters.Add("@DesignationId", SqlDbType.Int).Value =
+                                int.TryParse(DDL_Designation.SelectedValue, out designationId) && designationId > 0 ? (object)designationId : DBNull.Value;
+                            cmd.Parameters.Add("@EmployeeStatus", SqlDbType.VarChar, 50).Value = newStatus;
 
-                        cmd.Parameters.Add("@HierarchyChanged", SqlDbType.Bit).Value = hierarchyChanged;
-                        cmd.Parameters.Add("@ReportingManager", SqlDbType.VarChar, 100).Value =
-                            manager != null ? (object)Truncate(manager.EmployeeName, 100) : DBNull.Value;
-                        cmd.Parameters.Add("@ReportingManagerCode", SqlDbType.VarChar, 50).Value =
-                            manager != null ? (object)manager.EmployeeCode : DBNull.Value;
-                        cmd.Parameters.Add("@ReportingManagersManagerName", SqlDbType.VarChar, 100).Value =
-                            manager != null && manager.ManagerCode != null ? (object)Truncate(manager.ManagerName ?? string.Empty, 100) : DBNull.Value;
-                        cmd.Parameters.Add("@ReportingManagersManagerCode", SqlDbType.VarChar, 50).Value =
-                            manager != null && manager.ManagerCode != null ? (object)manager.ManagerCode : DBNull.Value;
+                            cmd.Parameters.Add("@HierarchyChanged", SqlDbType.Bit).Value = hierarchyChanged;
+                            cmd.Parameters.Add("@ReportingManager", SqlDbType.VarChar, 100).Value =
+                                manager != null ? (object)Truncate(manager.EmployeeName, 100) : DBNull.Value;
+                            cmd.Parameters.Add("@ReportingManagerCode", SqlDbType.VarChar, 50).Value =
+                                manager != null ? (object)manager.EmployeeCode : DBNull.Value;
+                            cmd.Parameters.Add("@ReportingManagersManagerName", SqlDbType.VarChar, 100).Value =
+                                manager != null && manager.ManagerCode != null ? (object)Truncate(manager.ManagerName ?? string.Empty, 100) : DBNull.Value;
+                            cmd.Parameters.Add("@ReportingManagersManagerCode", SqlDbType.VarChar, 50).Value =
+                                manager != null && manager.ManagerCode != null ? (object)manager.ManagerCode : DBNull.Value;
 
-                        conn.Open();
-                        cmd.ExecuteNonQuery();
+                            conn.Open();
+                            cmd.ExecuteNonQuery();
+                        }
+                    }
+
+                    RefreshOrgStateAfterSave(resolvedOrg);
+                    LogAudit("PROFILE_UPDATE", "CHANGES DETECTED:" + Environment.NewLine + changes);
+
+                    if (statusChanged && !string.Equals(newStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                    {
+                        int ended = UserAdminRepository.EndSessions(_targetUserId, null);
+                        UserAdminRepository.RequestSignal(_targetUserId, _targetCode, UserSessionSignalTypes.ForceLogout,
+                            "Status changed to " + newStatus + "; " + ended + " session(s) ended", ActorCode, ActorName);
+                        LogAudit("FORCE_LOGOUT", "Status changed to " + newStatus + "; " + ended + " active session(s) ended.");
+                        if (ended > 0) extra = " " + ended + " active session(s) were ended.";
+                    }
+
+                    ViewState[ViewStateManager2Code] = newManager2Code;
+                    CaptureOriginalValues();
+                    ReloadTarget();
+                    if (hierarchyChanged)
+                    {
+                        TB_Manager2.Text = manager == null ? string.Empty : FormatPerson(manager.ManagerName, manager.ManagerCode);
+                        lit_ManagerLookup.Text = manager == null
+                            ? "<span class='text-muted'>No reporting manager.</span>"
+                            : "<span class='text-muted'>" + HttpUtility.HtmlEncode(manager.EmployeeName) + "</span>";
                     }
                 }
 
-                RefreshOrgStateAfterSave(resolvedOrg);
-                LogAudit("PROFILE_UPDATE", "CHANGES DETECTED:" + Environment.NewLine + changes);
-
-                string extra = string.Empty;
-                if (statusChanged && !string.Equals(newStatus, "Active", StringComparison.OrdinalIgnoreCase))
+                string plantMessage = string.Empty;
+                if (plantChanged)
                 {
-                    int ended = UserAdminRepository.EndSessions(_targetUserId, null);
-                    UserAdminRepository.RequestSignal(_targetUserId, _targetCode, UserSessionSignalTypes.ForceLogout,
-                        "Status changed to " + newStatus + "; " + ended + " session(s) ended", ActorCode, ActorName);
-                    LogAudit("FORCE_LOGOUT", "Status changed to " + newStatus + "; " + ended + " active session(s) ended.");
-                    if (ended > 0) extra = " " + ended + " active session(s) were ended.";
+                    bool saved;
+                    string summary = SaveQcIntent(plantIntent, out saved);
+                    if (saved)
+                    {
+                        LogAudit("QC_PLANTS", summary + ".");
+                        plantMessage = " Plant saved; it applies the next time the employee opens a QC page.";
+                    }
+                    else
+                    {
+                        plantMessage = " Plant not saved: dbo.USR_QcPlantScope is not deployed yet.";
+                    }
                 }
 
-                ViewState[ViewStateManager2Code] = newManager2Code;
-                CaptureOriginalValues();
-                ReloadTarget();
-                if (hierarchyChanged)
-                {
-                    TB_Manager2.Text = manager == null ? string.Empty : FormatPerson(manager.ManagerName, manager.ManagerCode);
-                    lit_ManagerLookup.Text = manager == null
-                        ? "<span class='text-muted'>No reporting manager.</span>"
-                        : "<span class='text-muted'>" + HttpUtility.HtmlEncode(manager.EmployeeName) + "</span>";
-                }
                 BindHeader();
+                BindQcPlants();
                 BindSessions();
                 BindOrg();
                 BindAudit();
-                ShowNotification("Data Success", "Employee details updated and logged successfully!" + extra, "success");
+                string message = (string.IsNullOrEmpty(changes) ? string.Empty : "Employee details updated and logged successfully!") + extra + plantMessage;
+                ShowNotification("Data Success", message.Trim(), "success");
             }
             catch (Exception ex)
             {
@@ -1017,6 +1049,321 @@ namespace AnmolDristi
         }
 
         // =========================================================
+        // --- QA/QC PLANT ACCESS ---
+        // =========================================================
+
+        private const string PlantAuto = "auto";
+        private const string PlantAny = "any";
+        private const string ViewStateQcOriginal = "QC_PLANT_ORIGINAL";
+        private const string ViewStateQcEditable = "QC_PLANT_EDITABLE";
+
+        /// <summary>What the Plant Name field and "Also works at" ticks ask for; saved to USR_QcPlantScope/Access.</summary>
+        private sealed class QcPlantIntent
+        {
+            public bool Automatic;
+            public bool AllPlants;
+            public int? PrimaryPlantId;
+            public List<int> PlantIds = new List<int>();
+
+            public string Key
+            {
+                get
+                {
+                    if (Automatic) return PlantAuto;
+                    if (AllPlants) return PlantAny;
+                    return PrimaryPlantId + ":" + string.Join(",", PlantIds.OrderBy(i => i));
+                }
+            }
+        }
+
+        private Dictionary<int, QcPlant> _qcPlants;
+
+        private Dictionary<int, QcPlant> QcPlants
+        {
+            get { return _qcPlants ?? ReloadQcPlants(); }
+        }
+
+        private Dictionary<int, QcPlant> ReloadQcPlants()
+        {
+            var plants = new Dictionary<int, QcPlant>();
+            foreach (QcPlant p in QcPlantRepository.GetPlants())
+                if (!plants.ContainsKey(p.PlantId)) plants.Add(p.PlantId, p);
+            _qcPlants = plants;
+            return plants;
+        }
+
+        private string QcPlantLabel(int plantId)
+        {
+            QcPlant p;
+            return QcPlants.TryGetValue(plantId, out p) ? p.Label : "Unknown QA/QC plant (" + plantId + ")";
+        }
+
+        private string QcPlantList(IEnumerable<int> plantIds)
+        {
+            return string.Join(", ", plantIds.Select(QcPlantLabel));
+        }
+
+        private bool CanEditQcPlants(out string reason)
+        {
+            reason = null;
+            if (IsImpersonating) reason = "Plant Name changes are disabled while impersonating another user.";
+            else if (IsSelf) reason = "You cannot change your own Plant Name. Ask another administrator.";
+            return reason == null;
+        }
+
+        private static string QcNote(string text, string css)
+        {
+            return "<div class='alert " + css + " border py-2 small mb-2'>" + HttpUtility.HtmlEncode(text) + "</div>";
+        }
+
+        private void BindQcPlants()
+        {
+            bool deployed;
+            QcPlantAssignment assignment;
+            HrPlantBridge bridge;
+            try
+            {
+                assignment = QcPlantRepository.GetAssignment(_targetUserId, out deployed);
+                bridge = QcPlantRepository.GetHrBridge(_targetCode);
+                ReloadQcPlants();
+            }
+            catch (Exception ex)
+            {
+                lit_QcNotice.Text = QcNote("Unable to load plants: " + ex.Message, "alert-danger");
+                lit_QcHrPlant.Text = lit_QcBridge.Text = lit_QcEffective.Text = lit_QcUpdated.Text = "-";
+                DDL_Plant.Items.Clear();
+                DDL_Plant.Items.Add(new ListItem("Unavailable", PlantAuto));
+                CBL_QcPlants.Items.Clear();
+                DDL_Plant.Enabled = CBL_QcPlants.Enabled = false;
+                ViewState[ViewStateQcEditable] = false;
+                ViewState[ViewStateQcOriginal] = PlantAuto;
+                return;
+            }
+
+            // HR plant
+            string hrId = bridge != null ? (bridge.HrPlantId ?? string.Empty).Trim() : string.Empty;
+            if (hrId.Length == 0 || hrId == "0")
+            {
+                lit_QcHrPlant.Text = "<span class='text-muted'>No HR plant.</span>";
+            }
+            else
+            {
+                lit_QcHrPlant.Text = HttpUtility.HtmlEncode(hrId + (string.IsNullOrEmpty(bridge.HrPlantName) ? string.Empty : " - " + bridge.HrPlantName))
+                    + (bridge.HrPlantInMaster ? string.Empty : " <span class='badge badge-warning'>not in MST_Plant</span>");
+            }
+
+            // SAP code bridge
+            if (bridge == null || !bridge.HrPlantInMaster)
+                lit_QcBridge.Text = "<span class='text-muted'>No HR plant to link.</span>";
+            else if (bridge.SapCodes.Count == 0)
+                lit_QcBridge.Text = "<span class='text-warning'>This HR plant has no SAP code, so no QA/QC plant is linked.</span>";
+            else if (bridge.QcPlantIds.Count == 0)
+                lit_QcBridge.Text = "<span class='text-warning'>SAP code " + HttpUtility.HtmlEncode(string.Join(", ", bridge.SapCodes))
+                    + " matches no QA/QC plant.</span>";
+            else
+                lit_QcBridge.Text = HttpUtility.HtmlEncode(QcPlantList(bridge.QcPlantIds))
+                    + (bridge.QcPlantIds.Count > 1 ? " <span class='badge badge-warning'>several plants match</span>" : string.Empty);
+
+            // In effect: exactly what qaqc_inspector_rpt.aspx resolves for this employee
+            QcPlantScope automatic = QcPlantRepository.FromBranchOrHrPlant(bridge != null ? bridge.BranchId : null, hrId, bridge != null ? bridge.QcPlantIds : new List<int>());
+            QcPlantScope scope = assignment != null ? QcPlantRepository.FromAssignment(assignment) : automatic;
+            lit_QcEffective.Text = DescribeQcScope(scope);
+
+            // The SAP link only decides the plant when no earlier rule applies; do not show a warning for a link that is not used.
+            if (automatic.Source == QcPlantScopeSource.DankuniBranch || automatic.Source == QcPlantScopeSource.PanIndiaFallback)
+            {
+                lit_QcBridge.Text = "<span class='text-muted'>Not used - "
+                    + (automatic.Source == QcPlantScopeSource.DankuniBranch ? "the Dankuni branch rule" : "the temporary PAN INDIA rule")
+                    + " applies first. " + lit_QcBridge.Text.Replace("text-warning", "text-muted") + "</span>";
+            }
+
+            if (assignment == null)
+                lit_QcUpdated.Text = "No plant saved here; the automatic rule applies (Dankuni branches, otherwise the HR plant).";
+            else
+                lit_QcUpdated.Text = (string.Equals(assignment.UpdatedBy, QcPlantRepository.SeedMarker, StringComparison.OrdinalIgnoreCase)
+                        ? "<span class='badge badge-secondary'>Seeded from QC history</span> " + HttpUtility.HtmlEncode("on " + assignment.UpdatedOn.ToString("dd-MMM-yyyy HH:mm") + ".")
+                        : HttpUtility.HtmlEncode("Last saved " + assignment.UpdatedOn.ToString("dd-MMM-yyyy HH:mm") + " by "
+                            + FormatPerson(assignment.UpdatedByName, assignment.UpdatedBy) + "."));
+
+            // Plant Name (MST_PlantDetails) and "Also works at"
+            QcPlantIntent current = IntentFromAssignment(assignment);
+            DDL_Plant.Items.Clear();
+            CBL_QcPlants.Items.Clear();
+            DDL_Plant.Items.Add(new ListItem("Automatic - " + DescribeAutomatic(automatic), PlantAuto));
+            DDL_Plant.Items.Add(new ListItem("Any plant (free choice)", PlantAny));
+            foreach (QcPlant p in QcPlants.Values.OrderBy(x => x.Name).ThenBy(x => x.PlantId))
+            {
+                DDL_Plant.Items.Add(new ListItem(p.Label, p.PlantId.ToString()));
+                CBL_QcPlants.Items.Add(new ListItem(p.Label, p.PlantId.ToString()));
+            }
+            foreach (int id in current.PlantIds.Where(i => !QcPlants.ContainsKey(i)))
+            {
+                DDL_Plant.Items.Add(new ListItem(QcPlantLabel(id), id.ToString()));
+                CBL_QcPlants.Items.Add(new ListItem(QcPlantLabel(id), id.ToString()));
+            }
+
+            string selected = current.Automatic ? PlantAuto
+                : current.AllPlants ? PlantAny
+                : current.PrimaryPlantId.Value.ToString();
+            DDL_Plant.ClearSelection();
+            DDL_Plant.Items.FindByValue(selected).Selected = true;
+            foreach (ListItem li in CBL_QcPlants.Items)
+            {
+                int id;
+                li.Selected = !current.Automatic && !current.AllPlants && int.TryParse(li.Value, out id)
+                    && id != current.PrimaryPlantId && current.PlantIds.Contains(id);
+            }
+
+            string blocked;
+            bool canEdit = CanEditQcPlants(out blocked);
+            bool editable = deployed && canEdit;
+            if (!deployed)
+                lit_QcNotice.Text = QcNote("Plant Name cannot be saved until dbo.USR_QcPlantScope is deployed (C_Apply_UserQcPlants.sql). The automatic rule shown applies.", "alert-light");
+            else if (!canEdit)
+                lit_QcNotice.Text = QcNote(blocked, "alert-light");
+            else
+                lit_QcNotice.Text = string.Empty;
+
+            DDL_Plant.Enabled = CBL_QcPlants.Enabled = editable;
+            ViewState[ViewStateQcEditable] = editable;
+            ViewState[ViewStateQcOriginal] = current.Key;
+        }
+
+        private static QcPlantIntent IntentFromAssignment(QcPlantAssignment a)
+        {
+            var intent = new QcPlantIntent();
+            if (a == null) { intent.Automatic = true; return intent; }
+            if (a.AllPlants) { intent.AllPlants = true; return intent; }
+
+            intent.PlantIds = a.PlantIds.Distinct().OrderBy(i => i).ToList();
+            if (intent.PlantIds.Count == 0) { intent.Automatic = true; return intent; }
+            intent.PrimaryPlantId = a.DefaultPlantId.HasValue && intent.PlantIds.Contains(a.DefaultPlantId.Value)
+                ? a.DefaultPlantId.Value
+                : intent.PlantIds[0];
+            return intent;
+        }
+
+        private string DescribeAutomatic(QcPlantScope automatic)
+        {
+            switch (automatic.Source)
+            {
+                case QcPlantScopeSource.DankuniBranch:
+                    return "Dankuni branch: choice of " + QcPlantList(automatic.PlantIds);
+                case QcPlantScopeSource.PanIndiaFallback:
+                    return "temporary PAN INDIA rule, HR plant " + QcPlantRepository.PanIndiaHrPlantId + " (any plant)";
+                case QcPlantScopeSource.HrBridge:
+                    List<int> known = automatic.PlantIds.Where(QcPlants.ContainsKey).ToList();
+                    if (known.Count == 0) return "from HR plant (plant not found)";
+                    return "from HR plant: " + (known.Count == 1 ? QcPlantLabel(known[0]) : "choice of " + QcPlantList(known));
+                default:
+                    return "HR plant not mapped (QC pages show N/A)";
+            }
+        }
+
+        /// <returns>Null when the plant controls are read-only for this request.</returns>
+        private QcPlantIntent ReadQcIntent(out string error)
+        {
+            error = null;
+            if (!(ViewState[ViewStateQcEditable] is bool) || !(bool)ViewState[ViewStateQcEditable]) return null;
+
+            var intent = new QcPlantIntent();
+            string value = DDL_Plant.SelectedValue;
+            List<int> extras = CBL_QcPlants.Items.Cast<ListItem>()
+                .Where(li => li.Selected)
+                .Select(li => { int id; return int.TryParse(li.Value, out id) ? id : 0; })
+                .Where(QcPlants.ContainsKey)
+                .ToList();
+
+            if (value == PlantAuto)
+            {
+                intent.Automatic = true;
+                if (extras.Count > 0) error = "Choose a Plant Name before ticking \"Also works at\", or untick them to keep Automatic.";
+                return intent;
+            }
+            if (value == PlantAny)
+            {
+                intent.AllPlants = true;
+                return intent;
+            }
+
+            int primary;
+            if (!int.TryParse(value, out primary) || !QcPlants.ContainsKey(primary))
+            {
+                if (Convert.ToString(ViewState[ViewStateQcOriginal]).StartsWith(value + ":", StringComparison.Ordinal))
+                    return null;
+                error = "Choose a plant that exists in MST_PlantDetails.";
+                return intent;
+            }
+            intent.PrimaryPlantId = primary;
+            intent.PlantIds = extras.Concat(new[] { primary }).Distinct().OrderBy(i => i).ToList();
+            return intent;
+        }
+
+        private string SaveQcIntent(QcPlantIntent intent, out bool saved)
+        {
+            bool deployed;
+            QcPlantAssignment before = QcPlantRepository.GetAssignment(_targetUserId, out deployed);
+            saved = false;
+            if (!deployed) return null;
+
+            QcPlantAssignment after = null;
+            if (intent.Automatic)
+            {
+                QcPlantRepository.Clear(_targetUserId);
+            }
+            else
+            {
+                after = new QcPlantAssignment { AllPlants = intent.AllPlants, DefaultPlantId = intent.PrimaryPlantId };
+                if (!intent.AllPlants) after.PlantIds.AddRange(intent.PlantIds);
+                if (!QcPlantRepository.Save(_targetUserId, _targetCode, after.AllPlants, after.PlantIds, after.DefaultPlantId, ActorCode, ActorName))
+                    return null;
+            }
+
+            saved = true;
+            return "Plant Name (QA/QC plants): " + DescribeQcAssignment(before) + " -> " + DescribeQcAssignment(after);
+        }
+
+        private string DescribeQcScope(QcPlantScope scope)
+        {
+            string badge;
+            switch (scope.Source)
+            {
+                case QcPlantScopeSource.Assigned: badge = "<span class='badge badge-primary'>Assigned here</span> "; break;
+                case QcPlantScopeSource.DankuniBranch: badge = "<span class='badge badge-info'>Dankuni branch rule</span> "; break;
+                case QcPlantScopeSource.PanIndiaFallback: badge = "<span class='badge badge-info'>Temporary PAN INDIA rule (HR plant " + QcPlantRepository.PanIndiaHrPlantId + ")</span> "; break;
+                case QcPlantScopeSource.HrBridge: badge = "<span class='badge badge-success'>From HR plant</span> "; break;
+                default: badge = "<span class='badge badge-danger'>Not mapped</span> "; break;
+            }
+
+            string text;
+            if (scope.Source == QcPlantScopeSource.NotMapped)
+                text = "QC pages show N/A and the plant cannot be chosen.";
+            else if (scope.AllPlants)
+                text = "Any plant can be chosen"
+                    + (scope.DefaultPlantId.HasValue ? "; " + QcPlantLabel(scope.DefaultPlantId.Value) + " is preselected." : ".");
+            else
+            {
+                List<int> known = scope.PlantIds.Where(QcPlants.ContainsKey).ToList();
+                if (known.Count == 0)
+                    text = "None of the plants exist in MST_PlantDetails; QC pages show Not Found.";
+                else if (known.Count == 1)
+                    text = QcPlantLabel(known[0]) + " - preselected and locked.";
+                else
+                    text = "Choice of " + QcPlantList(known)
+                        + (scope.DefaultPlantId.HasValue ? "; " + QcPlantLabel(scope.DefaultPlantId.Value) + " is preselected." : ".");
+            }
+
+            return badge + HttpUtility.HtmlEncode(text);
+        }
+
+        private string DescribeQcAssignment(QcPlantAssignment a)
+        {
+            if (a == null) return "automatic";
+            string plants = a.AllPlants ? "all plants" : "plants " + (a.PlantIds.Count == 0 ? "(none)" : QcPlantList(a.PlantIds));
+            return plants + (a.DefaultPlantId.HasValue ? ", preselected " + QcPlantLabel(a.DefaultPlantId.Value) : string.Empty);
+        }
+
+        // =========================================================
         // --- ORGANOGRAM ---
         // =========================================================
 
@@ -1183,7 +1530,6 @@ namespace AnmolDristi
             original["DepartmentId"] = OrgOriginalForCapture(snapshot, "DepartmentId", DDL_Department);
             original["SubDepartmentId"] = OrgOriginalForCapture(snapshot, "SubDepartmentId", DDL_SubDepartment);
             original["CategoryId"] = OrgOriginalForCapture(snapshot, "CategoryId", DDL_Category);
-            original["PlantId"] = OrgOriginalForCapture(snapshot, "PlantId", DDL_Plant);
             original["GradeId"] = OrgOriginalForCapture(snapshot, "GradeId", DDL_Grade);
             original["BranchId"] = OrgOriginalForCapture(snapshot, "BranchId", DDL_Branch);
             original["DOJ"] = TB_DOJ.Text;
@@ -1218,7 +1564,6 @@ namespace AnmolDristi
             CompareValue(changes, original, "DepartmentId", resolvedOrg["DepartmentId"]);
             CompareValue(changes, original, "SubDepartmentId", resolvedOrg["SubDepartmentId"]);
             CompareValue(changes, original, "CategoryId", resolvedOrg["CategoryId"]);
-            CompareValue(changes, original, "PlantId", resolvedOrg["PlantId"]);
             CompareValue(changes, original, "GradeId", resolvedOrg["GradeId"]);
             CompareValue(changes, original, "BranchId", resolvedOrg["BranchId"]);
             CompareValue(changes, original, "DOJ", TB_DOJ.Text);
