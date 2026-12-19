@@ -221,6 +221,7 @@
     <Content Include="Aata_Maida_Submitter.aspx" />
     <Content Include="AccessDenied.aspx" />
     <Content Include="AnnouncementCompose.aspx" />
+    <Content Include="AccountActionRequired.aspx" />
     <Content Include="AnnouncementList.aspx" />
     <Content Include="AnnouncementResults.aspx" />
     <Content Include="AddMachine.aspx" />
@@ -550,6 +551,13 @@
     </Compile>
     <Compile Include="AnnouncementList.aspx.designer.cs">
       <DependentUpon>AnnouncementList.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="AccountActionRequired.aspx.cs">
+      <DependentUpon>AccountActionRequired.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="AccountActionRequired.aspx.designer.cs">
+      <DependentUpon>AccountActionRequired.aspx</DependentUpon>
     </Compile>
     <Compile Include="AnnouncementResults.aspx.cs">
       <DependentUpon>AnnouncementResults.aspx</DependentUpon>
@@ -1622,6 +1630,8 @@
     <Compile Include="DAL\EmployeeLookupRepository.cs" />
     <Compile Include="DAL\VmsVisitorEmailCard.cs" />
     <Compile Include="DAL\AnnouncementRepository.cs" />
+    <Compile Include="DAL\UserAdminRepository.cs" />
+    <Compile Include="DAL\PendingActionRepository.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestType.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestTypeTaxonomyAvailability.cs" />
     <Compile Include="ITSM\DAL\Entities\Category.cs" />
