@@ -1632,6 +1632,8 @@
     <Compile Include="DAL\AnnouncementRepository.cs" />
     <Compile Include="DAL\UserAdminRepository.cs" />
     <Compile Include="DAL\PendingActionRepository.cs" />
+    <Compile Include="DAL\QcPlantRepository.cs" />
+    <Compile Include="QcPlantBinder.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestType.cs" />
     <Compile Include="ITSM\DAL\Entities\RequestTypeTaxonomyAvailability.cs" />
     <Compile Include="ITSM\DAL\Entities\Category.cs" />
