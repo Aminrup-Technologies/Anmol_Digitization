@@ -469,7 +469,18 @@ namespace AnmolDristi
 
             // Redirect - use CompleteRequest to ensure redirect completes without ThreadAbortException
             string target = "~/home.aspx";
-            LogLoginInfo("Sign-in successful. Redirecting to home.", workman);
+            try
+            {
+                // An administrator may have required a password change or DPDP re-consent (EditEmployee.aspx).
+                if (AnmolDristi.DAL.PendingActionRepository.HasPending(userId))
+                {
+                    target = "~/AccountActionRequired.aspx";
+                    Session["__ActionRequired"] = "1";
+                }
+            }
+            catch (Exception exPending) { LogDebug("Pending-action check failed: " + exPending.Message); }
+
+            LogLoginInfo("Sign-in successful. Redirecting to " + (target == "~/home.aspx" ? "home." : "the required-action page."), workman);
             Response.Redirect(target, false);
             HttpContext.Current.ApplicationInstance.CompleteRequest();
         }
@@ -1694,6 +1705,10 @@ namespace AnmolDristi
                 Session.Remove("Reset_EmpCode");
                 Session.Remove("Reset_OTP_Expiry");
                 Session.Remove("FirstLoginSetup");
+
+                // A new password set through the OTP reset satisfies an administrator's "change password" request.
+                AnmolDristi.DAL.PendingActionRepository.CompleteByEmployeeCode(empCode,
+                    AnmolDristi.DAL.PendingActionTypes.ForcePasswordChange, "Completed via password reset on the login page");
 
                 LogLoginInfo("Password reset completed. Auto sign-in starting.", empCode);
                 txt_loginid.Text = empCode;

@@ -26,6 +26,75 @@ namespace AnmolDristi  // use your project namespace
         {
             base.OnInit(e);
             EnsureSessionValid();
+            RedirectIfActionRequired();
+        }
+
+        //------------------------------- Administrator-required actions -----------------------//
+        private const string ACTION_REQUIRED_KEY = "__ActionRequired";
+        private const string ACTION_REQUIRED_PAGE = "~/AccountActionRequired.aspx";
+
+        /// <summary>
+        /// Called by AccountActionRequired.aspx once the user has finished everything pending.
+        /// </summary>
+        public static void ClearActionRequiredFlag(HttpSessionState session)
+        {
+            if (session != null) session.Remove(ACTION_REQUIRED_KEY);
+        }
+
+        private bool IsActionRequiredPage()
+        {
+            return string.Equals(AppRelativeVirtualPath, ACTION_REQUIRED_PAGE, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Refreshes the "administrator asked this user to act" flag from dbo.USR_PendingAction.
+        /// Runs on the heartbeat. Skipped while impersonating so an administrator is never trapped
+        /// on, or able to complete, another person's pending action.
+        /// </summary>
+        private void RefreshActionRequiredFlag()
+        {
+            try
+            {
+                if (SwitchUserHelper.IsCurrentlyImpersonating(Session))
+                {
+                    Session.Remove(ACTION_REQUIRED_KEY);
+                    return;
+                }
+
+                int userId;
+                if (!TryGetCurrentUserId(out userId)) return;
+
+                if (AnmolDristi.DAL.PendingActionRepository.HasPending(userId))
+                    Session[ACTION_REQUIRED_KEY] = "1";
+                else
+                    Session.Remove(ACTION_REQUIRED_KEY);
+            }
+            catch
+            {
+                // Never block a page on a failed lookup; the next heartbeat retries.
+            }
+        }
+
+        /// <summary>
+        /// Sends the user to AccountActionRequired.aspx on their next page navigation (GET only, so a
+        /// form being filled in is never discarded by a postback).
+        /// </summary>
+        private void RedirectIfActionRequired()
+        {
+            try
+            {
+                if (Session == null || Session[ACTION_REQUIRED_KEY] == null) return;
+                if (!string.Equals(Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase)) return;
+                if (IsActionRequiredPage()) return;
+                if (SwitchUserHelper.IsCurrentlyImpersonating(Session)) return;
+
+                Response.Redirect(ACTION_REQUIRED_PAGE, false);
+                Context.ApplicationInstance.CompleteRequest();
+            }
+            catch
+            {
+                // Never block a page on a failed redirect check.
+            }
         }
 
         //------------------------------- Session & Heartbeat Flow -----------------------//
@@ -56,6 +125,14 @@ namespace AnmolDristi  // use your project namespace
                     {
                         Session[LAST_BEAT_KEY] = now.ToString("o");
                         Session[LAST_OK_KEY] = now.ToString("o");
+                        ApplyPendingPermissionRefresh();
+                        RefreshActionRequiredFlag();
+                    }
+                    else
+                    {
+                        // The session row is no longer active (forced logout, idle cleanup, or a newer
+                        // login elsewhere): run the soft validation below now instead of waiting for it.
+                        Session.Remove(LAST_OK_KEY);
                     }
                 }
 
@@ -79,6 +156,39 @@ namespace AnmolDristi  // use your project namespace
             catch
             {
                 // NEVER logout on transient failures
+            }
+        }
+
+        private const string PERM_SIGNAL_KEY_PREFIX = "__PermRefreshSignal_";
+
+        /// <summary>
+        /// Drops the cached permission sets when an administrator has requested a refresh for this
+        /// user (dbo.USR_SessionSignal) since this session last checked. The baseline is keyed per
+        /// user so switching user (impersonation) does not mix up signals.
+        /// </summary>
+        private void ApplyPendingPermissionRefresh()
+        {
+            try
+            {
+                int userId;
+                if (!TryGetCurrentUserId(out userId)) return;
+
+                long latest = AnmolDristi.DAL.UserSessionSignals.GetLatestRefreshSignalId(userId);
+                if (latest < 0) return;
+
+                string key = PERM_SIGNAL_KEY_PREFIX + userId;
+                object seen = Session[key];
+                Session[key] = latest;
+
+                if (seen is long && latest > (long)seen)
+                {
+                    Session.Remove(SessionPermSetKey);
+                    Session.Remove("UserPermittedControls");
+                }
+            }
+            catch
+            {
+                // A failed lookup must never block the page; the next heartbeat retries.
             }
         }
 
