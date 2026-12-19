@@ -265,6 +265,15 @@ namespace AnmolDristi {
         protected global::System.Web.UI.HtmlControls.HtmlAnchor btn_UserAccess;
         
         /// <summary>
+        /// btn_Announcements control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlAnchor btn_Announcements;
+        
+        /// <summary>
         /// Label20 control.
         /// </summary>
         /// <remarks>
