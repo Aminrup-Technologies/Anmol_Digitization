@@ -122,7 +122,7 @@ namespace AnmolDristi.ITSM.UI
             ClientScript.RegisterStartupScript(
                 GetType(),
                 "ItsmR5ActionConfirmation",
-                "window.alert('Action executed successfully.');",
+                "if (window.ItsmDialog) { ItsmDialog.alert({ title: 'Done', message: 'Action executed successfully.', tone: 'success' }); }",
                 true);
         }
 

@@ -23,6 +23,7 @@
     AutoEventWireup="true" CodeBehind="TicketDetail.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.TicketDetail" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
+<%@ Register Src="~/ITSM/UI/ItsmDialog.ascx" TagPrefix="itsm" TagName="Dialog" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -1287,41 +1288,73 @@
             var needsReason = actionName === 'Resolved' || actionName === 'Cancelled'
                 || actionName === 'Reopen'
                 || (actionName === 'In Progress' && currentStatus === 'Resolved');
+            var title = 'Execute "' + actionName + '"';
+            var tone = actionName === 'Cancelled' ? 'danger' : 'primary';
+
+            function reset() {
+                select.selectedIndex = 0;
+            }
+
+            function execute() {
+                __doPostBack('<%= ddlTargetStatus.UniqueID %>', '');
+            }
 
             if (needsReason) {
-                var promptLabel = actionName === 'Resolved' ? 'Resolution summary (required)'
-                    : actionName === 'Cancelled' ? 'Cancellation reason (required)'
-                    : 'Reopen reason (required)';
-                var reason = window.prompt(promptLabel, reasonBox.value || '');
-                if (reason === null || !reason.trim()) {
-                    select.selectedIndex = 0;
-                    return false;
-                }
-                reasonBox.value = reason.trim();
+                var reasonLabel = actionName === 'Resolved' ? 'Resolution summary'
+                    : actionName === 'Cancelled' ? 'Cancellation reason'
+                    : 'Reopen reason';
+                return ItsmDialog.input({
+                    title: title,
+                    tone: tone,
+                    okText: 'Execute',
+                    field: {
+                        label: reasonLabel,
+                        value: reasonBox.value || '',
+                        required: true,
+                        maxLength: 1000,
+                        requiredMessage: reasonLabel + ' is required.'
+                    },
+                    onOk: function (value) {
+                        reasonBox.value = value;
+                        execute();
+                    },
+                    onCancel: reset
+                });
             }
 
             if (actionName === 'On Hold') {
-                var holdReason = window.prompt('Select hold reason: Requester, Vendor, or Internal', '');
-                if (holdReason === null) {
-                    select.selectedIndex = 0;
-                    return false;
-                }
-                holdReason = holdReason.trim();
-                if (holdReason !== 'Requester' && holdReason !== 'Vendor' && holdReason !== 'Internal') {
-                    window.alert('Enter exactly Requester, Vendor, or Internal.');
-                    select.selectedIndex = 0;
-                    return false;
-                }
-                holdBox.value = holdReason;
+                return ItsmDialog.input({
+                    title: title,
+                    tone: 'warning',
+                    okText: 'Execute',
+                    field: {
+                        label: 'Hold reason',
+                        placeholder: '-- Select reason --',
+                        value: holdBox.value || '',
+                        required: true,
+                        requiredMessage: 'Select a hold reason.',
+                        options: [
+                            { value: 'Requester', text: 'Requester' },
+                            { value: 'Vendor', text: 'Vendor' },
+                            { value: 'Internal', text: 'Internal' }
+                        ]
+                    },
+                    onOk: function (value) {
+                        holdBox.value = value;
+                        execute();
+                    },
+                    onCancel: reset
+                });
             }
 
-            if (!window.confirm('Execute "' + actionName + '" now?')) {
-                select.selectedIndex = 0;
-                return false;
-            }
-
-            __doPostBack('<%= ddlTargetStatus.UniqueID %>', '');
-            return false;
+            return ItsmDialog.confirm({
+                title: title,
+                tone: tone,
+                message: 'Execute "' + actionName + '" now?',
+                okText: 'Execute',
+                onOk: execute,
+                onCancel: reset
+            });
         }
 
         function itsmSetDrawer(name, forceOpen) {
@@ -1632,6 +1665,7 @@
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
     <itsm:Processing runat="server" />
+    <itsm:Dialog runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">

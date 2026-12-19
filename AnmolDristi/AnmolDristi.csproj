@@ -254,6 +254,7 @@
     <Content Include="ITSM\UI\TicketList.aspx" />
     <Content Include="ITSM\UI\TicketDetail.aspx" />
     <Content Include="ITSM\UI\ItsmProcessingOverlay.ascx" />
+    <Content Include="ITSM\UI\ItsmDialog.ascx" />
     <Content Include="ITSM\UI\DownloadAttachment.ashx" />
     <Content Include="UploadedFiles\ITSM\web.config" />
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />

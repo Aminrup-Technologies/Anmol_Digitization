@@ -29,6 +29,7 @@
      ======================================================================== --%>
 <%@ Page Title="ITSM Category Configuration" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="CategoryConfig.aspx.cs" Inherits="AnmolDristi.ITSM.UI.CategoryConfig" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
+<%@ Register Src="~/ITSM/UI/ItsmDialog.ascx" TagPrefix="itsm" TagName="Dialog" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <link href="<%= ResolveUrl("~/Resources/select2/dist/css/select2.min.css") %>" rel="stylesheet" />
@@ -118,6 +119,7 @@
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
     <itsm:Processing runat="server" />
+    <itsm:Dialog runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -769,7 +771,7 @@
                                             CommandArgument='<%# Eval("Id") %>' CssClass="btn btn-warning btn-xs"
                                             CausesValidation="false" Text="Deactivate"
                                             Visible='<%# (bool)Eval("IsActive") %>'
-                                            OnClientClick="return window.confirm('Deactivate this fallback group mapping? New tickets will no longer use it. Existing tickets keep their group.');" />
+                                            OnClientClick="return ItsmDialog.confirmClick(this, { title: 'Deactivate fallback group mapping', message: 'New tickets will no longer use it. Existing tickets keep their group.', okText: 'Deactivate', tone: 'danger' });" />
                                     </ItemTemplate>
                                 </asp:TemplateField>
                             </Columns>
@@ -833,7 +835,12 @@
 
                 var box = row.querySelector('input[type="checkbox"]');
                 if (box && !box.checked) {
-                    return window.confirm('Deactivate this entry? New tickets will not offer it. Existing tickets keep the entry they already stored.');
+                    return ItsmDialog.confirmClick(button, {
+                        title: 'Deactivate this entry',
+                        message: 'New tickets will not offer it. Existing tickets keep the entry they already stored.',
+                        okText: 'Deactivate',
+                        tone: 'danger'
+                    });
                 }
 
                 return true;
@@ -1276,7 +1283,12 @@
 
                 var box = row.querySelector('input[type="checkbox"]');
                 if (box && !box.checked) {
-                    return window.confirm('Deactivate this support agent mapping? New tickets will no longer use it. Existing tickets keep their assignee.');
+                    return ItsmDialog.confirmClick(button, {
+                        title: 'Deactivate support agent mapping',
+                        message: 'New tickets will no longer use it. Existing tickets keep their assignee.',
+                        okText: 'Deactivate',
+                        tone: 'danger'
+                    });
                 }
 
                 return true;
