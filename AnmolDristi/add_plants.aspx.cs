@@ -1,7 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
 using System.Data.SqlClient;
+using System.Linq;
+using System.Text;
+using System.Web;
 using System.Web.UI.WebControls;
 
 namespace AnmolDristi
@@ -85,7 +89,20 @@ namespace AnmolDristi
         protected void BindGridView()
         {
             string connectionString = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
-            string query = "SELECT Id, PlantID_Description, PlantID_ID FROM MST_Plant";
+            string query = @"
+                SELECT p.Id, p.PlantID_Description, p.PlantID_ID, p.SAP_Code,
+                       STUFF((SELECT N', ' + ISNULL(d.plant_name, N'') + N' [' + ISNULL(d.sap_code, '') + N']'
+                                     + CASE WHEN ISNULL(d.view_status, 1) = 1 AND ISNULL(d.delete_status, 0) = 0 THEN N'' ELSE N' (inactive)' END
+                              FROM MST_PlantDetails d
+                              WHERE p.SAP_Code IS NOT NULL AND TRY_CONVERT(int, d.sap_code) = p.SAP_Code
+                              ORDER BY d.plant_id
+                              FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS QcPlants,
+                       (SELECT COUNT(*) FROM MST_UserMaster u
+                         WHERE u.PlantId = TRY_CONVERT(int, p.PlantID_ID) AND u.EmployeeStatus = 'Active') AS ActiveEmployees,
+                       (SELECT COUNT(*) FROM MST_Plant p2
+                         WHERE LTRIM(RTRIM(p2.PlantID_ID)) = LTRIM(RTRIM(p.PlantID_ID))) AS SameIdRows
+                FROM MST_Plant p
+                ORDER BY p.Id";
 
             using (SqlConnection connection = new SqlConnection(connectionString))
             {
@@ -97,7 +114,52 @@ namespace AnmolDristi
 
                 GridViewPlants.DataSource = dataTable;
                 GridViewPlants.DataBind();
+                BindPlantHealth(dataTable);
             }
+        }
+
+        private void BindPlantHealth(DataTable plants)
+        {
+            var noSap = new List<string>();
+            var noQcPlant = new SortedSet<int>();
+            var duplicates = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+            foreach (DataRow r in plants.Rows)
+            {
+                string plantId = Convert.ToString(r["PlantID_ID"]).Trim();
+                int employees = Convert.ToInt32(r["ActiveEmployees"]);
+                int sameIdRows = Convert.ToInt32(r["SameIdRows"]);
+
+                if (r["SAP_Code"] == DBNull.Value)
+                {
+                    if (employees > 0 && plantId != AnmolDristi.DAL.QcPlantRepository.PanIndiaHrPlantId) noSap.Add(plantId + " (" + employees + ")");
+                }
+                else if (string.IsNullOrEmpty(Convert.ToString(r["QcPlants"])))
+                {
+                    noQcPlant.Add(Convert.ToInt32(r["SAP_Code"]));
+                }
+
+                if (sameIdRows > 1) duplicates[plantId] = sameIdRows;
+            }
+
+            if (noSap.Count == 0 && noQcPlant.Count == 0 && duplicates.Count == 0)
+            {
+                lit_PlantHealth.Text = "<div class='alert alert-success py-2 small'>Every HR plant with active employees has a SAP code linked to a QA/QC plant.</div>";
+                return;
+            }
+
+            var html = new StringBuilder("<div class='alert alert-warning py-2 small'><strong>Plant links to review</strong><ul class='mb-0'>");
+            if (noSap.Count > 0)
+                html.Append("<li>HR plants with active employees but no SAP code (employees): ")
+                    .Append(HttpUtility.HtmlEncode(string.Join(", ", noSap))).Append("</li>");
+            if (noQcPlant.Count > 0)
+                html.Append("<li>SAP codes with no QA/QC plant in MST_PlantDetails: ")
+                    .Append(HttpUtility.HtmlEncode(string.Join(", ", noQcPlant))).Append("</li>");
+            if (duplicates.Count > 0)
+                html.Append("<li>Plant IDs on more than one row (the SAP code link is ambiguous): ")
+                    .Append(HttpUtility.HtmlEncode(string.Join(", ", duplicates.Select(d => d.Key + " x" + d.Value)))).Append("</li>");
+            html.Append("</ul></div>");
+            lit_PlantHealth.Text = html.ToString();
         }
 
         protected void GridViewPlants_RowEditing(object sender, GridViewEditEventArgs e)
@@ -119,26 +181,39 @@ namespace AnmolDristi
 
             TextBox tbBranchDescription = row.FindControl("TextBox1") as TextBox;
             TextBox tbPlantIDID = row.FindControl("TextBox2") as TextBox;
+            TextBox tbSapCode = row.FindControl("TB_SapCode") as TextBox;
 
             string branchDescription = tbBranchDescription.Text.Trim();
             string branchID = tbPlantIDID.Text.Trim();
+            string sapText = tbSapCode.Text.Trim();
 
-            UpdateBranch(id, branchDescription, branchID);
+            int parsedSap = 0;
+            if (sapText.Length > 0 && (!int.TryParse(sapText, out parsedSap) || parsedSap <= 0))
+            {
+                e.Cancel = true;
+                lbl_msg.Text = "SAP Code must be a positive number, or blank for none.";
+                lbl_msg.ForeColor = System.Drawing.Color.Red;
+                return;
+            }
+            int? sapCode = sapText.Length > 0 ? parsedSap : (int?)null;
+
+            UpdateBranch(id, branchDescription, branchID, sapCode);
 
             GridViewPlants.EditIndex = -1;
             BindGridView();
         }
 
-        protected void UpdateBranch(int id, string branchDescription, string branchID)
+        protected void UpdateBranch(int id, string branchDescription, string branchID, int? sapCode)
         {
             string connectionString = ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString;
 
             using (SqlConnection connection = new SqlConnection(connectionString))
             {
-                string query = "UPDATE MST_Plant SET PlantID_Description = @PlantIDDescription, PlantID_ID = @PlantIDID WHERE Id = @Id";
+                string query = "UPDATE MST_Plant SET PlantID_Description = @PlantIDDescription, PlantID_ID = @PlantIDID, SAP_Code = @SapCode WHERE Id = @Id";
                 SqlCommand command = new SqlCommand(query, connection);
                 command.Parameters.AddWithValue("@PlantIDDescription", branchDescription);
                 command.Parameters.AddWithValue("@PlantIDID", branchID);
+                command.Parameters.Add("@SapCode", SqlDbType.Int).Value = sapCode.HasValue ? (object)sapCode.Value : DBNull.Value;
                 command.Parameters.AddWithValue("@Id", id);
 
                 connection.Open();
@@ -170,7 +245,30 @@ namespace AnmolDristi
 
         protected void GridViewPlants_RowDataBound(object sender, GridViewRowEventArgs e)
         {
-            // Optional: You can customize row data binding, e.g., for formatting or additional logic
+            if (e.Row.RowType != DataControlRowType.DataRow) return;
+            DataRowView data = e.Row.DataItem as DataRowView;
+            Literal link = e.Row.FindControl("lit_QcLink") as Literal;
+            if (data == null || link == null) return;
+
+            string qcPlants = Convert.ToString(data["QcPlants"]);
+            string text;
+            if (Convert.ToInt32(data["SameIdRows"]) > 1)
+                text = "<span class='badge badge-danger'>Plant ID on " + data["SameIdRows"] + " rows</span> ";
+            else
+                text = string.Empty;
+
+            if (data["SAP_Code"] == DBNull.Value && Convert.ToString(data["PlantID_ID"]).Trim() == AnmolDristi.DAL.QcPlantRepository.PanIndiaHrPlantId)
+                text += "<span class='badge badge-info'>Temporary PAN INDIA rule (any QA/QC plant)</span>";
+            else if (data["SAP_Code"] == DBNull.Value)
+                text += Convert.ToInt32(data["ActiveEmployees"]) > 0
+                    ? "<span class='text-warning'>No SAP code</span>"
+                    : "<span class='text-muted'>No SAP code</span>";
+            else if (string.IsNullOrEmpty(qcPlants))
+                text += "<span class='text-warning'>No QA/QC plant has SAP " + HttpUtility.HtmlEncode(Convert.ToString(data["SAP_Code"])) + "</span>";
+            else
+                text += HttpUtility.HtmlEncode(qcPlants);
+
+            link.Text = text;
         }
 
         protected void GridViewPlants_PageIndexChanging(object sender, GridViewPageEventArgs e)
