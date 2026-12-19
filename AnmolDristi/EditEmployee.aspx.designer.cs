@@ -319,15 +319,6 @@ namespace AnmolDristi {
         protected global::System.Web.UI.WebControls.DropDownList DDL_Category;
         
         /// <summary>
-        /// RFV_DDL_Plant control.
-        /// </summary>
-        /// <remarks>
-        /// Auto-generated field.
-        /// To modify move field declaration from designer file to code-behind file.
-        /// </remarks>
-        protected global::System.Web.UI.WebControls.RequiredFieldValidator RFV_DDL_Plant;
-        
-        /// <summary>
         /// DDL_Plant control.
         /// </summary>
         /// <remarks>
@@ -461,6 +452,60 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Button BtnSubmit;
+        
+        /// <summary>
+        /// lit_QcNotice control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Literal lit_QcNotice;
+        
+        /// <summary>
+        /// lit_QcHrPlant control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Literal lit_QcHrPlant;
+        
+        /// <summary>
+        /// lit_QcBridge control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Literal lit_QcBridge;
+        
+        /// <summary>
+        /// lit_QcEffective control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Literal lit_QcEffective;
+        
+        /// <summary>
+        /// CBL_QcPlants control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.CheckBoxList CBL_QcPlants;
+        
+        /// <summary>
+        /// lit_QcUpdated control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.Literal lit_QcUpdated;
         
         /// <summary>
         /// lit_RolesNotice control.

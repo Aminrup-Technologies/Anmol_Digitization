@@ -360,10 +360,9 @@
 
                                             <div class="col-md-3">
                                                 <div class="mb-3">
-                                                    <div class="ee-label">Plant Name</div>
-                                                    <asp:RequiredFieldValidator ID="RFV_DDL_Plant" runat="server" ErrorMessage="*" ForeColor="Red" ControlToValidate="DDL_Plant" Display="Dynamic" InitialValue="0"></asp:RequiredFieldValidator>
+                                                    <div class="ee-label">Plant Name <span class="text-muted font-weight-normal">(QA/QC plant)</span></div>
                                                     <div class="input-group-sm">
-                                                        <asp:DropDownList ID="DDL_Plant" runat="server" CssClass="form-control form-control-sm rounded" ValidationGroup="Submit"></asp:DropDownList>
+                                                        <asp:DropDownList ID="DDL_Plant" runat="server" CssClass="form-control form-control-sm rounded" onchange="syncPlantExtras();"></asp:DropDownList>
                                                     </div>
                                                 </div>
                                             </div>
@@ -427,6 +426,39 @@
                                                             <asp:ListItem Text="Male" Value="1"></asp:ListItem>
                                                             <asp:ListItem Text="Female" Value="0"></asp:ListItem>
                                                         </asp:RadioButtonList>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <%-- Plant Name lists MST_PlantDetails and is saved to USR_QcPlantScope/USR_QcPlantAccess (QC page auto-select); MST_UserMaster.PlantId stays HRMS-owned. --%>
+                                            <div class="col-md-12">
+                                                <asp:Literal ID="lit_QcNotice" runat="server"></asp:Literal>
+                                                <div class="row">
+                                                    <div class="col-md-7">
+                                                        <table class="table table-sm table-bordered ee-table">
+                                                            <tbody>
+                                                                <tr>
+                                                                    <td style="width: 32%;"><strong>HR plant</strong> <span class="text-muted">(HRMS, read-only)</span></td>
+                                                                    <td><asp:Literal ID="lit_QcHrPlant" runat="server"></asp:Literal></td>
+                                                                </tr>
+                                                                <tr>
+                                                                    <td><strong>Linked by SAP code</strong> <span class="text-muted">(MST_Plant to MST_PlantDetails)</span></td>
+                                                                    <td><asp:Literal ID="lit_QcBridge" runat="server"></asp:Literal></td>
+                                                                </tr>
+                                                                <tr>
+                                                                    <td><strong>In effect on QC pages</strong></td>
+                                                                    <td><asp:Literal ID="lit_QcEffective" runat="server"></asp:Literal></td>
+                                                                </tr>
+                                                                <tr>
+                                                                    <td><strong>Saved</strong></td>
+                                                                    <td class="small"><asp:Literal ID="lit_QcUpdated" runat="server"></asp:Literal></td>
+                                                                </tr>
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                    <div class="col-md-5">
+                                                        <div class="ee-label">Also works at <span class="text-muted font-weight-normal">(optional; needs a chosen Plant Name)</span></div>
+                                                        <asp:CheckBoxList ID="CBL_QcPlants" runat="server" RepeatLayout="Table" RepeatDirection="Vertical" RepeatColumns="2" CssClass="small" CellPadding="2"></asp:CheckBoxList>
                                                     </div>
                                                 </div>
                                             </div>
@@ -699,6 +731,18 @@
 
             // Coming back with the browser Back button must not leave the overlay stuck on.
             window.addEventListener('pageshow', function () { setBusy(false); });
+
+            // "Also works at" only applies to a chosen plant; disabled boxes are not posted.
+            window.syncPlantExtras = function () {
+                var ddl = document.getElementById('<%= DDL_Plant.ClientID %>');
+                var box = document.getElementById('<%= CBL_QcPlants.ClientID %>');
+                if (!ddl || !box || ddl.disabled) return;
+                var specific = ddl.value !== 'auto' && ddl.value !== 'any';
+                var inputs = box.querySelectorAll('input[type=checkbox]');
+                for (var i = 0; i < inputs.length; i++) inputs[i].disabled = !specific;
+                box.style.opacity = specific ? '' : '0.5';
+            };
+            document.addEventListener('DOMContentLoaded', window.syncPlantExtras);
 
             function showTab(id) {
                 var link = document.querySelector('#eeTabs a[href="#' + id + '"]');
