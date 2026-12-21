@@ -264,6 +264,7 @@
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />
     <Content Include="ITSM\UI\CategoryConfig.aspx" />
     <Content Include="ITSM\UI\SupportGroupConfig.aspx" />
+    <Content Include="ITSM\UI\RoutingDryRun.aspx" />
     <Content Include="ITSM\UI\NotificationConfig.aspx" />
     <Content Include="ITSM\UI\CompanyItTeamConfig.aspx" />
     <Content Include="ITSM\UI\SlaConfig.aspx" />
@@ -1688,6 +1689,8 @@
     <Compile Include="ITSM\BLL\SlaPolicyAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaService.cs" />
     <Compile Include="ITSM\BLL\TicketService.cs" />
+    <Compile Include="ITSM\BLL\TicketCreationPlanner.cs" />
+    <Compile Include="ITSM\BLL\RoutingDryRunService.cs" />
     <Compile Include="ITSM\BLL\ItsmTenantContext.cs" />
     <Compile Include="ITSM\BLL\ItsmTicketAccess.cs" />
     <Compile Include="ITSM\BLL\TicketWorkflow.cs" />
@@ -1807,6 +1810,13 @@
     </Compile>
     <Compile Include="ITSM\UI\SupportGroupConfig.aspx.designer.cs">
       <DependentUpon>SupportGroupConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\RoutingDryRun.aspx.cs">
+      <DependentUpon>RoutingDryRun.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\RoutingDryRun.aspx.designer.cs">
+      <DependentUpon>RoutingDryRun.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\CompanyItTeamConfig.aspx.cs">
       <DependentUpon>CompanyItTeamConfig.aspx</DependentUpon>

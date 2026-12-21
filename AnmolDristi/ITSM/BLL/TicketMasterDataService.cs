@@ -140,45 +140,153 @@ namespace AnmolDristi.ITSM.BLL
         {
             using (var context = new ItsmDbContext())
             {
-                var parents = context.Categories.AsNoTracking()
-                    .Where(c => c.IsActive)
-                    .OrderBy(c => c.SortOrder)
-                    .ThenBy(c => c.Id)
-                    .Select(c => new TicketCategoryDto
-                    {
-                        Id = c.Id,
-                        Name = c.Name
-                    })
-                    .ToList();
-
-                var categories = context.SubCategories.AsNoTracking()
-                    .Where(s => s.IsActive && s.Category.IsActive)
-                    .OrderBy(s => s.SortOrder)
-                    .ThenBy(s => s.Id)
-                    .Select(s => new CatalogFlatRow
-                    {
-                        Id = s.Id,
-                        Name = s.Name,
-                        ParentId = s.CategoryId
-                    })
-                    .ToList();
-
-                var items = context.Items.AsNoTracking()
-                    .Where(i => i.IsActive
-                        && i.SubCategory.IsActive
-                        && i.SubCategory.Category.IsActive)
-                    .OrderBy(i => i.SortOrder)
-                    .ThenBy(i => i.Id)
-                    .Select(i => new CatalogFlatRow
-                    {
-                        Id = i.Id,
-                        Name = i.Name,
-                        ParentId = i.SubCategoryId
-                    })
-                    .ToList();
-
-                return AssembleHierarchy(parents, categories, items);
+                return LoadCategoryHierarchy(context);
             }
+        }
+
+        /// <summary>
+        /// Loads the active Parent Category → Category → Sub-Category tree
+        /// filtered to branches allowed for <paramref name="requestTypeId"/>
+        /// when <c>itsm.MST_RequestTypeTaxonomyAvailability</c> is enforced.
+        /// When the availability catalog is empty, returns the full active tree
+        /// (same transitional fallback as Create Ticket).
+        /// </summary>
+        public List<TicketCategoryDto> GetCategoryHierarchyForRequestType(int requestTypeId)
+        {
+            if (requestTypeId <= 0)
+            {
+                return new List<TicketCategoryDto>();
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                var hierarchy = LoadCategoryHierarchy(context);
+                var scopeRows = LoadActiveScope(context);
+                return FilterHierarchyByAvailability(hierarchy, scopeRows, requestTypeId);
+            }
+        }
+
+        public static List<TicketCategoryDto> FilterHierarchyByAvailability(
+            List<TicketCategoryDto> hierarchy,
+            IList<ActiveTaxonomyScopeRow> activeScopeRows,
+            int requestTypeId)
+        {
+            if (hierarchy == null)
+            {
+                return new List<TicketCategoryDto>();
+            }
+
+            var activeCount = activeScopeRows == null ? 0 : activeScopeRows.Count;
+            if (!TaxonomyAvailabilityRules.EnforceRequestTypeAvailability(activeCount))
+            {
+                return hierarchy;
+            }
+
+            var filteredParents = new List<TicketCategoryDto>();
+            foreach (var parent in hierarchy)
+            {
+                var rowsForParent = new List<TaxonomyScopeRow>();
+                foreach (var row in activeScopeRows)
+                {
+                    if (row.RequestTypeId != requestTypeId || row.ParentId != parent.Id)
+                    {
+                        continue;
+                    }
+
+                    rowsForParent.Add(new TaxonomyScopeRow
+                    {
+                        CategoryId = row.SubCategoryId,
+                        ItemId = row.ItemId
+                    });
+                }
+
+                if (rowsForParent.Count == 0)
+                {
+                    continue;
+                }
+
+                var filteredSubCategories = new List<TicketSubCategoryDto>();
+                if (parent.SubCategories != null)
+                {
+                    foreach (var subCategory in parent.SubCategories)
+                    {
+                        if (!TaxonomyAvailabilityRules.CategoryIsAllowed(rowsForParent, subCategory.Id))
+                        {
+                            continue;
+                        }
+
+                        var filteredItems = new List<TicketItemDto>();
+                        if (subCategory.Items != null)
+                        {
+                            foreach (var item in subCategory.Items)
+                            {
+                                if (TaxonomyAvailabilityRules.ItemIsAllowed(rowsForParent, subCategory.Id, item.Id))
+                                {
+                                    filteredItems.Add(item);
+                                }
+                            }
+                        }
+
+                        filteredSubCategories.Add(new TicketSubCategoryDto
+                        {
+                            Id = subCategory.Id,
+                            Name = subCategory.Name,
+                            Items = filteredItems
+                        });
+                    }
+                }
+
+                filteredParents.Add(new TicketCategoryDto
+                {
+                    Id = parent.Id,
+                    Name = parent.Name,
+                    SubCategories = filteredSubCategories
+                });
+            }
+
+            return filteredParents;
+        }
+
+        private static List<TicketCategoryDto> LoadCategoryHierarchy(ItsmDbContext context)
+        {
+            var parents = context.Categories.AsNoTracking()
+                .Where(c => c.IsActive)
+                .OrderBy(c => c.SortOrder)
+                .ThenBy(c => c.Id)
+                .Select(c => new TicketCategoryDto
+                {
+                    Id = c.Id,
+                    Name = c.Name
+                })
+                .ToList();
+
+            var categories = context.SubCategories.AsNoTracking()
+                .Where(s => s.IsActive && s.Category.IsActive)
+                .OrderBy(s => s.SortOrder)
+                .ThenBy(s => s.Id)
+                .Select(s => new CatalogFlatRow
+                {
+                    Id = s.Id,
+                    Name = s.Name,
+                    ParentId = s.CategoryId
+                })
+                .ToList();
+
+            var items = context.Items.AsNoTracking()
+                .Where(i => i.IsActive
+                    && i.SubCategory.IsActive
+                    && i.SubCategory.Category.IsActive)
+                .OrderBy(i => i.SortOrder)
+                .ThenBy(i => i.Id)
+                .Select(i => new CatalogFlatRow
+                {
+                    Id = i.Id,
+                    Name = i.Name,
+                    ParentId = i.SubCategoryId
+                })
+                .ToList();
+
+            return AssembleHierarchy(parents, categories, items);
         }
 
         /// <summary>

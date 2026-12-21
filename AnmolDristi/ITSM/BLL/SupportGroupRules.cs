@@ -80,6 +80,14 @@ namespace AnmolDristi.ITSM.BLL
 
     public sealed class GroupMappingRow
     {
+        public GroupMappingRow()
+        {
+            // Defaults keep every existing caller's behavior: the live loader
+            // already drops inactive / cross-company groups in SQL, so a row
+            // that does not state otherwise is treated as an eligible group.
+            SupportGroupIsActive = true;
+        }
+
         public int Id { get; set; }
         public int CompanyId { get; set; }
         public int CategoryId { get; set; }
@@ -87,6 +95,93 @@ namespace AnmolDristi.ITSM.BLL
         public int? ItemId { get; set; }
         public int SupportGroupId { get; set; }
         public bool IsActive { get; set; }
+
+        /// <summary>
+        /// Support group IsActive. Defaults to true. The diagnostic (dry run)
+        /// loader sets it so an inactive group is skipped with a reason.
+        /// </summary>
+        public bool SupportGroupIsActive { get; set; }
+
+        /// <summary>
+        /// Support group CompanyId. Null = not asserted (live loader filters
+        /// in SQL); when set it must equal the ticket company.
+        /// </summary>
+        public int? SupportGroupCompanyId { get; set; }
+
+        /// <summary>Display name only; never read by routing.</summary>
+        public string SupportGroupName { get; set; }
+    }
+
+    /// <summary>
+    /// What a single routing level concluded during a dispatch explanation.
+    /// </summary>
+    public enum DispatchStepState
+    {
+        /// <summary>Nothing is configured at this level.</summary>
+        NoMapping = 0,
+
+        /// <summary>Mapping(s) exist but none is eligible.</summary>
+        Skipped = 1,
+
+        /// <summary>This level decided the destination.</summary>
+        Wins = 2,
+
+        /// <summary>A higher-precedence level already decided.</summary>
+        NotEvaluated = 3,
+
+        /// <summary>The level does not apply to this ticket (no Sub-Category).</summary>
+        NotApplicable = 4
+    }
+
+    /// <summary>One level of the Phase E routing cascade, in precedence order.</summary>
+    public sealed class DispatchStep
+    {
+        public DispatchStep()
+        {
+            Notes = new List<string>();
+        }
+
+        /// <summary>1-based precedence position.</summary>
+        public int Order { get; set; }
+
+        /// <summary>
+        /// <see cref="SupportGroupRules.KindAgent"/>,
+        /// <see cref="SupportGroupRules.KindGroup"/> or
+        /// <see cref="SupportGroupRules.KindCompanyDefault"/>.
+        /// </summary>
+        public string Kind { get; set; }
+
+        /// <summary>User-facing taxonomy level name.</summary>
+        public string Level { get; set; }
+
+        public DispatchStepState State { get; set; }
+
+        /// <summary>Set when an agent level wins.</summary>
+        public string AgentCode { get; set; }
+
+        /// <summary>Set when a group or the company default group wins.</summary>
+        public int? SupportGroupId { get; set; }
+
+        public string SupportGroupName { get; set; }
+
+        /// <summary>Why mappings at this level were skipped, or other remarks.</summary>
+        public List<string> Notes { get; private set; }
+    }
+
+    /// <summary>
+    /// Dispatch decision plus the ordered level-by-level reasoning. The
+    /// <see cref="Outcome"/> is the only thing routing acts on.
+    /// </summary>
+    public sealed class DispatchTrace
+    {
+        public DispatchTrace()
+        {
+            Steps = new List<DispatchStep>();
+        }
+
+        public DispatchOutcome Outcome { get; set; }
+
+        public List<DispatchStep> Steps { get; private set; }
     }
 
     public sealed class IndividualMappingRow
@@ -187,67 +282,331 @@ namespace AnmolDristi.ITSM.BLL
             IEnumerable<IndividualMappingRow> individualMappings,
             int? companyDefaultGroupId = null)
         {
+            // Single implementation: the dry run and ticket creation share it,
+            // so the explanation can never disagree with the real decision.
+            return ExplainDispatch(
+                companyId,
+                categoryId,
+                subCategoryId,
+                itemId,
+                groupMappings,
+                individualMappings,
+                companyDefaultGroupId).Outcome;
+        }
+
+        public const string KindAgent = "Agent";
+        public const string KindGroup = "Group";
+        public const string KindCompanyDefault = "CompanyDefault";
+
+        // User-facing level names (Create Ticket labels). Item is the UI
+        // "Sub-Category"; SubCategory is the UI "Category".
+        public const string LevelItem = "Sub-Category";
+        public const string LevelCategory = "Category";
+        public const string LevelParent = "Parent Category";
+        public const string LevelCompanyDefault = "Company default group";
+
+        /// <summary>
+        /// The Phase E decision with its reasoning. Precedence is unchanged:
+        /// 1-3 eligible Agent (Item, Category, Parent Category); 4-6 eligible
+        /// Group (Item, Category, Parent Category); 7 company default group;
+        /// otherwise fail closed. Rows that are inactive or ineligible may be
+        /// supplied: they never win and are reported as skipped.
+        /// </summary>
+        public static DispatchTrace ExplainDispatch(
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            IEnumerable<GroupMappingRow> groupMappings,
+            IEnumerable<IndividualMappingRow> individualMappings,
+            int? companyDefaultGroupId = null)
+        {
+            var trace = new DispatchTrace();
             if (companyId <= 0)
             {
-                return DispatchOutcome.FailCreate(NoDestinationMessage);
+                trace.Outcome = DispatchOutcome.FailCreate(NoDestinationMessage);
+                return trace;
             }
 
-            // 1. Agent precedence is global: beats every group level.
-            var agent = ResolveEligibleAgent(
-                companyId, categoryId, subCategoryId, itemId, individualMappings);
-            if (agent != null)
-            {
-                return AgentWin(agent);
-            }
-
-            // 2. Most-specific eligible group.
+            // Tenant guard: another company's rows are never shown or used.
+            var agents = (individualMappings ?? Enumerable.Empty<IndividualMappingRow>())
+                .Where(m => m != null && m.CompanyId == companyId)
+                .OrderBy(m => m.Id)
+                .ToList();
             var groups = (groupMappings ?? Enumerable.Empty<GroupMappingRow>())
-                .Where(m => m.IsActive && m.CompanyId == companyId)
+                .Where(m => m != null && m.CompanyId == companyId)
                 .OrderBy(m => m.Id)
                 .ToList();
 
-            if (itemId.HasValue)
+            var hasItem = itemId.HasValue;
+            var itemKey = hasItem ? itemId.Value : 0;
+
+            // 1-3. Agent precedence is global: beats every group level.
+            ExplainAgentLevel(
+                trace, LevelItem, hasItem, agents, companyId,
+                m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && m.ItemId.HasValue && m.ItemId.Value == itemKey);
+            ExplainAgentLevel(
+                trace, LevelCategory, true, agents, companyId,
+                m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && !m.ItemId.HasValue);
+            ExplainAgentLevel(
+                trace, LevelParent, true, agents, companyId,
+                m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                    && !m.SubCategoryId.HasValue
+                    && !m.ItemId.HasValue);
+
+            // 4-6. Most-specific eligible group. Category-level mappings must
+            // match both SubCategoryId and parent CategoryId.
+            ExplainGroupLevel(
+                trace, LevelItem, hasItem, groups, companyId,
+                m => m.CategoryId == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && m.ItemId.HasValue && m.ItemId.Value == itemKey);
+            ExplainGroupLevel(
+                trace, LevelCategory, true, groups, companyId,
+                m => m.CategoryId == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && !m.ItemId.HasValue);
+            ExplainGroupLevel(
+                trace, LevelParent, true, groups, companyId,
+                m => m.CategoryId == categoryId
+                    && !m.SubCategoryId.HasValue
+                    && !m.ItemId.HasValue);
+
+            // 7. Company default group (caller supplies only an active one).
+            var defaultStep = NewStep(trace, KindCompanyDefault, LevelCompanyDefault);
+            if (trace.Outcome != null)
             {
-                var itemGroup = groups.FirstOrDefault(m =>
-                    m.CategoryId == categoryId
-                    && m.SubCategoryId.HasValue
-                    && m.SubCategoryId.Value == subCategoryId
-                    && m.ItemId.HasValue
-                    && m.ItemId.Value == itemId.Value);
-                if (itemGroup != null)
+                defaultStep.State = DispatchStepState.NotEvaluated;
+            }
+            else if (companyDefaultGroupId.HasValue && companyDefaultGroupId.Value > 0)
+            {
+                defaultStep.State = DispatchStepState.Wins;
+                defaultStep.SupportGroupId = companyDefaultGroupId.Value;
+                trace.Outcome = GroupWin(companyDefaultGroupId.Value);
+            }
+            else
+            {
+                defaultStep.State = DispatchStepState.NoMapping;
+                defaultStep.Notes.Add("No active company default group is configured.");
+            }
+
+            // 8. Fail closed.
+            if (trace.Outcome == null)
+            {
+                trace.Outcome = DispatchOutcome.FailCreate(NoDestinationMessage);
+            }
+
+            return trace;
+        }
+
+        private static DispatchStep NewStep(DispatchTrace trace, string kind, string level)
+        {
+            var step = new DispatchStep
+            {
+                Order = trace.Steps.Count + 1,
+                Kind = kind,
+                Level = level,
+                State = DispatchStepState.NoMapping
+            };
+            trace.Steps.Add(step);
+            return step;
+        }
+
+        private static void ExplainAgentLevel(
+            DispatchTrace trace,
+            string level,
+            bool applicable,
+            List<IndividualMappingRow> agents,
+            int companyId,
+            Func<IndividualMappingRow, bool> shape)
+        {
+            var step = NewStep(trace, KindAgent, level);
+            if (trace.Outcome != null)
+            {
+                step.State = DispatchStepState.NotEvaluated;
+                return;
+            }
+
+            if (!applicable)
+            {
+                step.State = DispatchStepState.NotApplicable;
+                step.Notes.Add("The ticket has no Sub-Category.");
+                return;
+            }
+
+            var candidates = agents.Where(shape).ToList();
+            IndividualMappingRow winner = null;
+            foreach (var candidate in candidates)
+            {
+                if (!IsEligibleAgentMapping(candidate, companyId))
                 {
-                    return GroupWin(itemGroup.SupportGroupId);
+                    step.Notes.Add(DescribeIneligibleAgent(candidate, companyId));
+                }
+                else if (winner == null)
+                {
+                    winner = candidate;
+                }
+                else
+                {
+                    step.Notes.Add("Mapping #" + candidate.Id + " (agent "
+                        + NormalizeAgent(candidate.SupportAgentCode)
+                        + ") is also eligible but has a higher Id, so the lowest Id wins.");
                 }
             }
 
-            // Category-level mappings must match both SubCategoryId and parent CategoryId.
-            var categoryGroup = groups.FirstOrDefault(m =>
-                m.CategoryId == categoryId
-                && m.SubCategoryId.HasValue
-                && m.SubCategoryId.Value == subCategoryId
-                && !m.ItemId.HasValue);
-            if (categoryGroup != null)
+            if (winner != null)
             {
-                return GroupWin(categoryGroup.SupportGroupId);
+                var code = NormalizeAgent(winner.SupportAgentCode);
+                step.State = DispatchStepState.Wins;
+                step.AgentCode = code;
+                trace.Outcome = AgentWin(code);
+                return;
             }
 
-            var parentGroup = groups.FirstOrDefault(m =>
-                m.CategoryId == categoryId
-                && !m.SubCategoryId.HasValue
-                && !m.ItemId.HasValue);
-            if (parentGroup != null)
+            step.State = candidates.Count > 0
+                ? DispatchStepState.Skipped
+                : DispatchStepState.NoMapping;
+        }
+
+        private static void ExplainGroupLevel(
+            DispatchTrace trace,
+            string level,
+            bool applicable,
+            List<GroupMappingRow> groups,
+            int companyId,
+            Func<GroupMappingRow, bool> shape)
+        {
+            var step = NewStep(trace, KindGroup, level);
+            if (trace.Outcome != null)
             {
-                return GroupWin(parentGroup.SupportGroupId);
+                step.State = DispatchStepState.NotEvaluated;
+                return;
             }
 
-            // 3. Company default group (caller supplies only an active one).
-            if (companyDefaultGroupId.HasValue && companyDefaultGroupId.Value > 0)
+            if (!applicable)
             {
-                return GroupWin(companyDefaultGroupId.Value);
+                step.State = DispatchStepState.NotApplicable;
+                step.Notes.Add("The ticket has no Sub-Category.");
+                return;
             }
 
-            // 4. Fail closed.
-            return DispatchOutcome.FailCreate(NoDestinationMessage);
+            var candidates = groups.Where(shape).ToList();
+            GroupMappingRow winner = null;
+            foreach (var candidate in candidates)
+            {
+                if (!IsEligibleGroupMapping(candidate, companyId))
+                {
+                    step.Notes.Add(DescribeIneligibleGroup(candidate, companyId));
+                }
+                else if (winner == null)
+                {
+                    winner = candidate;
+                }
+                else
+                {
+                    step.Notes.Add("Mapping #" + candidate.Id
+                        + " is also eligible but has a higher Id, so the lowest Id wins.");
+                }
+            }
+
+            if (winner != null)
+            {
+                step.State = DispatchStepState.Wins;
+                step.SupportGroupId = winner.SupportGroupId;
+                step.SupportGroupName = winner.SupportGroupName;
+                trace.Outcome = GroupWin(winner.SupportGroupId);
+                return;
+            }
+
+            step.State = candidates.Count > 0
+                ? DispatchStepState.Skipped
+                : DispatchStepState.NoMapping;
+        }
+
+        private static bool IsEligibleGroupMapping(GroupMappingRow m, int companyId)
+        {
+            return m != null
+                && m.IsActive
+                && m.CompanyId == companyId
+                && m.SupportGroupIsActive
+                && (!m.SupportGroupCompanyId.HasValue
+                    || m.SupportGroupCompanyId.Value == companyId);
+        }
+
+        private static string DescribeIneligibleGroup(GroupMappingRow m, int companyId)
+        {
+            var reasons = new List<string>();
+            if (!m.IsActive)
+            {
+                reasons.Add("the mapping is inactive");
+            }
+
+            if (!m.SupportGroupIsActive)
+            {
+                reasons.Add("the support group is inactive");
+            }
+
+            if (m.SupportGroupCompanyId.HasValue && m.SupportGroupCompanyId.Value != companyId)
+            {
+                reasons.Add("the support group belongs to another company");
+            }
+
+            if (reasons.Count == 0)
+            {
+                reasons.Add("not eligible");
+            }
+
+            var name = string.IsNullOrWhiteSpace(m.SupportGroupName)
+                ? "group #" + m.SupportGroupId
+                : "group '" + m.SupportGroupName + "'";
+            return "Mapping #" + m.Id + " to " + name + " skipped: "
+                + string.Join("; ", reasons) + ".";
+        }
+
+        private static string DescribeIneligibleAgent(IndividualMappingRow m, int companyId)
+        {
+            var reasons = new List<string>();
+            if (!m.IsActive)
+            {
+                reasons.Add("the mapping is inactive");
+            }
+
+            var code = NormalizeAgent(m.SupportAgentCode);
+            if (code == null)
+            {
+                reasons.Add("the agent code is blank");
+            }
+            else
+            {
+                if (!m.AgentHoldsItsmAgentRole)
+                {
+                    reasons.Add("the employee does not hold the ITSM_Agent role");
+                }
+
+                if (!IsActiveStatus(m.AgentStatus))
+                {
+                    reasons.Add("the employee status is '"
+                        + (string.IsNullOrWhiteSpace(m.AgentStatus) ? "unknown" : m.AgentStatus.Trim())
+                        + "', not Active");
+                }
+
+                if (!m.AgentCompanyId.HasValue || m.AgentCompanyId.Value != companyId)
+                {
+                    reasons.Add("the employee does not belong to this company");
+                }
+            }
+
+            if (reasons.Count == 0)
+            {
+                reasons.Add("not eligible");
+            }
+
+            return "Mapping #" + m.Id + " to agent " + (code ?? "(blank)") + " skipped: "
+                + string.Join("; ", reasons) + ".";
         }
 
         public static DispatchOutcome GroupWin(int supportGroupId)

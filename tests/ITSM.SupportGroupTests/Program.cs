@@ -90,6 +90,17 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             DecisionBAssignedDiscoveryWithoutQueueView();
             DecisionBGroupLeadAuthorityUnchanged();
 
+            // Routing dry run (2026-12-21): ExplainDispatch is the only
+            // implementation of ResolveDispatch.
+            ExplainDispatchOutcomeMatchesLegacyMatrix();
+            ExplainTraceListsEveryLevelInPrecedenceOrder();
+            ExplainTraceMarksLowerLevelsNotEvaluatedAfterAWin();
+            ExplainTraceReportsIneligibleAgentReasonsAndFallsThrough();
+            ExplainTraceReportsIneligibleGroupAndFallsThrough();
+            ExplainTraceSubCategoryLevelsNotApplicableWithoutItem();
+            ExplainTraceFailClosedAndCompanyDefault();
+            ExplainTraceIgnoresOtherCompanyRows();
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
@@ -987,6 +998,321 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 Member(9, "OTHERCO", false, true, "Active", 2),
                 Member(88, "G88", false, true, "Active", 1)
             };
+        }
+
+        // ---------------------------------------------------------------
+        // Routing dry run: ExplainDispatch
+        // ---------------------------------------------------------------
+
+        /// <summary>
+        /// Verbatim copy of the pre-dry-run ResolveDispatch body. The matrix
+        /// test proves the single shared implementation did not change any
+        /// routing decision.
+        /// </summary>
+        private static DispatchOutcome LegacyResolveDispatch(
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            IEnumerable<GroupMappingRow> groupMappings,
+            IEnumerable<IndividualMappingRow> individualMappings,
+            int? companyDefaultGroupId)
+        {
+            if (companyId <= 0)
+            {
+                return DispatchOutcome.FailCreate(SupportGroupRules.NoDestinationMessage);
+            }
+
+            var agent = SupportGroupRules.ResolveEligibleAgent(
+                companyId, categoryId, subCategoryId, itemId, individualMappings);
+            if (agent != null)
+            {
+                return SupportGroupRules.AgentWin(agent);
+            }
+
+            var groups = (groupMappings ?? Enumerable.Empty<GroupMappingRow>())
+                .Where(m => m.IsActive && m.CompanyId == companyId)
+                .OrderBy(m => m.Id)
+                .ToList();
+
+            if (itemId.HasValue)
+            {
+                var itemGroup = groups.FirstOrDefault(m =>
+                    m.CategoryId == categoryId
+                    && m.SubCategoryId.HasValue
+                    && m.SubCategoryId.Value == subCategoryId
+                    && m.ItemId.HasValue
+                    && m.ItemId.Value == itemId.Value);
+                if (itemGroup != null)
+                {
+                    return SupportGroupRules.GroupWin(itemGroup.SupportGroupId);
+                }
+            }
+
+            var categoryGroup = groups.FirstOrDefault(m =>
+                m.CategoryId == categoryId
+                && m.SubCategoryId.HasValue
+                && m.SubCategoryId.Value == subCategoryId
+                && !m.ItemId.HasValue);
+            if (categoryGroup != null)
+            {
+                return SupportGroupRules.GroupWin(categoryGroup.SupportGroupId);
+            }
+
+            var parentGroup = groups.FirstOrDefault(m =>
+                m.CategoryId == categoryId
+                && !m.SubCategoryId.HasValue
+                && !m.ItemId.HasValue);
+            if (parentGroup != null)
+            {
+                return SupportGroupRules.GroupWin(parentGroup.SupportGroupId);
+            }
+
+            if (companyDefaultGroupId.HasValue && companyDefaultGroupId.Value > 0)
+            {
+                return SupportGroupRules.GroupWin(companyDefaultGroupId.Value);
+            }
+
+            return DispatchOutcome.FailCreate(SupportGroupRules.NoDestinationMessage);
+        }
+
+        private static void ExplainDispatchOutcomeMatchesLegacyMatrix()
+        {
+            // Per level: 0 = absent, 1 = eligible mapping, 2 = inactive mapping.
+            var checkedCases = 0;
+            var mismatches = 0;
+            foreach (var hasItem in new[] { false, true })
+            foreach (var withDefault in new[] { false, true })
+            {
+                for (var a = 0; a < 27; a++)
+                {
+                    for (var g = 0; g < 27; g++)
+                    {
+                        var agents = new List<IndividualMappingRow>();
+                        AddAgentLevel(agents, a % 3, 1, Cat, Sub, Item, "A_ITEM");
+                        AddAgentLevel(agents, (a / 3) % 3, 2, Cat, Sub, null, "A_CAT");
+                        AddAgentLevel(agents, (a / 9) % 3, 3, Cat, null, null, "A_PARENT");
+
+                        var groups = new List<GroupMappingRow>();
+                        AddGroupLevel(groups, g % 3, 11, Cat, Sub, Item, 51);
+                        AddGroupLevel(groups, (g / 3) % 3, 12, Cat, Sub, null, 52);
+                        AddGroupLevel(groups, (g / 9) % 3, 13, Cat, null, null, 53);
+
+                        int? itemId = hasItem ? (int?)Item : null;
+                        int? defaultGroup = withDefault ? (int?)77 : null;
+
+                        var legacy = LegacyResolveDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup);
+                        var trace = SupportGroupRules.ExplainDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup);
+                        var resolved = SupportGroupRules.ResolveDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup);
+
+                        checkedCases++;
+                        if (!SameOutcome(legacy, trace.Outcome) || !SameOutcome(legacy, resolved))
+                        {
+                            mismatches++;
+                        }
+                    }
+                }
+            }
+
+            Expect(checkedCases == 2916 && mismatches == 0,
+                "DRY-01 ExplainDispatch and ResolveDispatch equal the legacy decision in all "
+                + checkedCases + " combinations (mismatches=" + mismatches + ")");
+        }
+
+        private static void AddAgentLevel(
+            List<IndividualMappingRow> rows, int mode, int id, int cat, int? sub, int? item, string agent)
+        {
+            if (mode == 0)
+            {
+                return;
+            }
+
+            var row = Ind(id, cat, sub, item, agent);
+            row.IsActive = mode == 1;
+            rows.Add(row);
+        }
+
+        private static void AddGroupLevel(
+            List<GroupMappingRow> rows, int mode, int id, int cat, int? sub, int? item, int groupId)
+        {
+            if (mode == 0)
+            {
+                return;
+            }
+
+            var row = Map(id, Co, cat, sub, item, groupId);
+            row.IsActive = mode == 1;
+            rows.Add(row);
+        }
+
+        private static bool SameOutcome(DispatchOutcome x, DispatchOutcome y)
+        {
+            return x.AssigneeCode == y.AssigneeCode
+                && x.SupportGroupId == y.SupportGroupId
+                && x.IsRoutable == y.IsRoutable
+                && x.ConfigurationError == y.ConfigurationError;
+        }
+
+        private static DispatchStep StepOf(DispatchTrace trace, string kind, string level)
+        {
+            return trace.Steps.FirstOrDefault(s => s.Kind == kind && s.Level == level);
+        }
+
+        private static void ExplainTraceListsEveryLevelInPrecedenceOrder()
+        {
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), NoneIndividuals(), null);
+
+            var shape = string.Join(
+                "|",
+                trace.Steps.Select(s => s.Order + ":" + s.Kind + ":" + s.Level));
+            Expect(shape ==
+                "1:Agent:Sub-Category|2:Agent:Category|3:Agent:Parent Category"
+                + "|4:Group:Sub-Category|5:Group:Category|6:Group:Parent Category"
+                + "|7:CompanyDefault:Company default group",
+                "DRY-02 trace has seven levels in precedence order: agents, groups, company default");
+        }
+
+        private static void ExplainTraceMarksLowerLevelsNotEvaluatedAfterAWin()
+        {
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(11, Co, Cat, Sub, null, 52) },
+                new[] { Ind(2, Cat, Sub, null, "CAT_AGENT") },
+                77);
+
+            Expect(trace.Outcome.AssigneeCode == "CAT_AGENT" && trace.Outcome.IsRoutable,
+                "DRY-03 Category agent wins over a Category group and the default group");
+            Expect(StepOf(trace, "Agent", "Sub-Category").State == DispatchStepState.NoMapping,
+                "DRY-03a Item-level agent level reports no mapping");
+            var win = StepOf(trace, "Agent", "Category");
+            Expect(win.State == DispatchStepState.Wins && win.AgentCode == "CAT_AGENT",
+                "DRY-03b winning level carries the agent code");
+            Expect(trace.Steps.Where(s => s.Order > win.Order)
+                    .All(s => s.State == DispatchStepState.NotEvaluated),
+                "DRY-03c every lower-precedence level is NotEvaluated, including the group that exists");
+            Expect(trace.Steps.Count(s => s.State == DispatchStepState.Wins) == 1,
+                "DRY-03d exactly one level wins");
+        }
+
+        private static void ExplainTraceReportsIneligibleAgentReasonsAndFallsThrough()
+        {
+            var notAgent = Ind(1, Cat, Sub, Item, "NOROLE");
+            notAgent.AgentHoldsItsmAgentRole = false;
+            var inactiveEmployee = Ind(2, Cat, Sub, null, "LEFT");
+            inactiveEmployee.AgentStatus = "Inactive";
+            var otherCompany = Ind(3, Cat, null, null, "ELSEWHERE");
+            otherCompany.AgentCompanyId = 2;
+
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(13, Co, Cat, null, null, 53) },
+                new[] { notAgent, inactiveEmployee, otherCompany },
+                null);
+
+            var item = StepOf(trace, "Agent", "Sub-Category");
+            var category = StepOf(trace, "Agent", "Category");
+            var parent = StepOf(trace, "Agent", "Parent Category");
+            Expect(item.State == DispatchStepState.Skipped
+                    && item.Notes.Any(n => n.Contains("NOROLE") && n.Contains("ITSM_Agent")),
+                "DRY-04 agent without ITSM_Agent is skipped and the reason names the role");
+            Expect(category.State == DispatchStepState.Skipped
+                    && category.Notes.Any(n => n.Contains("LEFT") && n.Contains("not Active")),
+                "DRY-04a inactive employee is skipped with its status");
+            Expect(parent.State == DispatchStepState.Skipped
+                    && parent.Notes.Any(n => n.Contains("ELSEWHERE")
+                        && n.Contains("does not belong to this company")),
+                "DRY-04b agent of another company is skipped with the company reason");
+            Expect(trace.Outcome.SupportGroupId == 53 && trace.Outcome.AssigneeCode == null,
+                "DRY-04c routing falls through to the Parent Category group");
+            Expect(StepOf(trace, "Group", "Parent Category").State == DispatchStepState.Wins,
+                "DRY-04d the Parent Category group level wins");
+        }
+
+        private static void ExplainTraceReportsIneligibleGroupAndFallsThrough()
+        {
+            var inactiveGroup = Map(12, Co, Cat, Sub, null, 52);
+            inactiveGroup.SupportGroupIsActive = false;
+            inactiveGroup.SupportGroupName = "Desktop Support";
+            var foreignGroup = Map(13, Co, Cat, null, null, 53);
+            foreignGroup.SupportGroupCompanyId = 2;
+            var inactiveMapping = Map(11, Co, Cat, Sub, Item, 51);
+            inactiveMapping.IsActive = false;
+
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item,
+                new[] { inactiveMapping, inactiveGroup, foreignGroup },
+                NoneIndividuals(),
+                77);
+
+            Expect(StepOf(trace, "Group", "Sub-Category").State == DispatchStepState.Skipped
+                    && StepOf(trace, "Group", "Sub-Category").Notes
+                        .Any(n => n.Contains("mapping is inactive")),
+                "DRY-05 inactive group mapping is skipped with a reason");
+            Expect(StepOf(trace, "Group", "Category").Notes
+                    .Any(n => n.Contains("Desktop Support") && n.Contains("support group is inactive")),
+                "DRY-05a inactive support group is named in the skip reason");
+            Expect(StepOf(trace, "Group", "Parent Category").Notes
+                    .Any(n => n.Contains("another company")),
+                "DRY-05b group owned by another company is skipped");
+            Expect(trace.Outcome.SupportGroupId == 77
+                    && StepOf(trace, "CompanyDefault", "Company default group").State == DispatchStepState.Wins,
+                "DRY-05c company default group wins after all groups are skipped");
+        }
+
+        private static void ExplainTraceSubCategoryLevelsNotApplicableWithoutItem()
+        {
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, null,
+                new[] { Map(11, Co, Cat, Sub, Item, 51) },
+                new[] { Ind(1, Cat, Sub, Item, "ITEM_AGENT") },
+                null);
+
+            Expect(StepOf(trace, "Agent", "Sub-Category").State == DispatchStepState.NotApplicable
+                    && StepOf(trace, "Group", "Sub-Category").State == DispatchStepState.NotApplicable,
+                "DRY-06 Sub-Category levels are NotApplicable when the ticket has none");
+            Expect(!trace.Outcome.IsRoutable,
+                "DRY-06a Item-only mappings never match a ticket without a Sub-Category");
+        }
+
+        private static void ExplainTraceFailClosedAndCompanyDefault()
+        {
+            var failed = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), NoneIndividuals(), null);
+            Expect(!failed.Outcome.IsRoutable
+                    && failed.Outcome.ConfigurationError == SupportGroupRules.NoDestinationMessage
+                    && failed.Steps.All(s => s.State == DispatchStepState.NoMapping),
+                "DRY-07 fail closed: unroutable outcome, every level reports no mapping");
+
+            var zeroCompany = SupportGroupRules.ExplainDispatch(
+                0, Cat, Sub, Item, NoneGroups(), NoneIndividuals(), 77);
+            Expect(!zeroCompany.Outcome.IsRoutable && zeroCompany.Steps.Count == 0,
+                "DRY-07a unknown company fails closed with no levels");
+
+            var viaDefault = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), NoneIndividuals(), 77);
+            Expect(viaDefault.Outcome.IsGroupQueue && viaDefault.Outcome.SupportGroupId == 77,
+                "DRY-07b company default group queue wins when nothing else is mapped");
+        }
+
+        private static void ExplainTraceIgnoresOtherCompanyRows()
+        {
+            var foreignAgent = Ind(1, Cat, null, null, "FOREIGN");
+            foreignAgent.CompanyId = 2;
+            var foreignGroup = Map(2, 2, Cat, null, null, 90);
+
+            var trace = SupportGroupRules.ExplainDispatch(
+                Co, Cat, Sub, Item,
+                new[] { foreignGroup },
+                new[] { foreignAgent },
+                null);
+
+            Expect(!trace.Outcome.IsRoutable
+                    && trace.Steps.All(s => s.State == DispatchStepState.NoMapping),
+                "DRY-08 another company's mappings are neither used nor listed");
         }
 
         private static GroupMappingRow Map(

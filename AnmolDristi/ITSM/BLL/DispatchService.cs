@@ -91,9 +91,30 @@ namespace AnmolDristi.ITSM.BLL
             int subCategoryId,
             int? itemId)
         {
+            return ExplainDispatch(
+                context, companyId, categoryId, subCategoryId, itemId, false).Outcome;
+        }
+
+        /// <summary>
+        /// The one dispatch implementation behind both ticket creation and the
+        /// routing dry run. <paramref name="includeIneligible"/> only widens
+        /// which rows are LOADED (inactive mappings, inactive or cross-company
+        /// groups) so the trace can say why they were skipped; the rules never
+        /// let such a row win, so the outcome is identical either way.
+        /// Read-only.
+        /// </summary>
+        internal static DispatchTrace ExplainDispatch(
+            ItsmDbContext context,
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            bool includeIneligible)
+        {
             if (companyId <= 0)
             {
-                return DispatchOutcome.FailCreate(SupportGroupRules.NoDestinationMessage);
+                return SupportGroupRules.ExplainDispatch(
+                    companyId, categoryId, subCategoryId, itemId, null, null, null);
             }
 
             // What: taxonomy covering the ticket nodes — a mapping applies when
@@ -103,18 +124,25 @@ namespace AnmolDristi.ITSM.BLL
             var hasItem = itemId.HasValue;
             var itemKey = hasItem ? itemId.Value : 0;
 
-            // Company, taxonomy, and active-group filters stay on IQueryable
-            // (AsNoTracking + Select) before materialization.
-            var groups = context.SupportGroupMappings
+            // Company and taxonomy filters stay on IQueryable (AsNoTracking +
+            // Select) before materialization. The live path additionally
+            // filters active mappings / groups in SQL; the dry run loads them
+            // too and lets the rules report why they are skipped.
+            var groupQuery = context.SupportGroupMappings
                 .AsNoTracking()
-                .Where(m => m.IsActive
-                    && m.CompanyId == companyId
+                .Where(m => m.CompanyId == companyId
                     && m.CategoryId == categoryId
                     && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
-                    && (m.ItemId == null || (hasItem && m.ItemId == itemKey))
+                    && (m.ItemId == null || (hasItem && m.ItemId == itemKey)));
+            if (!includeIneligible)
+            {
+                groupQuery = groupQuery.Where(m => m.IsActive
                     && m.SupportGroup != null
                     && m.SupportGroup.IsActive
-                    && m.SupportGroup.CompanyId == companyId)
+                    && m.SupportGroup.CompanyId == companyId);
+            }
+
+            var groups = groupQuery
                 .Select(m => new GroupMappingRow
                 {
                     Id = m.Id,
@@ -123,15 +151,21 @@ namespace AnmolDristi.ITSM.BLL
                     SubCategoryId = m.SubCategoryId,
                     ItemId = m.ItemId,
                     SupportGroupId = m.SupportGroupId,
-                    IsActive = m.IsActive
+                    IsActive = m.IsActive,
+                    SupportGroupIsActive = m.SupportGroup != null && m.SupportGroup.IsActive,
+                    SupportGroupCompanyId = m.SupportGroup != null
+                        ? (int?)m.SupportGroup.CompanyId
+                        : null,
+                    SupportGroupName = m.SupportGroup != null ? m.SupportGroup.Name : null
                 })
                 .ToList();
 
-            var individuals = LoadIndividuals(context, companyId, categoryId, subCategoryId, itemId);
+            var individuals = LoadIndividuals(
+                context, companyId, categoryId, subCategoryId, itemId, includeIneligible);
 
             var companyDefaultGroupId = LoadCompanyDefaultGroupId(context, companyId);
 
-            return SupportGroupRules.ResolveDispatch(
+            return SupportGroupRules.ExplainDispatch(
                 companyId,
                 categoryId,
                 subCategoryId,
@@ -224,7 +258,8 @@ namespace AnmolDristi.ITSM.BLL
             int companyId,
             int categoryId,
             int subCategoryId,
-            int? itemId)
+            int? itemId,
+            bool includeInactive = false)
         {
             if (companyId <= 0)
             {
@@ -234,16 +269,18 @@ namespace AnmolDristi.ITSM.BLL
             var hasItem = itemId.HasValue;
             var itemKey = hasItem ? itemId.Value : 0;
 
-            return ProjectIndividuals(
-                context.SupportMappings
-                    .AsNoTracking()
-                    .Where(m => m.IsActive
-                        && m.CompanyId == companyId
-                        && m.CategoryId == categoryId
-                        && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
-                        && (m.ItemId == null || (hasItem && m.ItemId == itemKey))),
-                context,
-                companyId);
+            var query = context.SupportMappings
+                .AsNoTracking()
+                .Where(m => m.CompanyId == companyId
+                    && m.CategoryId == categoryId
+                    && (m.SubCategoryId == null || m.SubCategoryId == subCategoryId)
+                    && (m.ItemId == null || (hasItem && m.ItemId == itemKey)));
+            if (!includeInactive)
+            {
+                query = query.Where(m => m.IsActive);
+            }
+
+            return ProjectIndividuals(query, context, companyId);
         }
 
         // What: Join to MST_UserMaster so eligibility fields come from the

@@ -106,87 +106,26 @@ namespace AnmolDristi.ITSM.BLL
                     try
                     {
                         // ── Requester/branch resolution ──────────────────────
+                        // The decisions below (requester, request type, CR gate,
+                        // taxonomy availability, dispatch, approval seeding, IT
+                        // Head checks, initial status) live in
+                        // TicketCreationPlanner so the read-only Routing Dry Run
+                        // page runs exactly the same code. Order and messages
+                        // are unchanged; a block is thrown as before.
                         OnBegin(onStageBegin, "Requester/branch resolution");
-                        var requester = context.UserMasters
-                            .AsNoTracking()
-                            .FirstOrDefault(u => u.EmployeeCode == requesterCode);
-
-                        if (requester == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Requester was not found in MST_UserMaster for code: " + requesterCode);
-                        }
-
-                        if (!requester.CompanyId.HasValue || requester.CompanyId.Value <= 0)
-                        {
-                            throw new InvalidOperationException(
-                                "Requester has no CompanyId on MST_UserMaster; ticket creation is blocked for tenant isolation.");
-                        }
-
-                        if (requester.EmployeeStatus != "Active")
-                        {
-                            throw new InvalidOperationException(
-                                "Only an active employee can create a ticket.");
-                        }
-
-                        var branch = context.Branches
-                            .AsNoTracking()
-                            .FirstOrDefault(b => b.Branch_ID == requester.BranchId);
-
-                        if (branch == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Requester BranchId " + requester.BranchId
-                                + " does not resolve to MST_Branch.Branch_ID for EmployeeCode: "
-                                + requester.EmployeeCode + ".");
-                        }
-
-                        var resolvedBranchId = branch.Id;
-
-                        int? resolvedPlantId = ResolvePlantId(context, requester.PlantId);
+                        var plan = TicketCreationPlanner.BeginPlan(context, requesterCode);
+                        ThrowIfBlocked(plan);
+                        var requester = plan.Requester;
+                        var resolvedBranchId = plan.ResolvedBranchId;
+                        int? resolvedPlantId = plan.ResolvedPlantId;
                         OnEnd(onStageEnd, "Requester/branch resolution");
 
                         // ── Request type / priority / SLA / dispatch ──────────
                         OnBegin(onStageBegin, "Priority/SLA/dispatch");
-                        var requestType = context.RequestTypes
-                            .AsNoTracking()
-                            .FirstOrDefault(r => r.Id == requestTypeId && r.IsActive);
-
-                        if (requestType == null)
-                        {
-                            throw new InvalidOperationException(
-                                "Request type was not found, is inactive, or is not available for ticket creation: "
-                                + requestTypeId);
-                        }
-
-                        if (ApprovalAuthorityRules.IsChangeRequest(requestType.Code))
-                        {
-                            var block = CompanyItTeamAccess.ChangeRequestBlockReason(
-                                context,
-                                requester.EmployeeCode,
-                                requester.CompanyId.Value);
-                            if (block != null)
-                            {
-                                throw new InvalidOperationException(block);
-                            }
-                        }
-                        else if (!requestType.IsVisibleOnCreate)
-                        {
-                            throw new InvalidOperationException(
-                                "Request type was not found, is inactive, or is not available for ticket creation: "
-                                + requestTypeId);
-                        }
-
-                        var availability = TicketMasterDataService.ValidateParentAvailability(
-                            context,
-                            requestType.Id,
-                            categoryId,
-                            subCategoryId,
-                            itemId);
-                        if (!availability.IsValid)
-                        {
-                            throw new InvalidOperationException(availability.Error);
-                        }
+                        TicketCreationPlanner.PlanRequestType(
+                            context, plan, requestTypeId, categoryId, subCategoryId, itemId);
+                        ThrowIfBlocked(plan);
+                        var requestType = plan.RequestType;
 
                         var priorityId = _priorityService.CalculatePriorityId(impactId, urgencyId);
                         var createdOn = DateTime.Now;
@@ -204,16 +143,15 @@ namespace AnmolDristi.ITSM.BLL
                         // Why:  A ticket with no destination must not be created
                         //       silently unrouted. Tickets.BranchId is still stored
                         //       (resolvedBranchId) for reporting only.
-                        var dispatch = DispatchService.ResolveDispatch(
-                            context,
-                            requester.CompanyId.Value,
-                            categoryId,
-                            subCategoryId,
-                            itemId);
-                        if (!dispatch.IsRoutable)
-                        {
-                            throw new InvalidOperationException(dispatch.ConfigurationError);
-                        }
+                        // When: 2026-12-21
+                        // What: Dispatch, WHO-1 approval seeding, QUEUE-1 / C3, the
+                        //       IT Head checks and the initial status are one
+                        //       planner phase (TicketCreationPlanner), shared
+                        //       with the read-only Routing Dry Run page.
+                        TicketCreationPlanner.PlanDestinationAndApprovals(
+                            context, plan, categoryId, subCategoryId, itemId, false);
+                        ThrowIfBlocked(plan);
+                        var dispatch = plan.Dispatch.Outcome;
 
                         var assigneeCode = dispatch.AssigneeCode;
                         OnEnd(onStageEnd, "Priority/SLA/dispatch");
@@ -224,68 +162,13 @@ namespace AnmolDristi.ITSM.BLL
                             context, requestType, createdOn);
                         OnEnd(onStageEnd, "Ticket number generation");
 
-                        // ── Status resolution (WHO-1 flags, then QUEUE-1 / C3) ─
-                        bool seedManagerApproval;
-                        bool seedItHeadApproval;
-                        string seedFailure;
-                        var managerValidity = ClassifyReportingManager(context, requester);
-                        ApprovalSeedingRules.ResolveRuntimeSeeds(
-                            requestType.Code,
-                            requestType.RequiresManagerApproval,
-                            requestType.RequiresItHeadApproval,
-                            IsRequesterGlobalItHead(context, requester.EmployeeCode),
-                            managerValidity,
-                            out seedManagerApproval,
-                            out seedItHeadApproval,
-                            out seedFailure);
-                        if (seedFailure != null)
-                        {
-                            throw new InvalidOperationException(seedFailure);
-                        }
-
-                        var managerRowOmitted = ApprovalAuthorityRules.IsServiceRequest(requestType.Code)
-                            && requestType.RequiresManagerApproval
-                            && !seedManagerApproval
-                            && seedItHeadApproval
-                            && managerValidity != ReportingManagerValidity.Valid;
-
-                        string itHeadCode = null;
-                        var skipDuplicateItHead = false;
-                        if (seedItHeadApproval)
-                        {
-                            itHeadCode = ResolveActiveItHead(context);
-                            var itHeadIsActive = context.UserMasters
-                                .AsNoTracking()
-                                .Any(u => u.EmployeeCode == itHeadCode && u.EmployeeStatus == "Active");
-                            if (!itHeadIsActive)
-                            {
-                                throw new InvalidOperationException(
-                                    "IT Head approval is enabled for this request type, "
-                                    + "but no active IT Head approver is configured. "
-                                    + "Please contact an ITSM administrator.");
-                            }
-
-                            if (string.Equals(
-                                requester.EmployeeCode,
-                                itHeadCode,
-                                StringComparison.OrdinalIgnoreCase))
-                            {
-                                throw new InvalidOperationException(
-                                    "Requester cannot be the IT Head approver on their own ticket.");
-                            }
-
-                            if (seedManagerApproval
-                                && string.Equals(
-                                    requester.ReportingManagerCode,
-                                    itHeadCode,
-                                    StringComparison.OrdinalIgnoreCase))
-                            {
-                                skipDuplicateItHead = true;
-                            }
-                        }
-
-                        var statusId = ResolveInitialStatusId(
-                            context, seedManagerApproval || seedItHeadApproval);
+                        // ── Status resolution (planned above) ─────────────────
+                        var seedManagerApproval = plan.SeedManagerApproval;
+                        var seedItHeadApproval = plan.SeedItHeadApproval;
+                        var managerRowOmitted = plan.ManagerRowOmitted;
+                        var itHeadCode = plan.ItHeadCode;
+                        var skipDuplicateItHead = plan.SkipDuplicateItHead;
+                        var statusId = plan.StatusId;
 
                         // ── Ticket persist (SaveChanges) ──────────────────────
                         var ticket = new Ticket
@@ -473,103 +356,15 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Resolves the active IT Head approver from itsm.MST_ApprovalConfiguration.
-        /// Returns the EmployeeCode of the single active IT Head.
-        /// Throws if no active configuration exists.
+        /// Rethrows a blocked plan exactly as the pre-planner code did: an
+        /// InvalidOperationException carrying the same message.
         /// </summary>
-        private static bool IsRequesterGlobalItHead(ItsmDbContext context, string requesterCode)
+        private static void ThrowIfBlocked(TicketCreationPlan plan)
         {
-            var head = context.ApprovalConfigurations
-                .AsNoTracking()
-                .Where(row => row.IsActive)
-                .Select(row => row.ItHeadApproverCode)
-                .FirstOrDefault();
-            var normalizedHead = SupportGroupRules.NormalizeEmployeeCode(head);
-            var normalizedRequester = SupportGroupRules.NormalizeEmployeeCode(requesterCode);
-            return normalizedHead != null
-                && string.Equals(normalizedHead, normalizedRequester, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private static ReportingManagerValidity ClassifyReportingManager(
-            ItsmDbContext context,
-            UserMaster requester)
-        {
-            string status = null;
-            int? companyId = null;
-            if (!string.IsNullOrWhiteSpace(requester.ReportingManagerCode))
+            if (plan.IsBlocked)
             {
-                var managerCode = requester.ReportingManagerCode.Trim();
-                var manager = context.UserMasters
-                    .AsNoTracking()
-                    .Where(u => u.EmployeeCode == managerCode)
-                    .Select(u => new { u.EmployeeStatus, u.CompanyId })
-                    .FirstOrDefault();
-                if (manager != null)
-                {
-                    status = manager.EmployeeStatus;
-                    companyId = manager.CompanyId;
-                }
+                throw new InvalidOperationException(plan.BlockMessage);
             }
-
-            return ApprovalSeedingRules.ClassifyReportingManager(
-                requester.EmployeeCode,
-                requester.CompanyId.Value,
-                requester.ReportingManagerCode,
-                status,
-                companyId);
-        }
-
-        private static string ResolveActiveItHead(ItsmDbContext context)
-        {
-            var config = context.ApprovalConfigurations
-                .AsNoTracking()
-                .FirstOrDefault(ac => ac.IsActive);
-
-            if (config == null || string.IsNullOrWhiteSpace(config.ItHeadApproverCode))
-            {
-                throw new InvalidOperationException(
-                    "IT Head approval is enabled for this request type, "
-                    + "but no active IT Head approver is configured. "
-                    + "Please contact an ITSM administrator.");
-            }
-
-            return config.ItHeadApproverCode;
-        }
-
-        /// <summary>
-        /// Resolves legacy MST_UserMaster.PlantId (PlantID_ID business key) to
-        /// MST_Plant.Id (identity PK) for the Tickets.PlantId FK.
-        ///
-        /// Returns NULL when:
-        ///   - PlantId &lt;= 0 (no plant assignment — Corporate Office)
-        ///   - Zero MST_Plant rows match PlantID_ID
-        ///   - Multiple MST_Plant rows match PlantID_ID (ambiguous — data quality issue)
-        ///
-        /// Returns MST_Plant.Id only when exactly one row matches (deterministic).
-        /// Does NOT use FirstOrDefault, Min, Max, or any ordering to break ties.
-        /// </summary>
-        private static int? ResolvePlantId(ItsmDbContext context, int legacyPlantId)
-        {
-            if (legacyPlantId <= 0)
-            {
-                return null;
-            }
-
-            var matchingPlantIds = context.Plants
-                .AsNoTracking()
-                .Where(p => p.PlantID_ID == legacyPlantId)
-                .Select(p => (int?)p.Id)
-                .ToList();
-
-            if (matchingPlantIds.Count == 1)
-            {
-                return matchingPlantIds[0];
-            }
-
-            // Zero matches: PlantID_ID does not exist in MST_Plant.
-            // Multiple matches: PlantID_ID is ambiguous (e.g. 3277 → Id 40 + 41).
-            // In both cases, return NULL (Corporate Office / unresolved).
-            return null;
         }
 
         private static string GenerateTicketNumber(
@@ -615,37 +410,6 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return numberPrefix + nextSequence.ToString("D4", CultureInfo.InvariantCulture);
-        }
-
-        private static int ResolveInitialStatusId(ItsmDbContext context, bool requiresApproval)
-        {
-            var statusName = requiresApproval ? "Pending Approval" : "New";
-            var statusId = context.TicketStatuses
-                .AsNoTracking()
-                .Where(s => s.IsActive && s.Name == statusName)
-                .Select(s => (int?)s.Id)
-                .FirstOrDefault();
-
-            if (statusId.HasValue)
-            {
-                return statusId.Value;
-            }
-
-            // Fallback to any active non-terminal status if seed names differ.
-            var fallback = context.TicketStatuses
-                .AsNoTracking()
-                .Where(s => s.IsActive && !s.IsTerminal)
-                .OrderBy(s => s.Id)
-                .Select(s => (int?)s.Id)
-                .FirstOrDefault();
-
-            if (!fallback.HasValue)
-            {
-                throw new InvalidOperationException(
-                    "No active ticket status found in MST_TicketStatus. Seed statuses before creating tickets.");
-            }
-
-            return fallback.Value;
         }
 
         private static void OnBegin(Action<string> cb, string stage)

@@ -297,6 +297,14 @@ namespace AnmolDristi
                     "ITSM.ApprovalConfig.Manage");
             }
 
+            // Routing Dry Run (read-only) uses the same admin permission as
+            // Support Group Config and Approval Config.
+            if (ITSM_RoutingDryRun != null)
+            {
+                ITSM_RoutingDryRun.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.ApprovalConfig.Manage");
+            }
+
             // Notification Config has no read-only View mode: the page requires
             // ITSM.NotificationConfig.Manage on load. Gate the menu on Manage
             // after the module force-show (same pattern as SLA Config).
