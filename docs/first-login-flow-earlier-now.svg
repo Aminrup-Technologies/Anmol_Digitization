@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820" role="img" aria-labelledby="title desc">
+  <title id="title">First-time login flow, earlier and now</title>
+  <desc id="desc">Earlier first-time login asked the employee to type HR details and then used a mobile OTP. The current flow confirms fetched HR details, and a typed or changed official email adds an email OTP before the mobile OTP.</desc>
+  <rect width="1200" height="820" fill="#ffffff"/>
+  <text x="40" y="42" font-family="Segoe UI, Arial, sans-serif" font-size="22" fill="#1f2933">First-time login</text>
+  <text x="40" y="68" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#52606d">Earlier and now</text>
+
+  <text x="40" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#1f2933">Earlier</text>
+  <text x="40" y="134" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#52606d">Typed HR details, SMS OTP</text>
+
+  <rect x="40" y="154" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="58" y="188" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">1  Sign in with employee code</text>
+  <line x1="300" y1="210" x2="300" y2="230" stroke="#52606d"/>
+
+  <rect x="40" y="230" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="58" y="264" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">2  Type manager, joining date, mobile, email</text>
+  <line x1="300" y1="286" x2="300" y2="306" stroke="#52606d"/>
+
+  <rect x="40" y="306" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="58" y="340" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">3  Consent, save contacts, SMS OTP</text>
+  <line x1="300" y1="362" x2="300" y2="382" stroke="#52606d"/>
+
+  <rect x="40" y="382" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="58" y="416" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">4  Verify Identity</text>
+  <line x1="300" y1="438" x2="300" y2="458" stroke="#52606d"/>
+
+  <rect x="40" y="458" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="58" y="492" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">5  Set New Password, then Home</text>
+
+  <text x="640" y="112" font-family="Segoe UI, Arial, sans-serif" font-size="18" fill="#1f2933">Now</text>
+  <text x="640" y="134" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#52606d">Confirm HR, email OTP if typed</text>
+  <rect x="980" y="118" width="14" height="14" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="1002" y="130" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#1f2933">New step</text>
+
+  <rect x="640" y="154" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="658" y="188" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">1  Sign in with employee code</text>
+  <line x1="900" y1="210" x2="900" y2="230" stroke="#52606d"/>
+
+  <rect x="640" y="230" width="520" height="56" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="658" y="264" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">2  Confirm fetched HR details</text>
+  <text x="658" y="304" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#52606d">Modify if a value is wrong</text>
+  <line x1="900" y1="312" x2="900" y2="328" stroke="#52606d"/>
+
+  <rect x="640" y="328" width="520" height="56" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="658" y="362" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">3  Blank email: type it, or Email not available</text>
+  <line x1="900" y1="384" x2="900" y2="404" stroke="#52606d"/>
+
+  <rect x="640" y="404" width="520" height="56" rx="6" fill="#dbeafe" stroke="#1d4ed8"/>
+  <text x="658" y="438" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">4  Typed or changed email: Verify Email</text>
+  <text x="658" y="478" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#52606d">Confirmed or skipped email skips this</text>
+  <line x1="900" y1="486" x2="900" y2="502" stroke="#52606d"/>
+
+  <rect x="640" y="502" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="658" y="536" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">5  Verify Identity, SMS OTP</text>
+  <line x1="900" y1="558" x2="900" y2="578" stroke="#52606d"/>
+
+  <rect x="640" y="578" width="520" height="56" rx="6" fill="#f5f7fa" stroke="#1f2933"/>
+  <text x="658" y="612" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#1f2933">6  Set New Password, then Home</text>
+</svg>
