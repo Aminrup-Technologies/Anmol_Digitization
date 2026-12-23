@@ -238,7 +238,7 @@ namespace AnmolDristi.ITSM.BLL
                         context.SaveChanges();
                         OnEnd(onStageEnd, "Audit log (SaveChanges)");
 
-                        // ── Manager approval row (SR / non-CR WHO-1) ──────────
+                        // ── Manager approval row (SR; CR raised by the Global IT Head) ──
                         if (seedManagerApproval)
                         {
                             if (string.IsNullOrWhiteSpace(requester.ReportingManagerCode))

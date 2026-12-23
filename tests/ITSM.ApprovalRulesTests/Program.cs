@@ -16,6 +16,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
         {
             ExistingApprovalAuthorityPolicy();
             CompanyItTeamChangeRequestGate();
+            GlobalItHeadSelfServiceSeeding();
             RejectionTerminalStatusResolution();
             Auth1ApprovalsTabDiscovery();
             FinalApprovalLifecycleStatus();
@@ -62,15 +63,64 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                     == CompanyItTeamRules.CrNotEligibleMessage,
                 "membership is required for a Change Request");
             Expect(
-                CompanyItTeamRules.ChangeRequestBlockReason(true, true)
-                    == ApprovalSeedingRules.GlobalItHeadCrProhibitedMessage,
-                "the Global IT Head cannot create a Change Request even as a member");
+                CompanyItTeamRules.ChangeRequestBlockReason(true, true) == null
+                && CompanyItTeamRules.ChangeRequestBlockReason(true, false) == null,
+                "the Global IT Head may create a Change Request with or without membership");
             Expect(
                 !CompanyItTeamRules.IsEligibleCrCreator(true, "Inactive", 10, 10)
                 && !CompanyItTeamRules.IsEligibleCrCreator(true, "Active", 20, 10)
                 && !CompanyItTeamRules.IsEligibleCrCreator(false, "Active", 10, 10)
                 && CompanyItTeamRules.IsEligibleCrCreator(true, "Active", 10, 10),
                 "only an active same-company membership row is eligible");
+        }
+
+        private static void GlobalItHeadSelfServiceSeeding()
+        {
+            bool manager;
+            bool itHead;
+            string failure;
+
+            ApprovalSeedingRules.ResolveRuntimeSeeds(
+                ApprovalAuthorityRules.ChangeRequestCode, false, true, true,
+                ReportingManagerValidity.Valid, out manager, out itHead, out failure);
+            Expect(manager && !itHead && failure == null,
+                "Global IT Head CR with a valid reporting manager seeds the Manager row only");
+
+            ApprovalSeedingRules.ResolveRuntimeSeeds(
+                ApprovalAuthorityRules.ChangeRequestCode, false, false, true,
+                ReportingManagerValidity.Valid, out manager, out itHead, out failure);
+            Expect(manager && !itHead && failure == null,
+                "Global IT Head CR seeds the Manager row even with both flags off");
+
+            var invalid = new[]
+            {
+                ReportingManagerValidity.Missing,
+                ReportingManagerValidity.Inactive,
+                ReportingManagerValidity.CrossCompany,
+                ReportingManagerValidity.Self
+            };
+            foreach (var validity in invalid)
+            {
+                ApprovalSeedingRules.ResolveRuntimeSeeds(
+                    ApprovalAuthorityRules.ChangeRequestCode, false, true, true,
+                    validity, out manager, out itHead, out failure);
+                Expect(!manager && !itHead
+                    && failure == ApprovalSeedingRules.GlobalItHeadCrRequiresManagerMessage,
+                    "Global IT Head CR with " + validity + " reporting manager fails closed");
+            }
+
+            ApprovalSeedingRules.ResolveRuntimeSeeds(
+                ApprovalAuthorityRules.ServiceRequestCode, true, true, true,
+                ReportingManagerValidity.Inactive, out manager, out itHead, out failure);
+            Expect(!manager && !itHead
+                && failure == ApprovalSeedingRules.GlobalItHeadSrRequiresManagerMessage,
+                "Global IT Head SR with an invalid reporting manager keeps the SR message");
+
+            ApprovalSeedingRules.ResolveRuntimeSeeds(
+                ApprovalAuthorityRules.ChangeRequestCode, false, true, false,
+                ReportingManagerValidity.Valid, out manager, out itHead, out failure);
+            Expect(!manager && itHead && failure == null,
+                "any other requester's CR still seeds the IT Head row only");
         }
 
         private static void RejectionTerminalStatusResolution()

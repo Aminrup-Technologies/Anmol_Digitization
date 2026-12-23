@@ -304,7 +304,7 @@ namespace AnmolDristi.ITSM.BLL
                 plan.AddStep(
                     "Creation gate",
                     TicketCreationPlanStep.Pass,
-                    "Active Company IT Team member and not the Global IT Head: may raise a Change Request.");
+                    "Active Company IT Team member or the Global IT Head: may raise a Change Request.");
             }
             else if (!requestType.IsVisibleOnCreate)
             {

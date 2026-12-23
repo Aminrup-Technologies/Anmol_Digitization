@@ -17,13 +17,14 @@ namespace AnmolDristi.ITSM.BLL
             "Change Request creation requires active Company-Wide IT Team membership.";
 
         /// <summary>
-        /// Membership is required. The configured Global IT Head is still prohibited (C3).
+        /// Membership is required, except for the configured Global IT Head, whose
+        /// Change Request is approved by their Reporting Manager instead.
         /// </summary>
         public static string ChangeRequestBlockReason(bool isGlobalItHead, bool membershipEligible)
         {
             if (isGlobalItHead)
             {
-                return ApprovalSeedingRules.GlobalItHeadCrProhibitedMessage;
+                return null;
             }
 
             if (!membershipEligible)

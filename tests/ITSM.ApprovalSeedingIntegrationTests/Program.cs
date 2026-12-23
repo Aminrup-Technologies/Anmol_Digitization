@@ -32,6 +32,7 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 CrFlagsDisabledCreatesOnlyItHeadRow();
                 HiddenChangeRequestIsRejectedAndOmittedFromCreateList();
                 CompanyItTeamMemberCanCreateHiddenChangeRequest();
+                ItHeadChangeRequestNeedsValidReportingManager();
                 MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory();
                 AdminParentSplitSaveHidesUnmappedRequestType();
                 SharedParentKeepsDifferentItems();
@@ -225,7 +226,6 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
 
             var ticketsAfterMember = ApprovalDb.CountTickets();
             Exception outsider = null;
-            Exception itHead = null;
             Exception inactive = null;
             try
             {
@@ -239,20 +239,6 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             catch (InvalidOperationException ex)
             {
                 outsider = ex;
-            }
-
-            try
-            {
-                new TicketService().CreateTicket(
-                    ApprovalDb.ItHead,
-                    ApprovalDb.RequestTypeCr,
-                    "CR IT Head",
-                    "Global IT Head remains prohibited",
-                    1, 1, null, 1, 1);
-            }
-            catch (InvalidOperationException ex)
-            {
-                itHead = ex;
             }
 
             try
@@ -277,12 +263,85 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 && created > 0
                 && outsider != null
                 && outsider.Message == CompanyItTeamRules.CrNotEligibleMessage
-                && itHead != null
-                && itHead.Message == ApprovalSeedingRules.GlobalItHeadCrProhibitedMessage
                 && inactive != null
                 && inactive.Message == CompanyItTeamRules.CrNotEligibleMessage
                 && ApprovalDb.CountTickets() == ticketsAfterMember,
-                "Active company IT team member can create a hidden CR; IT Head, other company, and inactive member cannot");
+                "Active company IT team member can create a hidden CR; other company and inactive member cannot");
+        }
+
+        private static void ItHeadChangeRequestNeedsValidReportingManager()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, true);
+            ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, false);
+            ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.ItHead, null);
+                var itHeadSeesCr = false;
+                foreach (var type in new TicketMasterDataService().GetRequestTypes(ApprovalDb.ItHead))
+                {
+                    if (type.Id == ApprovalDb.RequestTypeCr) itHeadSeesCr = true;
+                }
+
+                var ticketsBefore = ApprovalDb.CountTickets();
+                var approvalsBefore = ApprovalDb.CountApprovals();
+                var missing = CreateItHeadChangeRequestError("CR IT Head, no manager");
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.ItHead, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetEmployeeStatus(ApprovalDb.ManagerDistinct, "Inactive");
+                var inactive = CreateItHeadChangeRequestError("CR IT Head, inactive manager");
+                ApprovalDb.SetEmployeeStatus(ApprovalDb.ManagerDistinct, "Active");
+
+                Expect(
+                    itHeadSeesCr
+                    && missing != null
+                    && missing.Message == ApprovalSeedingRules.GlobalItHeadCrRequiresManagerMessage
+                    && inactive != null
+                    && inactive.Message == ApprovalSeedingRules.GlobalItHeadCrRequiresManagerMessage
+                    && ApprovalDb.CountTickets() == ticketsBefore
+                    && ApprovalDb.CountApprovals() == approvalsBefore,
+                    "IT Head without membership sees CR; missing or inactive manager → rollback");
+
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.ItHead,
+                    ApprovalDb.RequestTypeCr,
+                    "CR IT Head, valid manager",
+                    "Reporting manager approves instead of the IT Head",
+                    1, 1, null, 1, 1);
+
+                Expect(
+                    id > 0
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval
+                    && ApprovalDb.CountApprovalsForTicket(id) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ManagerDistinct) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 0,
+                    "IT Head CR with a valid manager → one Manager row, no ItHead row");
+            }
+            finally
+            {
+                ApprovalDb.SetEmployeeStatus(ApprovalDb.ManagerDistinct, "Active");
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.ItHead, null);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, false);
+            }
+        }
+
+        private static Exception CreateItHeadChangeRequestError(string title)
+        {
+            try
+            {
+                new TicketService().CreateTicket(
+                    ApprovalDb.ItHead,
+                    ApprovalDb.RequestTypeCr,
+                    title,
+                    "Must fail closed",
+                    1, 1, null, 1, 1);
+            }
+            catch (InvalidOperationException ex)
+            {
+                return ex;
+            }
+
+            return null;
         }
 
         private static void MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory()

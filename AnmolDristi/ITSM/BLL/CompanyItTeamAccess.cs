@@ -50,7 +50,7 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// Null when this employee may create a Change Request.
-        /// Global IT Head is refused even with an active membership row.
+        /// The Global IT Head may create one without a membership row.
         /// </summary>
         public static string ChangeRequestBlockReason(
             ItsmDbContext context,

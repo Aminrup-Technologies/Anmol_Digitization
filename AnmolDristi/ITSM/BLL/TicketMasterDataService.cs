@@ -362,7 +362,7 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// IR and SR follow IsVisibleOnCreate. Change Request is added only for an
-        /// active Company-Wide IT Team member who is not the Global IT Head.
+        /// active Company-Wide IT Team member or the Global IT Head.
         /// An enforced taxonomy catalog still hides a request type with no parent.
         /// </summary>
         public List<TicketLookupItemDto> GetRequestTypes(string employeeCode)

@@ -3,8 +3,8 @@
 // What: QUEUE-1 and C3 runtime seeding decisions on top of ResolveSeedingFlags.
 //       Pure rules — no EF, no System.Web. TicketService applies the outcomes.
 // Why:  Confirmed owner decisions: invalid RM → IT Head-only for normal
-//       requesters (QUEUE-1); Global IT Head SR is Manager-only and fails
-//       closed on invalid RM; Global IT Head cannot create CR (C3).
+//       requesters (QUEUE-1); a Global IT Head SR or CR is Manager-only and
+//       fails closed on invalid RM (C3 for SR; docs/INDEX.md C-12 for CR).
 // ========================================================================
 
 using System;
@@ -28,8 +28,9 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public static class ApprovalSeedingRules
     {
-        public const string GlobalItHeadCrProhibitedMessage =
-            "The Global IT Head cannot create Change Requests.";
+        public const string GlobalItHeadCrRequiresManagerMessage =
+            "A Global IT Head Change Request requires an active same-company "
+            + "Reporting Manager who is not the requester.";
 
         public const string GlobalItHeadSrRequiresManagerMessage =
             "A Global IT Head Service Request requires an active same-company "
@@ -105,17 +106,9 @@ namespace AnmolDristi.ITSM.BLL
                 out baseManager,
                 out baseItHead);
 
-            if (ApprovalAuthorityRules.IsChangeRequest(requestTypeCode)
-                && requesterIsGlobalItHead)
-            {
-                seedManager = false;
-                seedItHead = false;
-                failClosedMessage = GlobalItHeadCrProhibitedMessage;
-                return;
-            }
-
-            if (ApprovalAuthorityRules.IsServiceRequest(requestTypeCode)
-                && requesterIsGlobalItHead)
+            var isChangeRequest = ApprovalAuthorityRules.IsChangeRequest(requestTypeCode);
+            if (requesterIsGlobalItHead
+                && (isChangeRequest || ApprovalAuthorityRules.IsServiceRequest(requestTypeCode)))
             {
                 if (managerValidity == ReportingManagerValidity.Valid)
                 {
@@ -126,7 +119,9 @@ namespace AnmolDristi.ITSM.BLL
 
                 seedManager = false;
                 seedItHead = false;
-                failClosedMessage = GlobalItHeadSrRequiresManagerMessage;
+                failClosedMessage = isChangeRequest
+                    ? GlobalItHeadCrRequiresManagerMessage
+                    : GlobalItHeadSrRequiresManagerMessage;
                 return;
             }
 
