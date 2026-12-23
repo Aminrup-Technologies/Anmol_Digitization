@@ -80,7 +80,7 @@ Other observed items (2026-12-23): Admin Home hub with 7 sections, 25 links carr
 | T-1 | What to do about the 10 ApprovalSeeding failures | They expect the uncommitted 2026-12-11 R10 package that was never wired in. | Options: align tests to HEAD plus QUEUE-1, wire R10, or leave as a known issue. Not mine to pick. **2026-12-23 ~11:32 IST:** the requester's approval baseline (recorded in `docs/INDEX.md`) keeps switch-driven seeding, one row when the Reporting Manager is the IT HOD, and QUEUE-1. That points to aligning the tests to HEAD plus QUEUE-1. Tests not yet changed. **Closed 2026-12-23 (chat answer: "Align the tests to the current code plus QUEUE-1"):** the 10 tests were rewritten to switch-driven seeding, one Manager row when the Reporting Manager is the IT Head, QUEUE-1 for a missing manager on SR, and the IR fail-closed rollback. The suite now reports 27 PASS, 0 FAIL, exit 0 on LocalDB. No product code changed. |
 | T-2 | What to do about the 26 Notification failures | 25 are a missing `dbo.UserRole` table in the disposable test schema; 1 is guard R-7, which asserts `ClaimAuditorRouting.cs` is **not** in the project, while `6d764b7` added it. | Both are pre-existing at HEAD. Not mine to pick. **Closed 2026-12-23 (chat answers: fix the test setup; update the guard):** the disposable schema now creates the same `dbo.Role` / `dbo.UserRole` stand-in as the other LocalDB suites, and R-7 now asserts only that `ClaimAuditorRouting.cs`, when compiled, exists on disk. The suite now reports 341 PASS, 0 FAIL, exit 0 on LocalDB; the count grew because scenarios that stopped on the missing table now run. No product code changed. |
 | D-4 | Let the IT HOD raise a Change Request, approved by the IT HOD's Reporting Manager (`docs/INDEX.md` C-12) | Stated in chat on 2026-12-23. It conflicts with C3 and with HEAD, which refuses the create. | Not part of this branch-routing release. It needs a code change, flyer/SOP updates and its own UAT. Open: Company IT Team membership for the IT HOD, and the case where the IT HOD's manager is not valid. **Answered in chat 2026-12-23:** no membership needed; refuse the create when the IT HOD's manager is not valid. Implemented in the working tree after `6f0472a` (uncommitted). **Observed on `AnmolDristiDev` 2026-12-23** (basic run, test tickets only): see §5.5. |
-| D-3 | Split `CategoryConfig.aspx` into Taxonomy and Support Mapping pages | Agreed on 2026-12-22 to be done **after** the UAT scenarios. Not started. | Either ship the layer first and split later, or split and re-run the Category Config pass. |
+| D-3 | Split `CategoryConfig.aspx` into Taxonomy and Support Mapping pages | Agreed on 2026-12-22 to be done **after** the UAT scenarios. Not started. | Either ship the layer first and split later, or split and re-run the Category Config pass. **Answered in chat 2026-12-23:** build it after go-live, as a separate change. Not a blocker for this release. |
 
 ---
 
@@ -158,6 +158,21 @@ Order follows build plan Phase 6. "Open" means not done or not recorded; none of
 | G-10 | LIVE precondition re-check (no active branch-tagged mapping rows) | **Open.** Read on 2026-12-21: 0 rows in both mapping tables; must be re-read at deployment time |
 | G-11 | Config transforms (`Web.UAT.config`, `Web.LIVE.config`, `Web.Release.config`) reviewed for this release | **Open.** Not touched or reviewed in this work |
 | G-12 | Release owner deploys; post-deploy checks | **Open** (§7) |
+
+**Additive gate record (2026-12-23, afternoon).**
+- **G-8:** T-1 and T-2 were answered in chat and closed in commit `31acdb2` (see §4). Neither touched product code.
+- **G-10:** the requester authorised read-only queries on LIVE in chat. A read of `AnmolDristi` returned 0 active agent mappings and 0 active group mappings with a `BranchId`. The precondition still has to be re-read at deployment time.
+- **C-12 on LIVE:** the same read-only session found these values.
+  - The active IT Head is AHO540: `Active`, company 1094.
+  - Their Reporting Manager is D006: `Active`, company 1094.
+  - The request-type switches are IR off/off, SR on/on and CR off/on, with CR visible on create.
+  - A Change Request raised by the IT HOD on LIVE would therefore seed one Manager row for D006 once `bcb2c63` is deployed. No LIVE ticket was created.
+- **Schema state on LIVE:** the same session found these points.
+  - `itsm.__MigrationHistory` ends at `202608240451107_AddApprovalConfiguration`.
+  - The objects of the later migrations are present: support groups, the SLA clock, taxonomy availability, `IsVisibleOnCreate`, `TicketNotificationSetting` and attachment purpose.
+  - The branch-routing tables (`MST_CompanyBranch` and the others) are not present.
+  - LIVE schema has been applied by scripts rather than EF `Update-Database`. Do not run `Update-Database` against LIVE: it would try to re-apply every migration since August. Use the §7 step 3 script.
+- **G-9, G-11 and G-12** stay open. A read-only query authorisation is not a deployment authorisation.
 
 ### Assessment
 

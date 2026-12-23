@@ -158,6 +158,20 @@ Ticket numbers look like `IR`, `SR`, or `CR`, then the year and month, then a se
 
 **Additive conflict notice (2026-12-23), decision pending.** The lines above saying the Global IT Head cannot raise a Change Request stay as written and match the application today. On 2026-12-23 the requester stated in chat a baseline under which the IT HOD may raise a Change Request and the IT HOD's Reporting Manager approves it. See `docs/INDEX.md` conflict C-12. Hold those two lines from any published flyer or SOP until C-12 is decided and the application matches.
 
+**Proposed replacement wording (drafted 2026-12-23), pending C-12 owner record. Do not publish yet.** Since commit `bcb2c63` the application on this branch lets the Global IT Head raise a Change Request, approved by their Reporting Manager. This was observed on `AnmolDristiDev` on 2026-12-23 and is not deployed to LIVE. The text above stays as written. Once C-12 carries an owner record and the change is live, use these lines in place of the ones named:
+
+| Where | Current line | Proposed line |
+| --- | --- | --- |
+| §2 Change Request bullet | Only a Company-Wide IT Team member may raise one. The IT Head approves it. The IT Head cannot raise one. | Only a Company-Wide IT Team member or the Global IT Head may raise one. The IT Head approves it. When the IT Head raises one, their reporting manager approves it instead. |
+| §5 Who can raise it | An active member of the Company-Wide IT Team for that company. | An active member of the Company-Wide IT Team for that company, or the Global IT Head. |
+| §5 Who cannot raise it | The Global IT Head. A person who is not an active member of that company IT team. | A person who is not an active member of that company IT team and is not the Global IT Head. |
+| §5 Approval | The IT Head. Not the reporting manager. | The IT Head. Not the reporting manager. Exception: a Change Request raised by the Global IT Head is approved only by that person's reporting manager, and it cannot be raised if that manager is missing, inactive, or in another company. |
+| §5 Flyer line | The IT Head does not raise Change Requests. | If the IT Head raises one, their reporting manager approves it. |
+| §7 If create is refused | … and it is always refused for the Global IT Head. | … A Change Request raised by the Global IT Head is refused when their reporting manager is missing, inactive, or in another company. |
+| §9 Change Request | One approver, the IT Head. The reporting manager is not asked. | One approver, the IT Head. The reporting manager is not asked, except on the IT Head's own Change Request, where only the IT Head's reporting manager approves. |
+| §10 Company IT Team | … It does not remove the IT Head's separate prohibition. The IT Head still cannot raise one. | … The Global IT Head may raise a Change Request without being on this list. |
+| §11 Global IT Head | … Cannot raise a Change Request. … | … May raise a Change Request, which goes only to their own reporting manager, and only if that manager is valid. … |
+
 ---
 
 ## 6. Shared facts for every manual
