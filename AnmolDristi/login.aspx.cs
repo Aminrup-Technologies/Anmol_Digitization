@@ -11,6 +11,8 @@ using System.IO;
 using System.Configuration;
 using System.Net.Mail;
 using System.Net;
+using System.Text.RegularExpressions;
+using AnmolDristi.DAL;
 
 namespace AnmolDristi
 {
@@ -35,6 +37,10 @@ namespace AnmolDristi
                 lbl_owner.Text = "IT Department";
                 txt_loginid.Focus();
                 ClearLoginMessage();
+            }
+            else if (pnlSelfVerify.Visible)
+            {
+                ApplyFirstLoginFieldMode();
             }
         }
 
@@ -167,19 +173,19 @@ namespace AnmolDristi
             }
 
             string workman = row["EmployeeCode"].ToString().Trim();
-            string fullName = row.Table.Columns.Contains("EmployeeName") && row["EmployeeName"] != DBNull.Value
-                ? row["EmployeeName"].ToString()
-                : string.Empty;
             Session["Reset_EmpCode"] = workman;
             Session["FirstLoginSetup"] = "1";
+            Session.Remove("FirstLoginModify");
+            Session.Remove("FirstLoginEmailSkip");
+            ClearFirstLoginEmailOtpSession();
             Session.Remove("Reset_OTP");
             Session.Remove("Reset_OTP_Expiry");
             txtVerifyEmpCode.Text = workman;
             txtVerifyEmpCode.ReadOnly = true;
-            lblFetchedEmpName.Text = string.IsNullOrWhiteSpace(fullName) ? string.Empty : "✔ " + fullName;
-            lblFetchedEmpName.CssClass = "small mt-1 d-block text-success font-weight-bold";
-            LogLoginInfo("First login accepted with employee code. Identity panel required.", workman);
-            ShowLoginMessage("Employee code accepted. Confirm your joining details to continue.", false);
+            PopulateFirstLoginDetails(row);
+            ApplyFirstLoginFieldMode();
+            LogLoginInfo("First login accepted with employee code. Confirm fetched HR details.", workman);
+            ShowLoginMessage("Employee code accepted. Confirm the fetched details to continue.", false);
             SwitchPanel(pnlSelfVerify);
         }
 
@@ -1103,6 +1109,9 @@ namespace AnmolDristi
                 Session.Remove("Reset_EmpCode");
                 Session.Remove("Reset_OTP_Expiry");
                 Session.Remove("FirstLoginSetup");
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+                ClearFirstLoginEmailOtpSession();
                 txtVerifyEmpCode.ReadOnly = false;
                 ClearLoginMessage();
                 SwitchPanel(pnlLogin);
@@ -1156,6 +1165,7 @@ namespace AnmolDristi
                     SendEmailOTP(email, name, otp);
 
                     LogLoginInfo("OTP sent for password recovery.", empCode);
+                    ShowFirstLoginIdentity(lblVerifyMobileIdentity, empCode, name);
                     lblMaskedContact.Text = "OTP sent successfully to mobile ending in " + MaskMobile(mobile);
                     SwitchPanel(pnlVerifyOTP);
                 }
@@ -1166,8 +1176,55 @@ namespace AnmolDristi
         {
             RunSafe("NeedToUpdateContact", () =>
             {
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+                ClearFirstLoginEmailOtpSession();
                 txtVerifyEmpCode.Text = txtResetEmpCode.Text;
+                txtVerifyEmpCode.ReadOnly = false;
+                if (!string.IsNullOrWhiteSpace(txtVerifyEmpCode.Text))
+                    LoadFirstLoginDetailsByCode(txtVerifyEmpCode.Text.Trim());
+                else
+                    ClearFirstLoginFetchedDetails();
+                ApplyFirstLoginFieldMode();
                 SwitchPanel(pnlSelfVerify);
+            });
+        }
+
+        protected void lnkModifyFirstLoginDetails_Click(object sender, EventArgs e)
+        {
+            RunSafe("ModifyFirstLoginDetails", () =>
+            {
+                ClearLoginMessage();
+                Session["FirstLoginModify"] = "1";
+                ApplyFirstLoginFieldMode();
+                ShowLoginMessage("You can now correct the fetched details. Changes are saved with an audit log.", false);
+            });
+        }
+
+        protected void lnkKeepFetchedDetails_Click(object sender, EventArgs e)
+        {
+            RunSafe("KeepFetchedDetails", () =>
+            {
+                ClearLoginMessage();
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+                string empCode = txtVerifyEmpCode.Text.Trim();
+                if (!string.IsNullOrEmpty(empCode))
+                    LoadFirstLoginDetailsByCode(empCode);
+                ApplyFirstLoginFieldMode();
+                ShowLoginMessage("Fetched details restored. Confirm them to continue.", false);
+            });
+        }
+
+        protected void lnkSkipOfficialEmail_Click(object sender, EventArgs e)
+        {
+            RunSafe("SkipOfficialEmail", () =>
+            {
+                ClearLoginMessage();
+                Session["FirstLoginEmailSkip"] = "1";
+                txtNewEmail.Text = string.Empty;
+                ApplyFirstLoginFieldMode();
+                ShowLoginMessage("Official email will be left blank. Tick consent and confirm to continue.", false);
             });
         }
 
@@ -1175,42 +1232,18 @@ namespace AnmolDristi
         {
             RunSafe("VerifyEmpCodeLookup", () =>
             {
-            string empCode = txtVerifyEmpCode.Text.Trim();
-            if (string.IsNullOrEmpty(empCode))
-            {
-                lblFetchedEmpName.Text = "";
-                return;
-            }
-
-            string query = "SELECT EmployeeName, EmployeeStatus FROM MST_UserMaster WHERE EmployeeCode = @EmpCode";
-            using (SqlConnection con = new SqlConnection(ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString))
-            using (SqlCommand cmd = new SqlCommand(query, con))
-            {
-                cmd.Parameters.AddWithValue("@EmpCode", empCode);
-                con.Open();
-                using (SqlDataReader rd = cmd.ExecuteReader())
+                string empCode = txtVerifyEmpCode.Text.Trim();
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+                if (string.IsNullOrEmpty(empCode))
                 {
-                    if (rd.Read())
-                    {
-                        if (rd["EmployeeStatus"].ToString().Equals("Active", StringComparison.OrdinalIgnoreCase))
-                        {
-                            lblFetchedEmpName.Text = "✔ " + rd["EmployeeName"].ToString();
-                            lblFetchedEmpName.CssClass = "small mt-1 d-block text-success font-weight-bold";
-                            txtVerifyManagerCode.Focus(); // Auto-move to next field
-                        }
-                        else
-                        {
-                            lblFetchedEmpName.Text = "✖ Account is Inactive. Contact HR.";
-                            lblFetchedEmpName.CssClass = "small mt-1 d-block text-danger font-weight-bold";
-                        }
-                    }
-                    else
-                    {
-                        lblFetchedEmpName.Text = "✖ Employee Code not found.";
-                        lblFetchedEmpName.CssClass = "small mt-1 d-block text-danger font-weight-bold";
-                    }
+                    ClearFirstLoginFetchedDetails();
+                    ApplyFirstLoginFieldMode();
+                    return;
                 }
-            }
+
+                LoadFirstLoginDetailsByCode(empCode);
+                ApplyFirstLoginFieldMode();
             });
         }
 
@@ -1253,7 +1286,7 @@ namespace AnmolDristi
         {
             RunSafe("VerifyAndUpdateContact", () =>
             {
-            // 1. DPDP Compliance Enforcement
+            ClearLoginMessage();
             if (!chkDPDPConsent.Checked)
             {
                 ShowAlert("DPDP Compliance: You must provide explicit consent to store your personal contact data before proceeding.");
@@ -1272,18 +1305,15 @@ namespace AnmolDristi
                 }
             }
 
+            bool modifyMode = string.Equals(Session["FirstLoginModify"] as string, "1", StringComparison.Ordinal);
             string managerCodeInput = txtVerifyManagerCode.Text.Trim();
-            string dojInput = txtVerifyDOB.Text.Trim(); // Date of Joining
+            string dojInput = txtVerifyDOB.Text.Trim();
             string newMobile = txtNewMobile.Text.Trim();
             string newEmail = txtNewEmail.Text.Trim();
 
-            if (string.IsNullOrEmpty(empCode) || string.IsNullOrEmpty(managerCodeInput) || string.IsNullOrEmpty(newMobile))
-                return;
-
-            // 2. Fetch the user record based ONLY on EmployeeCode first (Smart Validation)
             string fetchQuery = @"
-                SELECT EmployeeName, ReportingManagerCode, DOJ, EmployeeStatus 
-                FROM MST_UserMaster 
+                SELECT EmployeeName, ReportingManager, ReportingManagerCode, ReportingManagersManagerCode, DOJ, Mobile, Email, EmployeeStatus
+                FROM MST_UserMaster
                 WHERE EmployeeCode = @EmpCode";
 
             using (SqlConnection con = new SqlConnection(ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString))
@@ -1295,7 +1325,6 @@ namespace AnmolDristi
                     DataTable dt = new DataTable();
                     da.Fill(dt);
 
-                    // A. Check if Employee exists
                     if (dt.Rows.Count == 0)
                     {
                         ShowAlert("Employee Code not found. If you recently joined, please allow 24-48 hours for HR data to sync.");
@@ -1304,76 +1333,621 @@ namespace AnmolDristi
 
                     DataRow row = dt.Rows[0];
                     string status = row["EmployeeStatus"].ToString();
-                    string dbManagerCode = row["ReportingManagerCode"].ToString();
-
-                    // Format DB DOJ to match HTML5 Date Picker (YYYY-MM-DD)
+                    string dbManagerCode = NullToEmpty(row["ReportingManagerCode"]);
+                    string dbManager2Code = NullToEmpty(row["ReportingManagersManagerCode"]);
                     string dbDoj = row["DOJ"] != DBNull.Value ? Convert.ToDateTime(row["DOJ"]).ToString("yyyy-MM-dd") : "";
+                    string dbMobile = NullToEmpty(row["Mobile"]);
+                    string dbEmail = NullToEmpty(row["Email"]);
+                    string employeeName = NullToEmpty(row["EmployeeName"]);
 
-                    // B. Check if Employee is Active
                     if (!status.Equals("Active", StringComparison.OrdinalIgnoreCase))
                     {
                         ShowAlert("This account is currently marked as Inactive. Please contact IT Helpdesk.");
                         return;
                     }
 
-                    // C. Check Manager Code match
-                    if (string.IsNullOrEmpty(dbManagerCode) || !dbManagerCode.Equals(managerCodeInput, StringComparison.OrdinalIgnoreCase))
+                    if (!modifyMode)
                     {
-                        ShowAlert("Manager Code mismatch. If your manager recently changed, your HR record may be outdated. Please contact IT Support.");
+                        managerCodeInput = dbManagerCode;
+                        dojInput = dbDoj;
+                        newMobile = dbMobile;
+                        if (!string.IsNullOrEmpty(dbEmail))
+                            newEmail = dbEmail;
+                    }
+
+                    if (string.IsNullOrEmpty(managerCodeInput) || string.IsNullOrEmpty(dojInput) || string.IsNullOrEmpty(newMobile))
+                    {
+                        ShowAlert("A fetched detail is missing. Choose Modify details and complete the manager code, joining date, and mobile number.");
                         return;
                     }
 
-                    // D. Check Date of Joining match
-                    if (dbDoj != dojInput)
+                    bool emailSkipped = string.Equals(Session["FirstLoginEmailSkip"] as string, "1", StringComparison.Ordinal);
+                    if (string.IsNullOrEmpty(newEmail))
                     {
-                        ShowAlert("Identity verification failed. Date of Joining mismatch.");
+                        if (!emailSkipped)
+                        {
+                            ApplyFirstLoginFieldMode();
+                            ShowAlert("Official email is not on the HR record. Enter your official email address, or choose Email not available.");
+                            txtNewEmail.Focus();
+                            return;
+                        }
+                    }
+                    else if (!IsLikelyOfficialEmail(newEmail))
+                    {
+                        ShowAlert("Enter a valid official email address.");
+                        txtNewEmail.Focus();
+                        return;
+                    }
+                    else
+                    {
+                        Session.Remove("FirstLoginEmailSkip");
+                    }
+
+                    if (modifyMode && !Regex.IsMatch(newMobile, @"^\d{10}$"))
+                    {
+                        ShowAlert("Enter a 10-digit mobile number.");
                         return;
                     }
 
-                    // --- IF ALL CHECKS PASS: Log DPDP Consent & Proceed with Update ---
-                    string employeeName = row["EmployeeName"].ToString();
+                    DateTime parsedDoj;
+                    if (!DateTime.TryParse(dojInput, out parsedDoj))
+                    {
+                        ShowAlert("Enter a valid Date of Joining.");
+                        return;
+                    }
+                    dojInput = parsedDoj.ToString("yyyy-MM-dd");
 
-                    // Log the DPDP consent explicitly for audit purposes
+                    bool hierarchyChanged = !string.Equals(dbManagerCode, managerCodeInput, StringComparison.OrdinalIgnoreCase);
+                    bool dojChanged = !string.Equals(dbDoj, dojInput, StringComparison.Ordinal);
+                    bool mobileChanged = !string.Equals(dbMobile, newMobile, StringComparison.Ordinal);
+                    bool emailChanged = !string.Equals(dbEmail, newEmail, StringComparison.OrdinalIgnoreCase);
+
+                    if (!modifyMode && (hierarchyChanged || dojChanged || mobileChanged || (emailChanged && !string.IsNullOrEmpty(dbEmail))))
+                    {
+                        ShowAlert("The fetched details changed. Choose Modify details if you need to correct them.");
+                        return;
+                    }
+
+                    ReportingManagerInfo manager = null;
+                    if (hierarchyChanged)
+                    {
+                        string managerError;
+                        manager = ValidateFirstLoginManager(empCode, managerCodeInput, out managerError);
+                        if (managerError != null)
+                        {
+                            ShowAlert(managerError);
+                            return;
+                        }
+                    }
+
                     LogDebug($"DPDP Consent: User {empCode} ({employeeName}) explicitly agreed to contact data storage from IP {GetClientIP()} at {DateTime.Now}");
+                    AppendFirstLoginUserLog(empCode, employeeName, "DPDP_CONSENT",
+                        "User confirmed DPDP consent during first-time login from IP " + GetClientIP() + ".");
 
-                    string updateQuery = "UPDATE MST_UserMaster SET Mobile = @Mobile, Email = @Email WHERE EmployeeCode = @EmpCode";
+                    if (NeedsFirstLoginEmailOtp(dbEmail, newEmail))
+                    {
+                        BeginFirstLoginEmailOtp(empCode, employeeName, managerCodeInput, dojInput, newMobile, newEmail, modifyMode);
+                        return;
+                    }
+
+                    PersistFirstLoginAndSendSms(empCode, managerCodeInput, dojInput, newMobile, newEmail, emailSkipped);
+                }
+            }
+            });
+        }
+
+        protected void btnVerifyEmailOTP_Click(object sender, EventArgs e)
+        {
+            RunSafe("VerifyEmailOTP", () =>
+            {
+                ClearLoginMessage();
+                string enteredOTP = txtEmailOTP.Text.Trim();
+                string empCode = Session["FirstLoginPendingEmpCode"] as string;
+                string pendingName = Session["FirstLoginPendingName"] as string;
+                string pendingEmail = Session["FirstLoginPendingEmail"] as string;
+                string pendingMobile = Session["FirstLoginPendingMobile"] as string;
+                string pendingDoj = Session["FirstLoginPendingDoj"] as string;
+                string pendingManager = Session["FirstLoginPendingManager"] as string;
+
+                if (string.IsNullOrEmpty(empCode) || string.IsNullOrEmpty(pendingEmail)
+                    || Session["FirstLoginEmailOTP"] == null || Session["FirstLoginEmailOTP_Expiry"] == null)
+                {
+                    ShowAlert("Session expired. Please start over.");
+                    ClearFirstLoginEmailOtpSession();
+                    SwitchPanel(pnlLogin);
+                    return;
+                }
+
+                DateTime expiry = (DateTime)Session["FirstLoginEmailOTP_Expiry"];
+                if (DateTime.Now > expiry)
+                {
+                    ShowAlert("Email OTP has expired. Choose Resend Email OTP.");
+                    return;
+                }
+
+                if (!string.Equals(enteredOTP, Session["FirstLoginEmailOTP"].ToString(), StringComparison.Ordinal))
+                {
+                    LogLoginWarn("Invalid first-login email OTP entered.", empCode);
+                    ShowAlert("Invalid email OTP entered. Try again.");
+                    return;
+                }
+
+                AppendFirstLoginUserLog(empCode, pendingName, "FIRST_LOGIN_EMAIL_OTP",
+                    "Official email OTP verified.");
+                LogLoginInfo("First login email OTP verified.", empCode);
+                ClearFirstLoginEmailOtpSession();
+                PersistFirstLoginAndSendSms(empCode, pendingManager, pendingDoj, pendingMobile, pendingEmail, false);
+            });
+        }
+
+        protected void lnkResendEmailOTP_Click(object sender, EventArgs e)
+        {
+            RunSafe("ResendEmailOTP", () =>
+            {
+                ClearLoginMessage();
+                string empCode = Session["FirstLoginPendingEmpCode"] as string;
+                string pendingEmail = Session["FirstLoginPendingEmail"] as string;
+                string employeeName = Session["FirstLoginPendingName"] as string;
+                if (string.IsNullOrEmpty(empCode) || string.IsNullOrEmpty(pendingEmail))
+                {
+                    ShowAlert("Session expired. Please start over.");
+                    ClearFirstLoginEmailOtpSession();
+                    SwitchPanel(pnlLogin);
+                    return;
+                }
+
+                if (!QueueFirstLoginEmailOtp(pendingEmail, employeeName, empCode))
+                {
+                    ShowAlert("The email OTP could not be queued. Please try again or contact IT Helpdesk.");
+                    return;
+                }
+
+                txtEmailOTP.Text = string.Empty;
+                ShowFirstLoginIdentity(lblVerifyEmailIdentity, empCode, employeeName);
+                lblMaskedEmail.Text = "OTP queued to " + MaskEmail(pendingEmail) + ". Enter the 6-digit code from that email.";
+                ShowLoginMessage("A new email OTP has been queued.", false);
+            });
+        }
+
+        private static bool NeedsFirstLoginEmailOtp(string dbEmail, string newEmail)
+        {
+            if (string.IsNullOrEmpty(newEmail)) return false;
+            return string.IsNullOrEmpty(dbEmail)
+                || !string.Equals(dbEmail.Trim(), newEmail.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void BeginFirstLoginEmailOtp(string empCode, string employeeName, string managerCode, string doj, string mobile, string email, bool modifyMode)
+        {
+            if (!QueueFirstLoginEmailOtp(email, employeeName, empCode))
+            {
+                ShowAlert("The email OTP could not be queued. Please try again or contact IT Helpdesk.");
+                return;
+            }
+
+            Session["FirstLoginPendingEmpCode"] = empCode;
+            Session["FirstLoginPendingName"] = employeeName ?? string.Empty;
+            Session["FirstLoginPendingManager"] = managerCode;
+            Session["FirstLoginPendingDoj"] = doj;
+            Session["FirstLoginPendingMobile"] = mobile;
+            Session["FirstLoginPendingEmail"] = email;
+            Session["FirstLoginPendingModify"] = modifyMode ? "1" : "0";
+            Session["Reset_EmpCode"] = empCode;
+
+            AppendFirstLoginUserLog(empCode, employeeName, "FIRST_LOGIN_EMAIL_OTP",
+                "Email OTP queued for official email verification.");
+            LogLoginInfo("First login email OTP queued.", empCode);
+
+            txtEmailOTP.Text = string.Empty;
+            ShowFirstLoginIdentity(lblVerifyEmailIdentity, empCode, employeeName);
+            lblMaskedEmail.Text = "OTP queued to " + MaskEmail(email) + ". Enter the 6-digit code from that email.";
+            ClearLoginMessage();
+            SwitchPanel(pnlVerifyEmailOTP);
+        }
+
+        private bool QueueFirstLoginEmailOtp(string toEmail, string name, string empCode)
+        {
+            string otp = new Random().Next(100000, 999999).ToString();
+            Session["FirstLoginEmailOTP"] = otp;
+            Session["FirstLoginEmailOTP_Expiry"] = DateTime.Now.AddMinutes(10);
+
+            try
+            {
+                string subject = "Your official email verification OTP";
+                string body = $@"
+            <div style='font-family: Arial, sans-serif; padding: 20px; border: 1px solid #ddd; max-width: 600px;'>
+                <h2 style='color: #1ABB9C;'>Anmol IT Portal</h2>
+                <p>Dear {HttpUtility.HtmlEncode(name ?? "User")},</p>
+                <p>Your One Time Password (OTP) to verify the official email address entered at first login is:</p>
+                <h1 style='letter-spacing: 5px; color: #333; background: #f4f4f4; padding: 10px; text-align: center; border-radius: 5px;'>{otp}</h1>
+                <p style='color: #777; font-size: 12px;'>This OTP is valid for 10 minutes. Please do not share this with anyone.</p>
+                <br/><p>Regards,<br/>IT Department<br/>Anmol Industries Limited</p>
+            </div>";
+
+                using (SqlConnection con = new SqlConnection(ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString))
+                using (SqlCommand cmd = new SqlCommand(@"
+                INSERT INTO NotificationQueue 
+                (FormSubmissionId, EscalationLevel, RecipientEmail, RecipientName, Subject, Body, NotificationType, Status, SourceModule) 
+                VALUES 
+                (0, 0, @Email, @Name, @Subject, @Body, 'Email', 'Pending', 'AUTH_OTP')", con))
+                {
+                    cmd.Parameters.AddWithValue("@Email", toEmail);
+                    cmd.Parameters.AddWithValue("@Name", name ?? "User");
+                    cmd.Parameters.AddWithValue("@Subject", subject);
+                    cmd.Parameters.AddWithValue("@Body", body);
+                    con.Open();
+                    cmd.ExecuteNonQuery();
+                }
+
+                LogDebug("First login email OTP queued.");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                LogLoginError("First login email OTP queue failed.", ex, empCode);
+                Session.Remove("FirstLoginEmailOTP");
+                Session.Remove("FirstLoginEmailOTP_Expiry");
+                return false;
+            }
+        }
+
+        private void PersistFirstLoginAndSendSms(string empCode, string managerCodeInput, string dojInput, string newMobile, string newEmail, bool emailSkipped)
+        {
+            string fetchQuery = @"
+                SELECT EmployeeName, ReportingManager, ReportingManagerCode, ReportingManagersManagerCode, DOJ, Mobile, Email, EmployeeStatus
+                FROM MST_UserMaster
+                WHERE EmployeeCode = @EmpCode";
+
+            using (SqlConnection con = new SqlConnection(ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString))
+            using (SqlCommand cmd = new SqlCommand(fetchQuery, con))
+            {
+                cmd.Parameters.AddWithValue("@EmpCode", empCode);
+                SqlDataAdapter da = new SqlDataAdapter(cmd);
+                DataTable dt = new DataTable();
+                da.Fill(dt);
+
+                if (dt.Rows.Count == 0)
+                {
+                    ShowAlert("Employee Code not found. If you recently joined, please allow 24-48 hours for HR data to sync.");
+                    SwitchPanel(pnlLogin);
+                    return;
+                }
+
+                DataRow row = dt.Rows[0];
+                string status = row["EmployeeStatus"].ToString();
+                string dbManagerCode = NullToEmpty(row["ReportingManagerCode"]);
+                string dbManager2Code = NullToEmpty(row["ReportingManagersManagerCode"]);
+                string dbDoj = row["DOJ"] != DBNull.Value ? Convert.ToDateTime(row["DOJ"]).ToString("yyyy-MM-dd") : "";
+                string dbMobile = NullToEmpty(row["Mobile"]);
+                string dbEmail = NullToEmpty(row["Email"]);
+                string employeeName = NullToEmpty(row["EmployeeName"]);
+
+                if (!status.Equals("Active", StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowAlert("This account is currently marked as Inactive. Please contact IT Helpdesk.");
+                    SwitchPanel(pnlLogin);
+                    return;
+                }
+
+                DateTime parsedDoj;
+                if (!DateTime.TryParse(dojInput, out parsedDoj))
+                {
+                    ShowAlert("Enter a valid Date of Joining.");
+                    SwitchPanel(pnlSelfVerify);
+                    return;
+                }
+                dojInput = parsedDoj.ToString("yyyy-MM-dd");
+
+                bool hierarchyChanged = !string.Equals(dbManagerCode, managerCodeInput, StringComparison.OrdinalIgnoreCase);
+                bool dojChanged = !string.Equals(dbDoj, dojInput, StringComparison.Ordinal);
+                ReportingManagerInfo manager = null;
+                if (hierarchyChanged)
+                {
+                    string managerError;
+                    manager = ValidateFirstLoginManager(empCode, managerCodeInput, out managerError);
+                    if (managerError != null)
+                    {
+                        ShowAlert(managerError);
+                        SwitchPanel(pnlSelfVerify);
+                        return;
+                    }
+                }
+
+                List<string> changes = new List<string>();
+                if (!string.Equals(dbManagerCode.Trim(), (managerCodeInput ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase))
+                    changes.Add(string.Format("ReportingManagerCode: '{0}' -> '{1}'", dbManagerCode.Trim(), (managerCodeInput ?? string.Empty).Trim()));
+                if (hierarchyChanged)
+                {
+                    string newManager2Code = manager != null && manager.ManagerCode != null ? manager.ManagerCode : string.Empty;
+                    if (!string.Equals(dbManager2Code.Trim(), newManager2Code.Trim(), StringComparison.Ordinal))
+                        changes.Add(string.Format("ReportingManagersManagerCode: '{0}' -> '{1}'", dbManager2Code.Trim(), newManager2Code.Trim()));
+                }
+                CompareFirstLoginValue(changes, "DOJ", dbDoj, dojInput);
+                CompareFirstLoginValue(changes, "Mobile", dbMobile, newMobile);
+                CompareFirstLoginValue(changes, "Email", dbEmail, newEmail);
+
+                if (changes.Count > 0)
+                {
+                    string updateQuery = @"
+UPDATE MST_UserMaster SET
+    Mobile = @Mobile,
+    Email = @Email,
+    DOJ = CASE WHEN @DojChanged = 1 THEN @DOJ ELSE DOJ END,
+    ReportingManager = CASE WHEN @HierarchyChanged = 1 THEN @ReportingManager ELSE ReportingManager END,
+    ReportingManagerCode = CASE WHEN @HierarchyChanged = 1 THEN @ReportingManagerCode ELSE ReportingManagerCode END,
+    ReportingManagersManagerName = CASE WHEN @HierarchyChanged = 1 THEN @ReportingManagersManagerName ELSE ReportingManagersManagerName END,
+    ReportingManagersManagerCode = CASE WHEN @HierarchyChanged = 1 THEN @ReportingManagersManagerCode ELSE ReportingManagersManagerCode END
+WHERE EmployeeCode = @EmpCode";
                     using (SqlCommand cmdUpdate = new SqlCommand(updateQuery, con))
                     {
-                        // Note: Ensure column name here matches DB exactly. Often it's Mobile, but your old code had 'Mobile'. Adjust if needed.
                         cmdUpdate.Parameters.AddWithValue("@Mobile", newMobile);
                         cmdUpdate.Parameters.AddWithValue("@Email", string.IsNullOrEmpty(newEmail) ? (object)DBNull.Value : newEmail);
+                        cmdUpdate.Parameters.Add("@DojChanged", SqlDbType.Bit).Value = dojChanged;
+                        cmdUpdate.Parameters.Add("@DOJ", SqlDbType.Date).Value = parsedDoj.Date;
+                        cmdUpdate.Parameters.Add("@HierarchyChanged", SqlDbType.Bit).Value = hierarchyChanged;
+                        cmdUpdate.Parameters.Add("@ReportingManager", SqlDbType.VarChar, 100).Value =
+                            manager != null ? (object)TruncateFirstLogin(manager.EmployeeName, 100) : DBNull.Value;
+                        cmdUpdate.Parameters.Add("@ReportingManagerCode", SqlDbType.VarChar, 50).Value =
+                            manager != null ? (object)manager.EmployeeCode : DBNull.Value;
+                        cmdUpdate.Parameters.Add("@ReportingManagersManagerName", SqlDbType.VarChar, 100).Value =
+                            manager != null && manager.ManagerCode != null ? (object)TruncateFirstLogin(manager.ManagerName ?? string.Empty, 100) : DBNull.Value;
+                        cmdUpdate.Parameters.Add("@ReportingManagersManagerCode", SqlDbType.VarChar, 50).Value =
+                            manager != null && manager.ManagerCode != null ? (object)manager.ManagerCode : DBNull.Value;
                         cmdUpdate.Parameters.AddWithValue("@EmpCode", empCode);
                         con.Open();
                         cmdUpdate.ExecuteNonQuery();
                         con.Close();
                     }
 
-                    // Generate OTP and send to the NEW number
-                    string otp = new Random().Next(100000, 999999).ToString();
-                    Session["Reset_OTP"] = otp;
-                    Session["Reset_EmpCode"] = empCode;
-                    Session["Reset_OTP_Expiry"] = DateTime.Now.AddMinutes(10);
-
-                    // Trigger SMS via SMSCountry
-                    SendOtpSms(newMobile, otp);
-
-                    // Fire the DPDP Legal notice if an email was provided
-                    if (!string.IsNullOrEmpty(newEmail))
-                    {
-                        SendDPDPConsentNotice(newEmail, employeeName, empCode, newMobile);
-                    }
-
-                    // Reset the UI fields
-                    chkDPDPConsent.Checked = false;
-                    lblFetchedEmpName.Text = "";
-                    lblFetchedManagerName.Text = "";
-
-                    // Switch panels
-                    lblMaskedContact.Text = "Identity confirmed. OTP sent to your new mobile ending in " + MaskMobile(newMobile);
-                    SwitchPanel(pnlVerifyOTP);
+                    AppendFirstLoginUserLog(empCode, employeeName, "PROFILE_UPDATE",
+                        "CHANGES DETECTED:" + Environment.NewLine + string.Join(Environment.NewLine, changes));
+                    LogLoginInfo("First login details modified and logged.", empCode);
                 }
+                else
+                {
+                    AppendFirstLoginUserLog(empCode, employeeName, "FIRST_LOGIN_CONFIRM",
+                        "Confirmed fetched HR details without changes.");
+                }
+
+                if (emailSkipped && string.IsNullOrEmpty(newEmail))
+                {
+                    AppendFirstLoginUserLog(empCode, employeeName, "FIRST_LOGIN_EMAIL_SKIP",
+                        "Official email not available; left blank.");
+                }
+
+                string otp = new Random().Next(100000, 999999).ToString();
+                Session["Reset_OTP"] = otp;
+                Session["Reset_EmpCode"] = empCode;
+                Session["Reset_OTP_Expiry"] = DateTime.Now.AddMinutes(10);
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+
+                SendOtpSms(newMobile, otp);
+
+                if (!string.IsNullOrEmpty(newEmail))
+                {
+                    SendDPDPConsentNotice(newEmail, employeeName, empCode, newMobile);
+                }
+
+                chkDPDPConsent.Checked = false;
+                lblFetchedEmpName.Text = "";
+                lblFetchedManagerName.Text = "";
+
+                ClearLoginMessage();
+                ShowFirstLoginIdentity(lblVerifyMobileIdentity, empCode, employeeName);
+                lblMaskedContact.Text = "Details confirmed. OTP sent to mobile ending in " + MaskMobile(newMobile);
+                SwitchPanel(pnlVerifyOTP);
             }
-            });
+        }
+
+        private static void ShowFirstLoginIdentity(System.Web.UI.WebControls.Label target, string empCode, string employeeName)
+        {
+            if (target == null) return;
+            string code = (empCode ?? string.Empty).Trim();
+            string name = (employeeName ?? string.Empty).Trim();
+            target.Text = string.IsNullOrEmpty(name) ? code : code + " : " + name;
+        }
+
+        private void ClearFirstLoginEmailOtpSession()
+        {
+            Session.Remove("FirstLoginEmailOTP");
+            Session.Remove("FirstLoginEmailOTP_Expiry");
+            Session.Remove("FirstLoginPendingEmpCode");
+            Session.Remove("FirstLoginPendingName");
+            Session.Remove("FirstLoginPendingManager");
+            Session.Remove("FirstLoginPendingDoj");
+            Session.Remove("FirstLoginPendingMobile");
+            Session.Remove("FirstLoginPendingEmail");
+            Session.Remove("FirstLoginPendingModify");
+        }
+
+        private void LoadFirstLoginDetailsByCode(string empCode)
+        {
+            string query = @"
+SELECT EmployeeName, EmployeeStatus, ReportingManager, ReportingManagerCode, DOJ, Mobile, Email
+FROM MST_UserMaster
+WHERE EmployeeCode = @EmpCode";
+            using (SqlConnection con = new SqlConnection(ConfigurationManager.ConnectionStrings["DbConn"].ConnectionString))
+            using (SqlCommand cmd = new SqlCommand(query, con))
+            {
+                cmd.Parameters.AddWithValue("@EmpCode", empCode);
+                SqlDataAdapter da = new SqlDataAdapter(cmd);
+                DataTable dt = new DataTable();
+                da.Fill(dt);
+                if (dt.Rows.Count == 0)
+                {
+                    ClearFirstLoginFetchedDetails();
+                    lblFetchedEmpName.Text = "✖ Employee Code not found.";
+                    lblFetchedEmpName.CssClass = "small mt-1 d-block text-danger font-weight-bold";
+                    return;
+                }
+
+                DataRow row = dt.Rows[0];
+                if (!NullToEmpty(row["EmployeeStatus"]).Equals("Active", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearFirstLoginFetchedDetails();
+                    lblFetchedEmpName.Text = "✖ Account is Inactive. Contact HR.";
+                    lblFetchedEmpName.CssClass = "small mt-1 d-block text-danger font-weight-bold";
+                    return;
+                }
+
+                PopulateFirstLoginDetails(row);
+            }
+        }
+
+        private void PopulateFirstLoginDetails(DataRow row)
+        {
+            string fullName = NullToEmpty(row.Table.Columns.Contains("EmployeeName") ? row["EmployeeName"] : null);
+            lblFetchedEmpName.Text = string.IsNullOrWhiteSpace(fullName) ? string.Empty : "✔ " + fullName;
+            lblFetchedEmpName.CssClass = "small mt-1 d-block text-success font-weight-bold";
+
+            string managerCode = row.Table.Columns.Contains("ReportingManagerCode") ? NullToEmpty(row["ReportingManagerCode"]) : string.Empty;
+            string managerName = row.Table.Columns.Contains("ReportingManager") ? NullToEmpty(row["ReportingManager"]) : string.Empty;
+            txtVerifyManagerCode.Text = managerCode;
+            if (!string.IsNullOrWhiteSpace(managerName))
+            {
+                lblFetchedManagerName.Text = "✔ " + managerName;
+                lblFetchedManagerName.CssClass = "small mt-1 d-block text-success font-weight-bold";
+            }
+            else if (!string.IsNullOrWhiteSpace(managerCode))
+            {
+                lblFetchedManagerName.Text = "✔ " + managerCode;
+                lblFetchedManagerName.CssClass = "small mt-1 d-block text-success font-weight-bold";
+            }
+            else
+            {
+                lblFetchedManagerName.Text = string.Empty;
+            }
+
+            txtVerifyDOB.Text = row.Table.Columns.Contains("DOJ") && row["DOJ"] != DBNull.Value
+                ? Convert.ToDateTime(row["DOJ"]).ToString("yyyy-MM-dd")
+                : string.Empty;
+            txtNewMobile.Text = row.Table.Columns.Contains("Mobile") ? NullToEmpty(row["Mobile"]) : string.Empty;
+            txtNewEmail.Text = row.Table.Columns.Contains("Email") ? NullToEmpty(row["Email"]) : string.Empty;
+        }
+
+        private void ClearFirstLoginFetchedDetails()
+        {
+            lblFetchedEmpName.Text = string.Empty;
+            lblFetchedManagerName.Text = string.Empty;
+            txtVerifyManagerCode.Text = string.Empty;
+            txtVerifyDOB.Text = string.Empty;
+            txtNewMobile.Text = string.Empty;
+            txtNewEmail.Text = string.Empty;
+        }
+
+        private void ApplyFirstLoginFieldMode()
+        {
+            bool modifyMode = string.Equals(Session["FirstLoginModify"] as string, "1", StringComparison.Ordinal);
+            bool firstVisit = string.Equals(Session["FirstLoginSetup"] as string, "1", StringComparison.Ordinal);
+            bool emailSkipped = string.Equals(Session["FirstLoginEmailSkip"] as string, "1", StringComparison.Ordinal);
+            bool emailMissing = string.IsNullOrWhiteSpace(txtNewEmail.Text);
+            bool askOfficialEmail = emailMissing && !emailSkipped;
+            txtVerifyEmpCode.ReadOnly = firstVisit;
+            txtVerifyManagerCode.ReadOnly = !modifyMode;
+            txtVerifyDOB.ReadOnly = !modifyMode;
+            txtNewMobile.ReadOnly = !modifyMode;
+            txtNewEmail.ReadOnly = !(modifyMode || askOfficialEmail || emailSkipped);
+            txtVerifyManagerCode.AutoPostBack = modifyMode;
+            lnkModifyFirstLoginDetails.Visible = !modifyMode;
+            lnkKeepFetchedDetails.Visible = modifyMode;
+            lnkSkipOfficialEmail.Visible = askOfficialEmail;
+            lblOfficialEmailHint.Visible = askOfficialEmail;
+            btnVerifyAndUpdate.Text = modifyMode ? "Update & Send OTP" : "Confirm & Send OTP";
+            if (askOfficialEmail)
+            {
+                lblFirstLoginHint.Text = "Official email is missing from HR. Enter your official email address before continuing. If you do not have one, choose Email not available. A typed official email is verified with an email OTP.";
+                lblFirstLoginHint.CssClass = "small d-block mb-2 text-danger";
+            }
+            else if (emailSkipped && emailMissing)
+            {
+                lblFirstLoginHint.Text = "Official email will be left blank. You can still type an official email before confirming. A typed official email is verified with an email OTP.";
+                lblFirstLoginHint.CssClass = "small d-block mb-2 text-danger";
+            }
+            else
+            {
+                lblFirstLoginHint.Text = modifyMode
+                    ? "Correct any detail that is wrong, then update. Changes are saved with an audit log. A changed official email is verified with an email OTP."
+                    : "Please confirm the details fetched from your HR record. If a detail is wrong, choose Modify details.";
+                lblFirstLoginHint.CssClass = modifyMode ? "small d-block mb-2 text-danger" : "small d-block mb-2";
+            }
+        }
+
+        private static bool IsLikelyOfficialEmail(string email)
+        {
+            if (string.IsNullOrWhiteSpace(email)) return false;
+            int at = email.IndexOf('@');
+            return at > 0 && at < email.Length - 3 && email.IndexOf('.', at + 2) > at + 1 && email.IndexOf(' ') < 0;
+        }
+
+        private ReportingManagerInfo ValidateFirstLoginManager(string employeeCode, string managerCode, out string error)
+        {
+            error = null;
+            if (string.Equals(employeeCode, managerCode, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "An employee cannot report to themselves.";
+                return null;
+            }
+
+            ReportingManagerInfo manager = UserAdminRepository.GetReportingManager(managerCode);
+            if (manager == null)
+            {
+                error = "Manager Code not found or inactive.";
+                return null;
+            }
+
+            if (!string.Equals(manager.EmployeeStatus, "Active", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "Manager Code not found or inactive.";
+                return null;
+            }
+
+            if (UserAdminRepository.WouldCreateReportingCycle(employeeCode, manager.EmployeeCode))
+            {
+                error = manager.EmployeeCode + " already reports to this employee; that would create a loop.";
+                return null;
+            }
+
+            return manager;
+        }
+
+        private static void CompareFirstLoginValue(List<string> changes, string key, string oldValue, string newValue)
+        {
+            string left = (oldValue ?? string.Empty).Trim();
+            string right = (newValue ?? string.Empty).Trim();
+            if (!string.Equals(left, right, StringComparison.Ordinal))
+                changes.Add(string.Format("{0}: '{1}' -> '{2}'", key, left, right));
+        }
+
+        private void AppendFirstLoginUserLog(string employeeCode, string employeeName, string type, string details)
+        {
+            try
+            {
+                string safeCode = Regex.Replace(employeeCode ?? string.Empty, @"[^A-Za-z0-9_\-]", "_");
+                string dir = Server.MapPath("~/Logs/UserEdits/");
+                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+
+                if (string.IsNullOrWhiteSpace(employeeName))
+                    employeeName = Session["FirstLoginPendingName"] as string;
+                string actor = (employeeCode ?? string.Empty) + " - " + (employeeName ?? string.Empty).Trim() + " (self)";
+                string line = string.Format("{0:yyyy-MM-dd HH:mm:ss} | {1} | {2} | By: {3}{4}",
+                    DateTime.Now, type, details, actor, Environment.NewLine);
+                File.AppendAllText(Path.Combine(dir, "UserLog_" + safeCode + ".txt"), line);
+            }
+            catch
+            {
+                // Silently fail if the file is locked, same as EditEmployee.aspx.
+            }
+        }
+
+        private static string NullToEmpty(object value)
+        {
+            return value == null || value == DBNull.Value ? string.Empty : value.ToString().Trim();
+        }
+
+        private static string TruncateFirstLogin(string value, int max)
+        {
+            if (value == null) return null;
+            return value.Length <= max ? value : value.Substring(0, max);
         }
 
         private void SendDPDPConsentNotice(string toEmail, string employeeName, string employeeCode, string mobile)
@@ -1705,6 +2279,9 @@ namespace AnmolDristi
                 Session.Remove("Reset_EmpCode");
                 Session.Remove("Reset_OTP_Expiry");
                 Session.Remove("FirstLoginSetup");
+                Session.Remove("FirstLoginModify");
+                Session.Remove("FirstLoginEmailSkip");
+                ClearFirstLoginEmailOtpSession();
 
                 // A new password set through the OTP reset satisfies an administrator's "change password" request.
                 AnmolDristi.DAL.PendingActionRepository.CompleteByEmployeeCode(empCode,
@@ -1724,6 +2301,7 @@ namespace AnmolDristi
             pnlLogin.Visible = false;
             pnlRequestOTP.Visible = false;
             pnlSelfVerify.Visible = false; // <-- Add this
+            pnlVerifyEmailOTP.Visible = false;
             pnlVerifyOTP.Visible = false;
             pnlSetPassword.Visible = false;
 

@@ -210,6 +210,11 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Panel pnlSelfVerify;
+
+        /// <summary>
+        /// lblFirstLoginHint control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblFirstLoginHint;
         
         /// <summary>
         /// txtVerifyEmpCode control.
@@ -309,6 +314,11 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.TextBox txtNewEmail;
+
+        /// <summary>
+        /// lblOfficialEmailHint control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblOfficialEmailHint;
         
         /// <summary>
         /// chkDPDPConsent control.
@@ -327,6 +337,21 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Button btnVerifyAndUpdate;
+
+        /// <summary>
+        /// lnkModifyFirstLoginDetails control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton lnkModifyFirstLoginDetails;
+
+        /// <summary>
+        /// lnkKeepFetchedDetails control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton lnkKeepFetchedDetails;
+
+        /// <summary>
+        /// lnkSkipOfficialEmail control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton lnkSkipOfficialEmail;
         
         /// <summary>
         /// lnkBackToLogin3 control.
@@ -336,6 +361,46 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.LinkButton lnkBackToLogin3;
+
+        /// <summary>
+        /// pnlVerifyEmailOTP control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Panel pnlVerifyEmailOTP;
+
+        /// <summary>
+        /// lblVerifyEmailIdentity control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblVerifyEmailIdentity;
+
+        /// <summary>
+        /// lblMaskedEmail control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblMaskedEmail;
+
+        /// <summary>
+        /// txtEmailOTP control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.TextBox txtEmailOTP;
+
+        /// <summary>
+        /// reqEmailOTP control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.RequiredFieldValidator reqEmailOTP;
+
+        /// <summary>
+        /// btnVerifyEmailOTP control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Button btnVerifyEmailOTP;
+
+        /// <summary>
+        /// lnkResendEmailOTP control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton lnkResendEmailOTP;
+
+        /// <summary>
+        /// lnkBackToLoginEmail control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton lnkBackToLoginEmail;
         
         /// <summary>
         /// pnlVerifyOTP control.
@@ -345,6 +410,11 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Panel pnlVerifyOTP;
+
+        /// <summary>
+        /// lblVerifyMobileIdentity control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblVerifyMobileIdentity;
         
         /// <summary>
         /// lblMaskedContact control.

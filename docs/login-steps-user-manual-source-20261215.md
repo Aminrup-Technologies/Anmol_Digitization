@@ -6,6 +6,10 @@
 | **What this is** | Plain-language source for a Login Steps user manual. Drawn from the Anmol Dristi sign-in page as it behaves after the first-visit change. |
 | **What this is not** | A certified release record, a deployment approval, or a decision on any open owner question. Do not treat it as a change to `docs/INDEX.md`. |
 
+**Additive first-login notice (2026-12-23).** The 15 December 2026 capture below still describes First Time Login as a screen where the employee types the reporting manager code, joining date, mobile, and email. That capture is kept. The working-tree login page now fetches those HR details, shows them for confirmation, and lets the employee choose Modify details if a value is wrong. Keep fetched details restores the HR values and returns to confirmation. If official email is blank on the HR record, confirmation stops and asks for an official email address. Email not available is the only skip. Confirmed or corrected values then continue to OTP and password setup. A correction is written to `MST_UserMaster` and to the same per-employee file log that EditEmployee.aspx shows (`Logs/UserEdits/UserLog_<code>.txt`). This note does not authorize deployment.
+
+**Additive email-OTP notice (2026-12-23).** If the employee types an official email, or changes the official email, First Time Login now opens Verify Email before the mobile OTP. The email OTP is queued to `NotificationQueue` with SourceModule `AUTH_OTP`. The typed email is written to HR only after that email OTP is verified. A confirmed HR email, and Email not available with the email left blank, still continue to the mobile OTP. Verify Email and Verify Identity show the employee code and name. The per-employee file log records both the employee code and the name on the email OTP verified line. This note does not authorize deployment.
+
 Upload this file to ChatGPT. Then ask it to write the Login Steps user manual. Tell it to use only this file, to keep Anmol Industries language, and not to add screens, buttons, password rules, or messages that are not written here.
 
 Suggested instruction:

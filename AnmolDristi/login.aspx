@@ -39,6 +39,13 @@
             font-size: 16px;
         }
         .login-wait__panel i { margin-right: 8px; }
+        .login .form-control[readonly] {
+            background-color: #e9ecef;
+            cursor: default;
+        }
+        .login input[type=date][readonly] {
+            pointer-events: none;
+        }
     </style>
     <script type="text/javascript">
         try {
@@ -118,11 +125,12 @@
                             <!-- PANEL 2.5: Self-Verification & Contact Update -->
                             <asp:Panel ID="pnlSelfVerify" runat="server" Visible="false">
                                 <h4>First Time Login</h4>
-                                <p class="text-danger small">To update your mobile/email, please verify your internal HR details.</p>
+                                <asp:Label ID="lblFirstLoginHint" runat="server" CssClass="small d-block mb-2" Text="Please confirm the details fetched from your HR record. If a detail is wrong, choose Modify details."></asp:Label>
 
                                 <div class="form-group row">
                                     <!-- Employee Code with AutoPostBack -->
                                     <div class="col-md-12 mb-2">
+                                        <label class="small text-muted mb-0">Your Employee Code</label>
                                         <asp:TextBox ID="txtVerifyEmpCode" runat="server" CssClass="form-control" placeholder="Your Employee Code" AutoPostBack="true" OnTextChanged="txtVerifyEmpCode_TextChanged"></asp:TextBox>
                                         <asp:Label ID="lblFetchedEmpName" runat="server" CssClass="small mt-1 d-block"></asp:Label>
                                         <asp:RequiredFieldValidator ID="RequiredFieldValidator3" runat="server" ControlToValidate="txtVerifyEmpCode" ErrorMessage="Required" ForeColor="Red" ValidationGroup="vgSelfVerify" Display="Dynamic"></asp:RequiredFieldValidator>
@@ -130,6 +138,7 @@
 
                                     <!-- Manager Code with AutoPostBack -->
                                     <div class="col-md-12 mb-2">
+                                        <label class="small text-muted mb-0">Reporting Manager Code</label>
                                         <asp:TextBox ID="txtVerifyManagerCode" runat="server" CssClass="form-control" placeholder="Your Reporting Manager Code (e.g. AHO___)" AutoPostBack="true" OnTextChanged="txtVerifyManagerCode_TextChanged"></asp:TextBox>
                                         <asp:Label ID="lblFetchedManagerName" runat="server" CssClass="small mt-1 d-block"></asp:Label>
                                         <asp:RequiredFieldValidator ID="RequiredFieldValidator4" runat="server" ControlToValidate="txtVerifyManagerCode" ErrorMessage="Required" ForeColor="Red" ValidationGroup="vgSelfVerify" Display="Dynamic"></asp:RequiredFieldValidator>
@@ -142,13 +151,16 @@
                                         <asp:RequiredFieldValidator ID="RequiredFieldValidator5" runat="server" ControlToValidate="txtVerifyDOB" ErrorMessage="Required" ForeColor="Red" ValidationGroup="vgSelfVerify" Display="Dynamic"></asp:RequiredFieldValidator>
                                     </div>
 
-                                    <h5 class="col-md-12 border-top pt-2">New Contact Details</h5>
+                                    <h5 class="col-md-12 border-top pt-2">Contact Details</h5>
                                     <div class="col-md-12 mb-2">
-                                        <asp:TextBox ID="txtNewMobile" runat="server" CssClass="form-control" placeholder="New 10-digit Mobile No" MaxLength="10"></asp:TextBox>
+                                        <label class="small text-muted mb-0">Mobile No</label>
+                                        <asp:TextBox ID="txtNewMobile" runat="server" CssClass="form-control" placeholder="10-digit Mobile No" MaxLength="10"></asp:TextBox>
                                         <asp:RequiredFieldValidator ID="RequiredFieldValidator6" runat="server" ControlToValidate="txtNewMobile" ErrorMessage="Required" ForeColor="Red" ValidationGroup="vgSelfVerify" Display="Dynamic"></asp:RequiredFieldValidator>
                                     </div>
                                     <div class="col-md-12 mb-2">
-                                        <asp:TextBox ID="txtNewEmail" runat="server" CssClass="form-control" placeholder="New Email Address" TextMode="Email"></asp:TextBox>
+                                        <label class="small text-muted mb-0">Official Email Address</label>
+                                        <asp:TextBox ID="txtNewEmail" runat="server" CssClass="form-control" placeholder="Official Email Address" TextMode="Email"></asp:TextBox>
+                                        <asp:Label ID="lblOfficialEmailHint" runat="server" CssClass="small mt-1 d-block text-danger" Visible="false" Text="Official email is not on the HR record. Enter your official email address, or choose Email not available."></asp:Label>
                                     </div>
 
                                     <!-- NEW: DPDP Consent Checkbox (Visually Aligned) -->
@@ -164,13 +176,40 @@
                                     </div>
                                 </div>
                                 <div>
-                                    <asp:Button ID="btnVerifyAndUpdate" runat="server" Text="Update & Send OTP" CssClass="btn btn-warning" ValidationGroup="vgSelfVerify" OnClick="btnVerifyAndUpdate_Click" />
+                                    <asp:Button ID="btnVerifyAndUpdate" runat="server" Text="Confirm &amp; Send OTP" CssClass="btn btn-warning" ValidationGroup="vgSelfVerify" OnClick="btnVerifyAndUpdate_Click" />
+                                    <asp:LinkButton ID="lnkModifyFirstLoginDetails" runat="server" OnClick="lnkModifyFirstLoginDetails_Click" CssClass="btn btn-outline-secondary" CausesValidation="false">Modify details</asp:LinkButton>
+                                    <asp:LinkButton ID="lnkKeepFetchedDetails" runat="server" OnClick="lnkKeepFetchedDetails_Click" CssClass="btn btn-outline-secondary" CausesValidation="false" Visible="false">Keep fetched details</asp:LinkButton>
+                                    <asp:LinkButton ID="lnkSkipOfficialEmail" runat="server" OnClick="lnkSkipOfficialEmail_Click" CssClass="btn btn-outline-secondary" CausesValidation="false" Visible="false">Email not available</asp:LinkButton>
                                     <asp:LinkButton ID="lnkBackToLogin3" runat="server" OnClick="lnkBackToLogin_Click" CssClass="btn btn-secondary" CausesValidation="false">Cancel</asp:LinkButton>
+                                </div>
+                            </asp:Panel>
+
+                            <asp:Panel ID="pnlVerifyEmailOTP" runat="server" Visible="false">
+                                <h4>Verify Email</h4>
+                                <p class="small mb-1">
+                                    <asp:Label ID="lblVerifyEmailIdentity" runat="server"></asp:Label>
+                                </p>
+                                <p class="text-success">
+                                    <asp:Label ID="lblMaskedEmail" runat="server"></asp:Label>
+                                </p>
+                                <div class="form-group row">
+                                    <div class="col-md-12">
+                                        <asp:TextBox ID="txtEmailOTP" runat="server" CssClass="form-control" placeholder="Enter 6-digit email OTP" MaxLength="6"></asp:TextBox>
+                                        <asp:RequiredFieldValidator ID="reqEmailOTP" runat="server" ControlToValidate="txtEmailOTP" ErrorMessage="OTP is required." ForeColor="Red" ValidationGroup="vgEmailOtpVerify" Display="Dynamic"></asp:RequiredFieldValidator>
+                                    </div>
+                                </div>
+                                <div>
+                                    <asp:Button ID="btnVerifyEmailOTP" runat="server" Text="Verify Email OTP" CssClass="btn btn-success" ValidationGroup="vgEmailOtpVerify" OnClick="btnVerifyEmailOTP_Click" />
+                                    <asp:LinkButton ID="lnkResendEmailOTP" runat="server" OnClick="lnkResendEmailOTP_Click" CssClass="btn btn-outline-secondary" CausesValidation="false">Resend Email OTP</asp:LinkButton>
+                                    <asp:LinkButton ID="lnkBackToLoginEmail" runat="server" OnClick="lnkBackToLogin_Click" CssClass="btn btn-secondary" CausesValidation="false">Cancel</asp:LinkButton>
                                 </div>
                             </asp:Panel>
 
                             <asp:Panel ID="pnlVerifyOTP" runat="server" Visible="false">
                                 <h4>Verify Identity</h4>
+                                <p class="small mb-1">
+                                    <asp:Label ID="lblVerifyMobileIdentity" runat="server"></asp:Label>
+                                </p>
                                 <p class="text-success">
                                     <asp:Label ID="lblMaskedContact" runat="server"></asp:Label>
                                 </p>
