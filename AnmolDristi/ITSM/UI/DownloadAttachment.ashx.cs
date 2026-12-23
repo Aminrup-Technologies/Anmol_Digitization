@@ -27,7 +27,7 @@ namespace AnmolDristi.ITSM.UI
                 || context.Session["USERID"] == null
                 || context.Session["BRANCH"] == null)
             {
-                context.Response.Redirect("~/login.aspx", false);
+                context.Response.Redirect("~/login.aspx?app=itsm", false);
                 context.ApplicationInstance.CompleteRequest();
                 return;
             }

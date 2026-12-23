@@ -47,6 +47,41 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Image Img_CpLogo;
+
+        /// <summary>
+        /// pnlThemeShowcase control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Panel pnlThemeShowcase;
+
+        /// <summary>
+        /// imgThemeIcon control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Image imgThemeIcon;
+
+        /// <summary>
+        /// lblThemeShowcaseTitle control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblThemeShowcaseTitle;
+
+        /// <summary>
+        /// lblThemeShowcaseSubtitle control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblThemeShowcaseSubtitle;
+
+        /// <summary>
+        /// iPortalIcon control.
+        /// </summary>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl iPortalIcon;
+
+        /// <summary>
+        /// lblPortalTitle control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblPortalTitle;
+
+        /// <summary>
+        /// lblPortalSubtitle control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblPortalSubtitle;
         
         /// <summary>
         /// lbl_companyname control.

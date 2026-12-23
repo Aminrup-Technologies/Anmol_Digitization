@@ -148,7 +148,7 @@ namespace AnmolDristi
                     // Standard employee security check
                     if (Session["USERID"] == null)
                     {
-                        Response.Redirect("~/login.aspx", true);
+                        Response.Redirect(LoginTheme.LoginUrlForPath(Request.Path), true);
                         return;
                     }
                 }

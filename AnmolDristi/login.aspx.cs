@@ -26,8 +26,15 @@ namespace AnmolDristi
         static readonly string rootFolder = @"C:\";
         static readonly string localFolder = @"D:\";
 
+        protected string ThemeCssClass
+        {
+            get { return ViewState["LoginThemeCss"] as string ?? "theme-portal"; }
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
+            ApplyLoginTheme();
+
             if (!IsPostBack)
             {
                 Img_CpLogo.ImageUrl = "WebData/anmol_logo_GPTW.jpg";
@@ -42,6 +49,30 @@ namespace AnmolDristi
             {
                 ApplyFirstLoginFieldMode();
             }
+        }
+
+        private void ApplyLoginTheme()
+        {
+            LoginTheme theme = LoginTheme.Resolve(Request, ViewState["LoginAppKey"] as string);
+            ViewState["LoginAppKey"] = theme.Key;
+            ViewState["LoginThemeCss"] = theme.CssClass;
+
+            if (lblPortalTitle != null) lblPortalTitle.Text = theme.Title;
+            if (lblPortalSubtitle != null) lblPortalSubtitle.Text = theme.Subtitle;
+            if (lblThemeShowcaseTitle != null) lblThemeShowcaseTitle.Text = theme.ShowcaseTitle;
+            if (lblThemeShowcaseSubtitle != null) lblThemeShowcaseSubtitle.Text = theme.ShowcaseSubtitle;
+            if (iPortalIcon != null) iPortalIcon.Attributes["class"] = theme.IconCssClass;
+
+            bool showShowcase = !theme.UseArtworkBackground;
+            if (pnlThemeShowcase != null) pnlThemeShowcase.Visible = showShowcase;
+            if (imgThemeIcon != null)
+            {
+                imgThemeIcon.Visible = showShowcase && !string.IsNullOrEmpty(theme.IconImageUrl);
+                if (imgThemeIcon.Visible)
+                    imgThemeIcon.ImageUrl = theme.IconImageUrl;
+            }
+
+            Page.Title = theme.Title + " - Anmol Industries";
         }
 
         protected void Page_Error(object sender, EventArgs e)

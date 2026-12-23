@@ -152,13 +152,13 @@
                                             <div class="col-md-55">
                                                 <div class="thumbnail">
                                                     <div class="image view view-first">
-                                                        <a href="login.aspx">
+                                                        <a href="login.aspx?app=dristi">
                                                             <img style="width: 60%; display: block;" src="WebData/Anmol_QaQc.png" alt="image" height="100px" />
                                                         </a>
                                                         <%--<div class="mask">
                                                             <p>Quality Reporting Portal</p>
                                                             <div class="tools tools-bottom">
-                                                                <a href="login.aspx"><i class="fa fa-link"></i></a>
+                                                                <a href="login.aspx?app=dristi"><i class="fa fa-link"></i></a>
                                                             </div>
                                                         </div>--%>
                                                     </div>
@@ -292,7 +292,7 @@
                                             <div class="col-md-55">
                                                 <div class="thumbnail">
                                                     <div class="image view view-first">
-                                                        <a href="login.aspx" target="_blank">
+                                                        <a href="login.aspx?app=vault" target="_blank">
                                                             <img style="width: 60%; display: block;" src="WebData/vault.jpg" alt="image" height="70%" />
                                                         </a>
                                                     </div>
@@ -305,7 +305,7 @@
                                             <div class="col-md-55">
                                                 <div class="thumbnail">
                                                     <div class="image view view-first">
-                                                        <a href="login.aspx">
+                                                        <a href="login.aspx?app=tada">
                                                             <img style="width: 60%; display: block;" src="WebData/tada.jpg" alt="image" height="70%" />
                                                         </a>
                                                     </div>
@@ -318,7 +318,7 @@
                                             <div class="col-md-55">
                                                 <div class="thumbnail">
                                                     <div class="image view view-first">
-                                                        <a href="login.aspx">
+                                                        <a href="login.aspx?app=vms">
                                                             <img style="width: 70%; display: block;" src="WebData/anmol_vms.png" alt="image" height="90%" />
                                                         </a>
                                                     </div>

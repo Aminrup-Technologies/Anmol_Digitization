@@ -202,7 +202,7 @@ namespace AnmolDristi  // use your project namespace
             cookie.Path = "/";
             Response.Cookies.Add(cookie);
 
-            Response.Redirect("~/login.aspx", false);
+            Response.Redirect(LoginTheme.LoginUrlForPath(Request == null ? null : Request.Path), false);
             Context.ApplicationInstance.CompleteRequest();
         }
 

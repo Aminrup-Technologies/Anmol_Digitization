@@ -51,7 +51,7 @@ namespace AnmolDristi.ITSM.UI
                 || Session["USERID"] == null
                 || Session["BRANCH"] == null)
             {
-                Response.Redirect("~/login.aspx", true);
+                Response.Redirect("~/login.aspx?app=itsm", true);
                 return;
             }
 

@@ -66,7 +66,7 @@ namespace AnmolDristi.ITSM.UI
                 || Session["USERID"] == null
                 || Session["BRANCH"] == null)
             {
-                Response.Redirect("~/login.aspx");
+                Response.Redirect("~/login.aspx?app=itsm");
                 return;
             }
 
@@ -114,7 +114,7 @@ namespace AnmolDristi.ITSM.UI
                 if (Session["WORKMAN"] == null)
                 {
                     diag.EndStage();
-                    Response.Redirect("~/login.aspx");
+                    Response.Redirect("~/login.aspx?app=itsm");
                     return;
                 }
 
