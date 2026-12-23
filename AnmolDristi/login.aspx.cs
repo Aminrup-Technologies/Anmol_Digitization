@@ -1884,22 +1884,22 @@ WHERE EmployeeCode = @EmpCode";
             lnkSkipOfficialEmail.Visible = askOfficialEmail;
             lblOfficialEmailHint.Visible = askOfficialEmail;
             btnVerifyAndUpdate.Text = modifyMode ? "Update & Send OTP" : "Confirm & Send OTP";
+            bool warnHint = askOfficialEmail || (emailSkipped && emailMissing) || modifyMode;
+            lblFirstLoginHint.CssClass = "login-sr-only";
+            lblFirstLoginHint.Attributes["data-warn"] = warnHint ? "1" : "0";
             if (askOfficialEmail)
             {
                 lblFirstLoginHint.Text = "Official email is missing from HR. Enter your official email address before continuing. If you do not have one, choose Email not available. A typed official email is verified with an email OTP.";
-                lblFirstLoginHint.CssClass = "small d-block mb-2 text-danger";
             }
             else if (emailSkipped && emailMissing)
             {
                 lblFirstLoginHint.Text = "Official email will be left blank. You can still type an official email before confirming. A typed official email is verified with an email OTP.";
-                lblFirstLoginHint.CssClass = "small d-block mb-2 text-danger";
             }
             else
             {
                 lblFirstLoginHint.Text = modifyMode
                     ? "Correct any detail that is wrong, then update. Changes are saved with an audit log. A changed official email is verified with an email OTP."
                     : "Please confirm the details fetched from your HR record. If a detail is wrong, choose Modify details.";
-                lblFirstLoginHint.CssClass = modifyMode ? "small d-block mb-2 text-danger" : "small d-block mb-2";
             }
         }
 

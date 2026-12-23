@@ -22,6 +22,7 @@ body.login.theme-itsm {
     background-color: #02306e;
     background-image: url("../WebData/login-background.jpg");
     background-position: left center;
+    background-size: contain;
 }
 
 body.login.theme-dristi {
@@ -93,32 +94,36 @@ body.login form#form1 {
     position: relative;
 }
 
+body.login.theme-itsm .login-stage {
+    align-items: center;
+    padding: 3.5vh 2vw;
+}
+
 body.login.theme-itsm .login-stage::before {
     content: "";
     position: absolute;
     top: 0;
     right: 0;
     bottom: 0;
-    width: min(48vw, 640px);
-    background: linear-gradient(90deg, rgba(2, 48, 110, 0) 0%, rgba(8, 42, 92, 0.72) 22%, rgba(10, 48, 102, 0.96) 100%);
+    width: min(34vw, 400px);
+    background: linear-gradient(90deg, rgba(2, 48, 110, 0) 0%, rgba(8, 42, 92, 0.28) 30%, rgba(10, 48, 102, 0.55) 100%);
     pointer-events: none;
     z-index: 0;
 }
 
 body.login.theme-itsm .login-stage::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    width: min(48vw, 640px);
-    height: 88px;
-    background: linear-gradient(180deg, rgba(10, 48, 102, 0) 0%, rgba(8, 40, 90, 0.96) 100%);
-    pointer-events: none;
-    z-index: 0;
+    content: none;
 }
 
 body.login.theme-itsm .login_wrapper {
     z-index: 1;
+    width: 360px;
+    min-width: 0;
+    max-width: 360px;
+}
+
+body.login.theme-itsm .login_content {
+    padding: 20px 18px 16px;
 }
 
 .login-showcase {
@@ -365,11 +370,118 @@ body.login.theme-dristi .btn-success.login-btn-primary {
     outline: none;
 }
 
-.login-hint {
+.login-help {
     margin: 0 0 14px;
+}
+
+.login-help-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #1d4f91;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.login-help-btn:hover,
+.login-help-btn:focus {
+    color: #163f7a;
+    outline: none;
+}
+
+.login-help-btn i {
+    font-size: 16px;
+}
+
+.login-help-btn--warn {
+    color: #b42318;
+    margin-top: 6px;
+}
+
+.login-consent .login-help-btn {
+    display: flex;
+    margin-top: 6px;
+}
+
+.login-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 15000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.login-modal[hidden] {
+    display: none !important;
+}
+
+.login-modal__backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(2, 24, 56, 0.5);
+}
+
+.login-modal__panel {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    padding: 20px 20px 16px;
+    background: #fff;
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(2, 24, 56, 0.28);
+}
+
+.login-modal__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.login-modal__head h3 {
+    margin: 0;
+    color: #16325c;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.login-modal__close {
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 8px;
+    background: #eef4fb;
+    color: #16325c;
+    cursor: pointer;
+}
+
+.login-modal__body {
+    margin: 0 0 16px;
+    color: #16325c;
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+.login-hint {
+    margin: 8px 0 0;
+    padding: 8px 10px;
     color: #5b7190;
     font-size: 12px;
     line-height: 1.45;
+    background: #eef4fb;
+    border: 1px solid #d5e0ee;
+    border-radius: 10px;
+}
+
+.login-hint[hidden] {
+    display: none !important;
 }
 
 .login-actions {
@@ -610,6 +722,11 @@ body.login.theme-dristi .btn-success.login-btn-primary {
         min-height: calc(100vh - 11.5vh);
         max-height: calc(100vh - 11.5vh);
     }
+
+    body.login.theme-itsm .login_content {
+        min-height: 0;
+        max-height: calc(100vh - 7vh);
+    }
 }
 
 @media (max-width: 991px) {
@@ -620,7 +737,8 @@ body.login.theme-dristi .btn-success.login-btn-primary {
 
     body.login,
     body.login.theme-itsm {
-        background-position: left center;
+        background-position: center top;
+        background-size: contain;
     }
 
     body.login.theme-itsm .login-stage::before {

@@ -12,7 +12,7 @@
     <link href="Resources/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="Resources/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
     <link href="Resources/custom/custom.min.css" rel="stylesheet" />
-    <link href="css/login.css?v=20261223d" rel="stylesheet" />
+    <link href="css/login.css?v=20261223i" rel="stylesheet" />
     <script type="text/javascript">
         try {
             sessionStorage.removeItem('ActiveLoginToken');
@@ -73,7 +73,13 @@
                                             </button>
                                             <asp:RequiredFieldValidator ID="RequiredFieldValidator2" runat="server" ErrorMessage="Required" ForeColor="Red" ControlToValidate="txt_password" ValidationGroup="vgLogin" Display="Dynamic"></asp:RequiredFieldValidator>
                                         </div>
-                                        <p class="login-hint">All employees who have not signed in yet: use your employee code as both the login id and the password. The first-time screen opens next.</p>
+                                        <div class="login-help">
+                                            <button type="button" class="login-help-btn" onclick="openLoginModal('First-time user', 'loginFirstHint')" title="First-time user help">
+                                                <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                                <span>First-time user</span>
+                                            </button>
+                                            <p id="loginFirstHint" class="login-sr-only">All employees who have not signed in yet: use your employee code as both the login id and the password. The first-time screen opens next.</p>
+                                        </div>
                                         <div>
                                             <asp:Button ID="btn_signin" runat="server" Text="Sign In" CssClass="btn btn-success submit login-btn-primary" ValidationGroup="vgLogin" OnClick="btn_signin_Click" OnClientClick="if (!loginWait()) return false;" />
                                         </div>
@@ -109,7 +115,13 @@
                                 <!-- PANEL 2.5: Self-Verification & Contact Update -->
                                 <asp:Panel ID="pnlSelfVerify" runat="server" Visible="false" CssClass="login-panel">
                                     <h4>First Time Login</h4>
-                                    <asp:Label ID="lblFirstLoginHint" runat="server" CssClass="small d-block mb-2" Text="Please confirm the details fetched from your HR record. If a detail is wrong, choose Modify details."></asp:Label>
+                                    <div class="login-help">
+                                        <button type="button" id="btnFirstLoginHelp" class="login-help-btn" onclick="openLoginModal('First Time Login', '<%= lblFirstLoginHint.ClientID %>')" title="Read first-time login details">
+                                            <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                            <span>Read details</span>
+                                        </button>
+                                    </div>
+                                    <asp:Label ID="lblFirstLoginHint" runat="server" CssClass="login-sr-only" Text="Please confirm the details fetched from your HR record. If a detail is wrong, choose Modify details."></asp:Label>
 
                                     <div class="form-group row">
                                         <!-- Employee Code with AutoPostBack -->
@@ -144,7 +156,11 @@
                                         <div class="col-md-12 mb-2">
                                             <label class="small text-muted mb-0">Official Email Address</label>
                                             <asp:TextBox ID="txtNewEmail" runat="server" CssClass="form-control" placeholder="Official Email Address" TextMode="Email"></asp:TextBox>
-                                            <asp:Label ID="lblOfficialEmailHint" runat="server" CssClass="small mt-1 d-block text-danger" Visible="false" Text="Official email is not on the HR record. Enter your official email address, or choose Email not available."></asp:Label>
+                                            <asp:Label ID="lblOfficialEmailHint" runat="server" CssClass="login-sr-only" Visible="false" Text="Official email is not on the HR record. Enter your official email address, or choose Email not available."></asp:Label>
+                                            <button type="button" id="btnOfficialEmailHelp" class="login-help-btn login-help-btn--warn" hidden="hidden" onclick="openLoginModal('Official email', '<%= lblOfficialEmailHint.ClientID %>')" title="Read official email details">
+                                                <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                                <span>Read details</span>
+                                            </button>
                                         </div>
 
                                         <!-- NEW: DPDP Consent Checkbox (Visually Aligned) -->
@@ -152,9 +168,16 @@
                                             <div class="p-3 login-consent">
                                                 <div class="d-flex align-items-start">
                                                     <asp:CheckBox ID="chkDPDPConsent" runat="server" CssClass="mt-1 mr-2" />
-                                                    <label for="<%= chkDPDPConsent.ClientID %>" class="small text-muted font-weight-bold mb-0" style="cursor: pointer;">
-                                                        I explicitly consent to the collection, storage, and processing of my personal mobile number and email address for the purpose of system authentication and official communications in compliance with the DPDP Act.
-                                                    </label>
+                                                    <div>
+                                                        <label for="<%= chkDPDPConsent.ClientID %>" class="small text-muted font-weight-bold mb-0" style="cursor: pointer;">
+                                                            I consent to the DPDP terms
+                                                        </label>
+                                                        <button type="button" class="login-help-btn" onclick="openLoginModal('DPDP consent', 'dpdpConsentText')" title="Read DPDP consent details">
+                                                            <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                                            <span>Read details</span>
+                                                        </button>
+                                                        <p id="dpdpConsentText" class="login-sr-only">I explicitly consent to the collection, storage, and processing of my personal mobile number and email address for the purpose of system authentication and official communications in compliance with the DPDP Act.</p>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
@@ -211,7 +234,13 @@
 
                                 <asp:Panel ID="pnlSetPassword" runat="server" Visible="false" CssClass="login-panel">
                                     <h4>Set New Password</h4>
-                                    <p class="small text-muted">Use a password that is not your employee code.</p>
+                                    <div class="login-help">
+                                        <button type="button" class="login-help-btn" onclick="openLoginModal('Set New Password', 'setPasswordHint')" title="Read password details">
+                                            <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                            <span>Read details</span>
+                                        </button>
+                                        <p id="setPasswordHint" class="login-sr-only">Use a password that is not your employee code.</p>
+                                    </div>
                                     <div class="form-group row">
                                         <div class="col-md-12 mb-2">
                                             <asp:TextBox ID="txtNewPassword" runat="server" CssClass="form-control" placeholder="New Password" TextMode="Password"></asp:TextBox>
@@ -245,6 +274,19 @@
                 </div>
             </ContentTemplate>
         </asp:UpdatePanel>
+        <div id="loginReadModal" class="login-modal" hidden="hidden">
+            <div class="login-modal__backdrop" onclick="closeLoginModal()"></div>
+            <div class="login-modal__panel" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+                <div class="login-modal__head">
+                    <h3 id="loginModalTitle">Details</h3>
+                    <button type="button" class="login-modal__close" onclick="closeLoginModal()" aria-label="Close details">
+                        <i class="fa fa-times" aria-hidden="true"></i>
+                    </button>
+                </div>
+                <div id="loginModalBody" class="login-modal__body"></div>
+                <button type="button" class="btn login-btn login-btn-primary" onclick="closeLoginModal()">Close</button>
+            </div>
+        </div>
         <script type="text/javascript">
             function loginWait() {
                 if (typeof Page_ClientValidate === 'function' && !Page_ClientValidate('vgLogin')) return false;
@@ -255,6 +297,40 @@
                 }
                 return true;
             }
+
+            function openLoginModal(title, sourceId) {
+                var modal = document.getElementById('loginReadModal');
+                var titleEl = document.getElementById('loginModalTitle');
+                var bodyEl = document.getElementById('loginModalBody');
+                var source = document.getElementById(sourceId);
+                if (!modal || !titleEl || !bodyEl || !source) return;
+                titleEl.textContent = title || 'Details';
+                bodyEl.textContent = (source.textContent || source.innerText || '').replace(/\s+/g, ' ').trim();
+                modal.hidden = false;
+                var closeBtn = modal.querySelector('.login-modal__close');
+                if (closeBtn) closeBtn.focus();
+            }
+
+            function closeLoginModal() {
+                var modal = document.getElementById('loginReadModal');
+                if (modal) modal.hidden = true;
+            }
+
+            function syncOfficialEmailHelp() {
+                var hint = document.getElementById('<%= lblOfficialEmailHint.ClientID %>');
+                var btn = document.getElementById('btnOfficialEmailHelp');
+                if (btn) btn.hidden = !hint;
+                var firstHint = document.getElementById('<%= lblFirstLoginHint.ClientID %>');
+                var firstBtn = document.getElementById('btnFirstLoginHelp');
+                if (firstBtn) {
+                    var warn = firstHint && firstHint.getAttribute('data-warn') === '1';
+                    firstBtn.className = warn ? 'login-help-btn login-help-btn--warn' : 'login-help-btn';
+                }
+            }
+
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') closeLoginModal();
+            });
 
             function toggleLoginPassword(btn) {
                 if (!btn) return;
@@ -270,6 +346,7 @@
             }
 
             window.pageLoad = function () {
+                syncOfficialEmailHelp();
                 if (!window.Sys || !Sys.WebForms || !Sys.WebForms.PageRequestManager) return;
                 var prm = Sys.WebForms.PageRequestManager.getInstance();
                 if (prm.__loginSpinner) return;
@@ -281,6 +358,8 @@
                         data = response && response.get_responseData ? response.get_responseData() : '';
                     } catch (ex) { }
                     if (data.indexOf('pageRedirect') !== -1) return;
+                    closeLoginModal();
+                    syncOfficialEmailHelp();
                     var el = document.getElementById('loginSpinner');
                     if (!el) return;
                     el.hidden = true;
