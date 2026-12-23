@@ -156,6 +156,8 @@ Ticket numbers look like `IR`, `SR`, or `CR`, then the year and month, then a se
 - The IT Head approves it before the work starts.
 - The IT Head does not raise Change Requests.
 
+**Additive conflict notice (2026-12-23), decision pending.** The lines above saying the Global IT Head cannot raise a Change Request stay as written and match the application today. On 2026-12-23 the requester stated in chat a baseline under which the IT HOD may raise a Change Request and the IT HOD's Reporting Manager approves it. See `docs/INDEX.md` conflict C-12. Hold those two lines from any published flyer or SOP until C-12 is decided and the application matches.
+
 ---
 
 ## 6. Shared facts for every manual

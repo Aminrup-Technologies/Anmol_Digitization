@@ -11,6 +11,8 @@
 
 **Additive conflict notice.** This design **supersedes by intent** the R6 dispatch precedence and Team-Leader-only claim rule recorded in [`docs/itsm-r6-group-assignment-plan.md`](itsm-r6-group-assignment-plan.md). Both documents are retained. Owner decisions R-1…R-6 are **confirmed** for the target redesign. Deployed/HEAD behaviour remains the R6 hybrid (group-first, branch-scoped) until a separately authorised implementation and cutover. Agreement to these routing decisions is **not** permission to execute migration, schema changes, or deployment.
 
+**Additive notice (2026-12-21).** [`docs/itsm_branch_routing_layer_design.md`](itsm_branch_routing_layer_design.md) proposes a branch routing layer in front of the company-wide routing below, which would make the requester-selected service branch a routing input again when a branch-specific mapping exists. This document is unchanged. The requester approved the direction in chat on 2026-12-21; that is not a signed owner decision, and R-1/R-2 above stand as recorded until the owner confirms (`docs/INDEX.md` §8, `C-11`).
+
 ---
 
 ## 0. Executive verdict

@@ -64,6 +64,8 @@ Mandatory SR/CR approvals cannot be disabled by configuration flags. Same-employ
 
 **Additive notice (2026-12-14, commit f990746).** The bullets in §2.3 and §2.3a stay, including "Schema pending source inspection." The user later executed `Database/Deployments/ITSM_CompanyItTeamMember_20261214.sql` and `Database/Deployments/ITSM_CompanyItTeamMember_Seed_20261214.sql` on AnmolDristiDev. Commit `f990746` reads `itsm.MST_CompanyItTeamMember` for Change Request eligibility and applies the Service Request fallback in §4 when the reporting manager is not an active employee of the requester's company. The go/no-go row in §9 stays. This notice does not authorize deployment.
 
+**Additive conflict notice (2026-12-23), decision pending.** The C3 bullet "Global IT Head raises **CR:** **prohibited**" stays as written. On 2026-12-23 at about 11:32 IST the requester stated in chat a baseline under which the IT HOD may raise a Change Request and the IT HOD's Reporting Manager approves it. The same chat confirmed the SR half of C3 and QUEUE-1 unchanged. Neither side is selected here; see `docs/INDEX.md` conflict C-12. HEAD still refuses the create, and no code has been changed.
+
 ### 2.4 Approval View (AUTH-1 / C1)
 
 Available to every employee who receives an approval request (not ITSM_Manager-only). Tagged-row filter by effective employee identity; `CanApproveTicket` on every mutate.
