@@ -61,7 +61,40 @@
         .gvQueue { width: max-content; min-width: 100%; table-layout: auto; }
         .gvQueue th { background: #f8f9fa; border-bottom: 2px solid #dee2e6; font-size: 13px; white-space: nowrap; }
         .gvQueue th a { color: #1e3a5f; text-decoration: none; }
-        .gvQueue th a:hover { text-decoration: underline; }
+        .gvQueue th a:hover { text-decoration: none; color: #2f6fed; }
+        /* Sort affordance: every sortable header shows a muted two-way icon; the active one shows the direction. */
+        .gvQueue th.sortable { cursor: pointer; }
+        .gvQueue th.sortable a { display: inline-block; }
+        .gvQueue th.sortable a::after {
+            content: "\f0dc";
+            font-family: FontAwesome;
+            font-weight: normal;
+            font-size: 12px;
+            margin-left: 7px;
+            color: #9aa8bd;
+            transition: color .15s ease;
+        }
+        .gvQueue th.sortable:hover a::after { color: #2f6fed; }
+        .gvQueue th.sort-asc a::after { content: "\f0de"; color: #2f6fed; }
+        .gvQueue th.sort-desc a::after { content: "\f0dd"; color: #2f6fed; }
+        .gvQueue th.col-sl, .gvQueue td.col-sl { width: 56px; min-width: 56px; text-align: center; color: #6c7a8d; }
+        .gvQueue td.col-sl { font-variant-numeric: tabular-nums; font-weight: 600; }
+        /* Filter-bar action buttons */
+        .queue-actions { display: inline-flex; gap: 8px; align-items: center; }
+        .queue-actions .btn-queue {
+            display: inline-flex; align-items: center; gap: 6px;
+            height: 30px; padding: 0 14px;
+            border-radius: 15px; border: 1px solid transparent;
+            font-size: 13px; font-weight: 600; line-height: 1;
+            text-decoration: none; cursor: pointer;
+            transition: background-color .15s ease, color .15s ease, border-color .15s ease, box-shadow .15s ease;
+        }
+        .queue-actions .btn-queue:focus { outline: 0; box-shadow: 0 0 0 3px rgba(47,111,237,.25); }
+        .queue-actions .btn-queue-clear { background: #fff; color: #5b6b80; border-color: #c9d3e0; }
+        .queue-actions .btn-queue-clear:hover { background: #f1f4f8; color: #2b3a4d; border-color: #aab7c8; }
+        .queue-actions .btn-queue-refresh { background: #eaf1ff; color: #1f57c3; border-color: #b9cffb; }
+        .queue-actions .btn-queue-refresh:hover { background: #2f6fed; color: #fff; border-color: #2f6fed; }
+        .queue-actions .btn-queue .fa { font-size: 13px; }
         .gvQueue td { vertical-align: middle; font-size: 13px; white-space: nowrap; word-wrap: normal; }
         .gvQueue tr:hover { background: #f0f4ff; }
         .gvQueue th.col-sorted { background: #e8f0fe; box-shadow: inset 0 3px 0 #2f6fed; }
@@ -490,9 +523,21 @@
                                 <asp:Button ID="btnSearch" runat="server" Text="Search"
                                     CssClass="btn btn-primary btn-sm"
                                     OnClick="btnSearch_Click" />
-                                <asp:Button ID="btnClearFilter" runat="server" Text="Clear"
-                                    CssClass="btn btn-default btn-sm" CausesValidation="false"
-                                    OnClick="btnClearFilter_Click" />
+                                <span class="queue-actions">
+                                    <asp:LinkButton ID="btnClearFilter" runat="server"
+                                        CssClass="btn-queue btn-queue-clear" CausesValidation="false"
+                                        ToolTip="Clear the filters and show all tickets in this view"
+                                        OnClick="btnClearFilter_Click">
+                                        <i class="fa fa-eraser" aria-hidden="true"></i> Clear
+                                    </asp:LinkButton>
+                                    <asp:LinkButton ID="btnRefreshList" runat="server"
+                                        CssClass="btn-queue btn-queue-refresh" CausesValidation="false"
+                                        ToolTip="Reload the ticket list and tab counts (keeps your view, stage and filters)"
+                                        OnClientClick="var i=this.getElementsByTagName('i')[0]; if(i){i.className='fa fa-refresh fa-spin';} return true;"
+                                        OnClick="btnRefreshList_Click">
+                                        <i class="fa fa-refresh" aria-hidden="true"></i> Refresh
+                                    </asp:LinkButton>
+                                </span>
                             </div>
                         </div>
                         </div>
@@ -535,6 +580,9 @@
                             OnRowCreated="gvTickets_RowCreated"
                             OnRowDataBound="gvTickets_RowDataBound">
                             <Columns>
+                                <asp:TemplateField HeaderText="Sl No" HeaderStyle-CssClass="col-sl" ItemStyle-CssClass="col-sl">
+                                    <ItemTemplate><%# Container.DataItemIndex + 1 %></ItemTemplate>
+                                </asp:TemplateField>
                                 <asp:TemplateField HeaderText="Ticket #" SortExpression="TicketNumber" HeaderStyle-CssClass="col-ticket" ItemStyle-CssClass="col-ticket">
                                     <ItemTemplate>
                                         <a href='TicketDetail.aspx?id=<%# Eval("Id") %>' class="ticket-link">

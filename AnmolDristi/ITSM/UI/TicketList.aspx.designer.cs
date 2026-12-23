@@ -29,7 +29,9 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnSearch;
 
-        protected global::System.Web.UI.WebControls.Button btnClearFilter;
+        protected global::System.Web.UI.WebControls.LinkButton btnClearFilter;
+
+        protected global::System.Web.UI.WebControls.LinkButton btnRefreshList;
 
         protected global::System.Web.UI.WebControls.Repeater rptStages;
 

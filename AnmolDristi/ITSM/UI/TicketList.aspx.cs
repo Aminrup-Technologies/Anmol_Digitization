@@ -192,6 +192,14 @@ namespace AnmolDristi.ITSM.UI
             BindQueue();
         }
 
+        protected void btnRefreshList_Click(object sender, EventArgs e)
+        {
+            // Reload the list and the stage/view counts from the database.
+            // View, stage, filters and grid page are all kept as they are.
+            ClearMessage();
+            BindQueue();
+        }
+
         protected void gvTickets_PageIndexChanging(object sender, GridViewPageEventArgs e)
         {
             gvTickets.PageIndex = e.NewPageIndex;
@@ -223,6 +231,21 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            if (e.Row.RowType == DataControlRowType.Header)
+            {
+                // Mark every sortable column so the header shows the sort icon.
+                for (var i = 0; i < gvTickets.Columns.Count && i < e.Row.Cells.Count; i++)
+                {
+                    if (string.IsNullOrEmpty(gvTickets.Columns[i].SortExpression))
+                    {
+                        continue;
+                    }
+
+                    var headerCss = e.Row.Cells[i].CssClass ?? string.Empty;
+                    e.Row.Cells[i].CssClass = (headerCss + " sortable").Trim();
+                }
+            }
+
             var expression = CurrentSortExpression();
             if (!TicketListSort.IsKnown(expression))
             {
@@ -242,17 +265,11 @@ namespace AnmolDristi.ITSM.UI
                     e.Row.Cells[i].CssClass = (css + " col-sorted").Trim();
                 }
 
-                if (e.Row.RowType != DataControlRowType.Header || e.Row.Cells[i].Controls.Count == 0)
+                if (e.Row.RowType == DataControlRowType.Header)
                 {
-                    break;
-                }
-
-                var link = e.Row.Cells[i].Controls[0] as LinkButton;
-                if (link != null
-                    && link.Text.IndexOf("&#9650;", StringComparison.Ordinal) < 0
-                    && link.Text.IndexOf("&#9660;", StringComparison.Ordinal) < 0)
-                {
-                    link.Text += CurrentSortDescending() ? " &#9660;" : " &#9650;";
+                    // Direction is drawn by CSS (th.sort-asc / th.sort-desc), replacing the old text arrow.
+                    e.Row.Cells[i].CssClass =
+                        (e.Row.Cells[i].CssClass + (CurrentSortDescending() ? " sort-desc" : " sort-asc")).Trim();
                 }
 
                 break;
