@@ -172,6 +172,7 @@ Order follows build plan Phase 6. "Open" means not done or not recorded; none of
   - The objects of the later migrations are present: support groups, the SLA clock, taxonomy availability, `IsVisibleOnCreate`, `TicketNotificationSetting` and attachment purpose.
   - The branch-routing tables (`MST_CompanyBranch` and the others) are not present.
   - LIVE schema has been applied by scripts rather than EF `Update-Database`. Do not run `Update-Database` against LIVE: it would try to re-apply every migration since August. Use the §7 step 3 script.
+- **G-7 and C-12 (about 13:30 IST):** after being shown the C-11 / D-2 and C-12 details, the requester confirmed both as ITSM business owner in a chat form. No name, role or signature was received with it. Recorded in `docs/INDEX.md`. It is still a chat confirmation; whether it is enough for LIVE is for the release owner.
 - **G-9, G-11 and G-12** stay open. A read-only query authorisation is not a deployment authorisation.
 
 ### Assessment

@@ -197,6 +197,8 @@ registered" — is the authority for those counts. That series is distinct from 
 
 All of this matches HEAD and the AnmolDristiDev settings read on 2026-12-23: IR Manager off and IT Head off; SR on and on; CR off and on; active IT Head AHO540. The one exception is the CR half of item 3, which is conflict C-12 above.
 
+**Additive owner-confirmation record (2026-12-23, about 13:30 IST, chat).** After the requester was shown the C-12 and C-11 / D-2 details, the requester selected, in a chat form, to confirm both as ITSM business owner: C-12 (the IT HOD may raise a Change Request, approved by the IT HOD's Reporting Manager, with no Company IT Team membership, refused when that manager is missing, inactive or in another company) and C-11 / D-2 (the branch routing layer as a partial reversal of Phase E R-1/R-2). The form offered a field for the requester's name and role; its content was **not received**, so **no name, role, signature or document reference is on this record**. This is a chat confirmation recorded as received. It does not replace the earlier entries, which are kept, and it does not decide whether the requester is the ITSM business owner of record or whether the confirmation is enough for LIVE: that is for the release owner. It authorises no deployment; G-5, G-6, G-9, G-11 and G-12 of `docs/itsm_branch_routing_layer_commit_and_golive_readiness_20261223.md` §6 stay open. Still open on C-12: the signature/role question as for D-2.
+
 These answers point T-1 in `docs/itsm_branch_routing_layer_commit_and_golive_readiness_20261223.md` §4 toward aligning the ApprovalSeeding tests to HEAD plus QUEUE-1. The tests have not been changed. This record does not authorise a code change or a deployment.
 
 ### C-1 detail — the two terminal procedure pairs
