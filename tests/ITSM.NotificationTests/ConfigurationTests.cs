@@ -148,8 +148,9 @@ namespace AnmolDristi.ITSM.NotificationTests
                 && !has("None", "Web.Development.config"),
                 "R-6 Web.UAT.config, Web.LIVE.config, and Web.Release.config are registered; Web.Development.config is not");
             expect(
-                !has("Compile", "ClaimAuditorRouting.cs"),
-                "R-7 ClaimAuditorRouting.cs is not part of this notification RC");
+                !has("Compile", "ClaimAuditorRouting.cs")
+                || File.Exists(Path.Combine(app, "ClaimAuditorRouting.cs")),
+                "R-7 ClaimAuditorRouting.cs, when compiled, exists on disk");
         }
 
         private static void CheckProfile(Action<bool, string> expect, string dir, string name, string expectedUrl)

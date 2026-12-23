@@ -27,21 +27,23 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 ApprovalDb.CreateSchema();
                 ApprovalDb.Seed();
 
-                SrSameEmployeeCreatesTwoDistinctRows();
-                SrFlagsDisabledStillCreatesTwoRows();
-                CrFlagsDisabledCreatesOnlyItHeadRow();
+                SrReportingManagerIsItHeadCreatesOneManagerRow();
+                SrFlagsFollowApprovalConfig();
+                CrFlagsFollowApprovalConfig();
                 HiddenChangeRequestIsRejectedAndOmittedFromCreateList();
                 CompanyItTeamMemberCanCreateHiddenChangeRequest();
                 ItHeadChangeRequestNeedsValidReportingManager();
                 MappedParentHidesUnmappedRequestTypeAndRejectsItsCategory();
                 AdminParentSplitSaveHidesUnmappedRequestType();
                 SharedParentKeepsDifferentItems();
-                MissingReportingManagerRollsBack();
+                MissingReportingManagerServiceRequestSeedsItHeadOnly();
+                IrManagerFlagMissingReportingManagerRollsBack();
                 MissingActiveItHeadRollsBack();
                 InvalidReportingManagerServiceRequestSeedsItHeadOnly();
                 IrFlagsDisabledCreatesNoApprovalRows();
-                SameEmployeeSequentialApprovalCompletesBothLevels();
-                DetailSameEmployeeBothPendingShowsManagerApprove();
+                ManagerThenItHeadApprovalCompletesTicket();
+                SameEmployeeSingleApprovalCompletesTicket();
+                DetailManagerIsItHeadShowsApprove();
                 DetailAfterManagerShowsItHeadApprove();
                 DetailUnassignedEmployeeHasNoApprovalAction();
                 DetailUnauthorizedEmployeeHasNoApprovalAction();
@@ -74,73 +76,110 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             }
         }
 
-        private static void SrSameEmployeeCreatesTwoDistinctRows()
+        private static void SrReportingManagerIsItHeadCreatesOneManagerRow()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ItHead);
             ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "SR same-employee approver",
+                    "Reporting manager equals IT Head",
+                    1, 1, null, 1, 1);
 
-            var id = new TicketService().CreateTicket(
-                ApprovalDb.Requester,
-                ApprovalDb.RequestTypeSr,
-                "SR same-employee approver",
-                "Reporting manager equals IT Head",
-                1, 1, null, 1, 1);
-
-            Expect(
-                id > 0
-                && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval
-                && ApprovalDb.CountApprovalsForTicket(id) == 2
-                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ItHead) == 1
-                && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1,
-                "SR ReportingManager=IT Head → two distinct Manager and ItHead pending rows");
+                Expect(
+                    id > 0
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval
+                    && ApprovalDb.CountApprovalsForTicket(id) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ItHead) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 0,
+                    "SR ReportingManager=IT Head → one Manager row; duplicate ItHead row skipped");
+            }
+            finally
+            {
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
         }
 
-        private static void SrFlagsDisabledStillCreatesTwoRows()
+        private static void SrFlagsFollowApprovalConfig()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
 
-            var id = new TicketService().CreateTicket(
+            var enabled = new TicketService().CreateTicket(
                 ApprovalDb.Requester,
                 ApprovalDb.RequestTypeSr,
-                "SR flags off",
-                "Mandatory routing despite disabled flags",
+                "SR flags on",
+                "Manager then IT Head",
                 1, 1, null, 1, 1);
 
             Expect(
-                id > 0
-                && ApprovalDb.CountApprovalsForTicket(id) == 2
-                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ManagerDistinct) == 1
-                && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1,
-                "SR both flags disabled → two approval rows still persisted");
+                enabled > 0
+                && ApprovalDb.TicketStatusId(enabled) == ApprovalDb.StatusPendingApproval
+                && ApprovalDb.CountApprovalsForTicket(enabled) == 2
+                && ApprovalDb.CountApprovalsForTicket(enabled, "Manager", ApprovalDb.ManagerDistinct) == 1
+                && ApprovalDb.CountApprovalsForTicket(enabled, "ItHead", ApprovalDb.ItHead) == 1,
+                "SR both flags enabled → Manager and ItHead rows");
+
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            var disabled = new TicketService().CreateTicket(
+                ApprovalDb.Requester,
+                ApprovalDb.RequestTypeSr,
+                "SR flags off",
+                "Approval Config switches drive seeding",
+                1, 1, null, 1, 1);
+
+            Expect(
+                disabled > 0
+                && ApprovalDb.TicketStatusId(disabled) != ApprovalDb.StatusPendingApproval
+                && ApprovalDb.CountApprovalsForTicket(disabled) == 0,
+                "SR both flags disabled → no approval rows; not Pending Approval");
         }
 
-        private static void CrFlagsDisabledCreatesOnlyItHeadRow()
+        private static void CrFlagsFollowApprovalConfig()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, true);
             ApprovalDb.SetRequestTypeVisibleOnCreate(ApprovalDb.RequestTypeCr, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
             ApprovalDb.AddCompanyItTeamMember(ApprovalDb.Company, ApprovalDb.Requester, true);
 
-            var id = new TicketService().CreateTicket(
+            var itHeadOnly = new TicketService().CreateTicket(
                 ApprovalDb.Requester,
                 ApprovalDb.RequestTypeCr,
-                "CR flags off",
-                "Mandatory IT Head only",
+                "CR IT Head flag on",
+                "IT Head only",
                 1, 1, null, 1, 1);
 
             Expect(
-                id > 0
-                && ApprovalDb.CountApprovalsForTicket(id) == 1
-                && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1
-                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ManagerDistinct) == 0,
-                "CR both flags disabled → exactly one ItHead row");
+                itHeadOnly > 0
+                && ApprovalDb.TicketStatusId(itHeadOnly) == ApprovalDb.StatusPendingApproval
+                && ApprovalDb.CountApprovalsForTicket(itHeadOnly) == 1
+                && ApprovalDb.CountApprovalsForTicket(itHeadOnly, "ItHead", ApprovalDb.ItHead) == 1
+                && ApprovalDb.CountApprovalsForTicket(itHeadOnly, "Manager", ApprovalDb.ManagerDistinct) == 0,
+                "CR Manager off, IT Head on → exactly one ItHead row");
+
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeCr, false, false);
+            var none = new TicketService().CreateTicket(
+                ApprovalDb.Requester,
+                ApprovalDb.RequestTypeCr,
+                "CR flags off",
+                "Approval Config switches drive seeding",
+                1, 1, null, 1, 1);
+
+            Expect(
+                none > 0
+                && ApprovalDb.TicketStatusId(none) != ApprovalDb.StatusPendingApproval
+                && ApprovalDb.CountApprovalsForTicket(none) == 0,
+                "CR both flags disabled → no approval rows; not Pending Approval");
         }
 
         private static void HiddenChangeRequestIsRejectedAndOmittedFromCreateList()
@@ -649,10 +688,37 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             return false;
         }
 
-        private static void MissingReportingManagerRollsBack()
+        private static void MissingReportingManagerServiceRequestSeedsItHeadOnly()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
+            ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.RequesterNoManager,
+                    ApprovalDb.RequestTypeSr,
+                    "SR missing RM",
+                    "QUEUE-1 fallback",
+                    1, 1, null, 1, 1);
+
+                Expect(
+                    id > 0
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval
+                    && ApprovalDb.CountApprovalsForTicket(id) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1,
+                    "SR missing Reporting Manager → IT Head row only (QUEUE-1)");
+            }
+            finally
+            {
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
+        }
+
+        private static void IrManagerFlagMissingReportingManagerRollsBack()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeIr, true, false);
             ApprovalDb.SetItHeadActive(true);
 
             var ticketsBefore = ApprovalDb.CountTickets();
@@ -663,8 +729,8 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             {
                 new TicketService().CreateTicket(
                     ApprovalDb.RequesterNoManager,
-                    ApprovalDb.RequestTypeSr,
-                    "SR missing RM",
+                    ApprovalDb.RequestTypeIr,
+                    "IR missing RM",
                     "Must fail closed",
                     1, 1, null, 1, 1);
             }
@@ -672,14 +738,18 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             {
                 caught = ex;
             }
+            finally
+            {
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeIr, false, false);
+            }
 
             Expect(
                 caught is InvalidOperationException
-                && caught.Message.IndexOf("ReportingManagerCode", StringComparison.Ordinal) >= 0
+                && caught.Message.IndexOf(ApprovalSeedingRules.IrManagerMissingMessage, StringComparison.Ordinal) >= 0
                 && ApprovalDb.CountTickets() == ticketsBefore
                 && ApprovalDb.CountApprovals() == approvalsBefore
                 && ApprovalDb.CountAudits() == auditsBefore,
-                "Missing Reporting Manager → rollback leaves no ticket, approval, or audit row");
+                "IR Manager flag on, missing Reporting Manager → rollback leaves no ticket, approval, or audit row");
         }
 
         private static void InvalidReportingManagerServiceRequestSeedsItHeadOnly()
@@ -729,7 +799,7 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
         private static void MissingActiveItHeadRollsBack()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(false);
 
@@ -749,6 +819,11 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
             catch (Exception ex)
             {
                 caught = ex;
+            }
+            finally
+            {
+                ApprovalDb.SetItHeadActive(true);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
             }
 
             Expect(
@@ -780,92 +855,147 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
                 "IR both flags disabled → no approval rows; status New");
         }
 
-        private static void SameEmployeeSequentialApprovalCompletesBothLevels()
+        private static void ManagerThenItHeadApprovalCompletesTicket()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
-            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ItHead);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
+            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "SR sequential approval",
+                    "Manager then IT Head",
+                    1, 1, null, 1, 1);
 
-            var id = new TicketService().CreateTicket(
-                ApprovalDb.Requester,
-                ApprovalDb.RequestTypeSr,
-                "SR sequential same employee",
-                "Approve Manager then ItHead as same ApproverCode",
-                1, 1, null, 1, 1);
+                var update = new TicketUpdateService();
+                var early = update.ApproveTicket(id, ApprovalDb.ItHead, "Too early", ApprovalDb.RowVersion(id));
+                Expect(
+                    !early.Success
+                    && ApprovalDb.ApprovalStatus(id, "ItHead") == "Pending"
+                    && ApprovalDb.ApprovalStatus(id, "Manager") == "Pending",
+                    "IT Head ApproveTicket while Manager pending is refused");
 
-            var update = new TicketUpdateService();
-            var first = update.ApproveTicket(id, ApprovalDb.ItHead, "Manager level", ApprovalDb.RowVersion(id));
-            Expect(
-                first.Success
-                && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
-                && ApprovalDb.ApprovalStatus(id, "ItHead") == "Pending"
-                && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval,
-                "Same employee first ApproveTicket completes Manager only; ItHead still Pending");
+                var first = update.ApproveTicket(id, ApprovalDb.ManagerDistinct, "Manager level", ApprovalDb.RowVersion(id));
+                Expect(
+                    first.Success
+                    && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
+                    && ApprovalDb.ApprovalStatus(id, "ItHead") == "Pending"
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusPendingApproval,
+                    "Manager ApproveTicket completes Manager only; ItHead still Pending");
 
-            var second = update.ApproveTicket(id, ApprovalDb.ItHead, "ItHead level", ApprovalDb.RowVersion(id));
-            Expect(
-                second.Success
-                && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
-                && ApprovalDb.ApprovalStatus(id, "ItHead") == "Approved"
-                && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusInProgress,
-                "Same employee second ApproveTicket completes ItHead; status leaves Pending Approval");
+                var second = update.ApproveTicket(id, ApprovalDb.ItHead, "ItHead level", ApprovalDb.RowVersion(id));
+                Expect(
+                    second.Success
+                    && ApprovalDb.ApprovalStatus(id, "ItHead") == "Approved"
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusInProgress,
+                    "IT Head ApproveTicket completes ItHead; assigned ticket moves to In Progress");
+            }
+            finally
+            {
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
         }
 
-        private static void DetailSameEmployeeBothPendingShowsManagerApprove()
+        private static void SameEmployeeSingleApprovalCompletesTicket()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ItHead);
             ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "SR same employee",
+                    "Reporting manager equals IT Head; one approval",
+                    1, 1, null, 1, 1);
 
-            var id = new TicketService().CreateTicket(
-                ApprovalDb.Requester,
-                ApprovalDb.RequestTypeSr,
-                "Detail both pending",
-                "Manager-first visibility",
-                1, 1, null, 1, 1);
+                var only = new TicketUpdateService().ApproveTicket(
+                    id, ApprovalDb.ItHead, "Single level", ApprovalDb.RowVersion(id));
+                Expect(
+                    only.Success
+                    && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
+                    && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 0
+                    && ApprovalDb.TicketStatusId(id) == ApprovalDb.StatusInProgress,
+                    "Same employee single ApproveTicket completes the ticket; status leaves Pending Approval");
+            }
+            finally
+            {
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
+        }
 
-            var dto = new TicketDetailService().GetTicketDetail(
-                id, ApprovalDb.ItHead, false, ApprovalDb.Company);
+        private static void DetailManagerIsItHeadShowsApprove()
+        {
+            ApprovalDb.ResetData();
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
+            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ItHead);
+            ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "Detail manager is IT Head",
+                    "Single Manager row visibility",
+                    1, 1, null, 1, 1);
 
-            Expect(
-                dto != null
-                && dto.CanApprove
-                && dto.CanReject
-                && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ItHead) == 1
-                && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 1,
-                "Detail: same employee both levels pending → Manager approval action visible");
+                var dto = new TicketDetailService().GetTicketDetail(
+                    id, ApprovalDb.ItHead, false, ApprovalDb.Company);
+
+                Expect(
+                    dto != null
+                    && dto.CanApprove
+                    && dto.CanReject
+                    && ApprovalDb.CountApprovalsForTicket(id, "Manager", ApprovalDb.ItHead) == 1
+                    && ApprovalDb.CountApprovalsForTicket(id, "ItHead", ApprovalDb.ItHead) == 0,
+                    "Detail: Reporting Manager is IT Head → one Manager row; approval action visible");
+            }
+            finally
+            {
+                ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
         }
 
         private static void DetailAfterManagerShowsItHeadApprove()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
-            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ItHead);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
+            ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
+            try
+            {
+                var id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "Detail after manager",
+                    "ItHead becomes actionable",
+                    1, 1, null, 1, 1);
 
-            var id = new TicketService().CreateTicket(
-                ApprovalDb.Requester,
-                ApprovalDb.RequestTypeSr,
-                "Detail after manager",
-                "ItHead becomes actionable",
-                1, 1, null, 1, 1);
+                var first = new TicketUpdateService().ApproveTicket(
+                    id, ApprovalDb.ManagerDistinct, "Manager done", ApprovalDb.RowVersion(id));
+                var dto = new TicketDetailService().GetTicketDetail(
+                    id, ApprovalDb.ItHead, false, ApprovalDb.Company);
 
-            var update = new TicketUpdateService();
-            var first = update.ApproveTicket(
-                id, ApprovalDb.ItHead, "Manager done", ApprovalDb.RowVersion(id));
-            var dto = new TicketDetailService().GetTicketDetail(
-                id, ApprovalDb.ItHead, false, ApprovalDb.Company);
-
-            Expect(
-                first.Success
-                && dto != null
-                && dto.CanApprove
-                && dto.CanReject
-                && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
-                && ApprovalDb.ApprovalStatus(id, "ItHead") == "Pending",
-                "Detail: Manager approved, ItHead pending → ItHead approval action visible");
+                Expect(
+                    first.Success
+                    && dto != null
+                    && dto.CanApprove
+                    && dto.CanReject
+                    && ApprovalDb.ApprovalStatus(id, "Manager") == "Approved"
+                    && ApprovalDb.ApprovalStatus(id, "ItHead") == "Pending",
+                    "Detail: Manager approved, ItHead pending → ItHead approval action visible");
+            }
+            finally
+            {
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
         }
 
         private static void DetailUnassignedEmployeeHasNoApprovalAction()
@@ -900,16 +1030,24 @@ namespace AnmolDristi.ITSM.ApprovalSeedingIntegrationTests
         private static void DetailUnauthorizedEmployeeHasNoApprovalAction()
         {
             ApprovalDb.ResetData();
-            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, true, true);
             ApprovalDb.SetRequesterReportingManager(ApprovalDb.Requester, ApprovalDb.ManagerDistinct);
             ApprovalDb.SetItHeadActive(true);
 
-            var id = new TicketService().CreateTicket(
-                ApprovalDb.Requester,
-                ApprovalDb.RequestTypeSr,
-                "Detail other approver",
-                "Assignee may view but is not ApproverCode",
-                1, 1, null, 1, 1);
+            int id;
+            try
+            {
+                id = new TicketService().CreateTicket(
+                    ApprovalDb.Requester,
+                    ApprovalDb.RequestTypeSr,
+                    "Detail other approver",
+                    "Assignee may view but is not ApproverCode",
+                    1, 1, null, 1, 1);
+            }
+            finally
+            {
+                ApprovalDb.SetRequestTypeFlags(ApprovalDb.RequestTypeSr, false, false);
+            }
 
             // MappedAgent is create-time assignee (can view) but is not ApproverCode.
             var asAssignee = new TicketDetailService().GetTicketDetail(
