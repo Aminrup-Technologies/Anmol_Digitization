@@ -7,6 +7,11 @@
 //       list is limited to the admin's own company, and the service refuses
 //       any employee outside it.
 // All dynamic text is HTML-encoded before it is written to the literal.
+// When: 2026-12-21 (branch routing layer, Phase 5)
+// What: Service branch selector (shown when the company has enrolled
+//       branches; the default simulates the Create Ticket pre-selection), a
+//       Scope column in the trace, and the routing order source and branch
+//       applicability in the summary.
 // ========================================================================
 
 using System;
@@ -44,6 +49,7 @@ namespace AnmolDristi.ITSM.UI
                 BindRequesters();
                 BindRequestTypes();
                 BindParentCategories(false);
+                BindServiceBranches();
             }
         }
 
@@ -97,7 +103,7 @@ namespace AnmolDristi.ITSM.UI
             int requestTypeId;
             int categoryId;
             int subCategoryId;
-            if (string.IsNullOrWhiteSpace(ddlRequester.SelectedValue))
+            if (string.IsNullOrWhiteSpace(pickRequester.SelectedCode))
             {
                 ShowMessage("Select the employee to simulate.", false);
                 return;
@@ -128,14 +134,24 @@ namespace AnmolDristi.ITSM.UI
                 itemId = parsedItem;
             }
 
+            int? serviceBranchId = null;
+            int parsedBranch;
+            if (pnlServiceBranch.Visible
+                && int.TryParse(ddlServiceBranch.SelectedValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsedBranch)
+                && parsedBranch > 0)
+            {
+                serviceBranchId = parsedBranch;
+            }
+
             var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
             var result = new RoutingDryRunService().Run(
                 companyId,
-                ddlRequester.SelectedValue,
+                pickRequester.SelectedCode,
                 requestTypeId,
                 categoryId,
                 subCategoryId,
-                itemId);
+                itemId,
+                serviceBranchId);
 
             litResult.Text = Render(result);
         }
@@ -144,9 +160,6 @@ namespace AnmolDristi.ITSM.UI
 
         private void BindRequesters()
         {
-            ddlRequester.Items.Clear();
-            ddlRequester.Items.Add(new ListItem("-- Select employee --", string.Empty));
-
             var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
             if (companyId <= 0)
             {
@@ -154,19 +167,24 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            foreach (var employee in new SupportGroupAdminService().ListCompanyActiveAgents(companyId))
+            // Default to the signed-in admin; the picker searches by name or code to change it.
+            pickRequester.SetSelectedCode(CurrentEmployeeCode);
+        }
+
+        private void BindServiceBranches()
+        {
+            ddlServiceBranch.Items.Clear();
+            ddlServiceBranch.Items.Add(new ListItem("Default: as Create Ticket pre-selects (home branch)", string.Empty));
+            var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
+            if (companyId > 0)
             {
-                ddlRequester.Items.Add(new ListItem(
-                    employee.EmployeeName + " (" + employee.EmployeeCode + ")",
-                    employee.EmployeeCode));
+                foreach (var branch in new RoutingDryRunService().ListServiceBranches(companyId))
+                {
+                    ddlServiceBranch.Items.Add(new ListItem(branch.Text, branch.Value));
+                }
             }
 
-            // Default to the signed-in admin.
-            var self = ddlRequester.Items.FindByValue(CurrentEmployeeCode);
-            if (self != null)
-            {
-                ddlRequester.SelectedValue = self.Value;
-            }
+            pnlServiceBranch.Visible = ddlServiceBranch.Items.Count > 1;
         }
 
         private void BindRequestTypes()
@@ -351,6 +369,7 @@ namespace AnmolDristi.ITSM.UI
                 case "Wins": return "<span class=\"label label-success\">Wins</span>";
                 case "Skipped": return "<span class=\"label label-warning\">Skipped</span>";
                 case "No mapping": return "<span class=\"label label-default\">No mapping</span>";
+                case "Switched off": return "<span class=\"label label-warning\">Switched off</span>";
                 default: return "<span class=\"label label-default\">" + H(state) + "</span>";
             }
         }
@@ -388,6 +407,13 @@ namespace AnmolDristi.ITSM.UI
             AppendRow(sb, "Parent Category", r.ParentCategoryName);
             AppendRow(sb, "Category", r.CategoryName);
             AppendRow(sb, "Sub-Category", string.IsNullOrEmpty(r.SubCategoryName) ? "(none)" : r.SubCategoryName);
+            AppendRow(sb, "Service branch", r.ServiceBranchText);
+            if (!string.IsNullOrEmpty(r.PolicySourceText))
+            {
+                AppendRow(sb, "Routing order", r.PolicySourceText);
+                AppendRow(sb, "Branch routing", r.BranchRoutingText);
+            }
+
             sb.Append("</tbody></table>");
 
             // A. Checks.
@@ -407,15 +433,17 @@ namespace AnmolDristi.ITSM.UI
             if (r.Levels.Count > 0)
             {
                 sb.Append("<h4>B. Routing trace</h4>");
-                sb.Append("<p class=\"text-muted\">First eligible match wins, top to bottom. "
-                    + "Any eligible agent beats every group; the company default group is the last resort.</p>");
+                sb.Append("<p class=\"text-muted\">First eligible match wins, top to bottom, in the routing order above. "
+                    + "The company default group is the last resort.</p>");
                 sb.Append("<table class=\"table table-bordered table-condensed\"><thead><tr>");
                 sb.Append("<th style=\"width:40px\">#</th><th style=\"width:130px\">Kind</th>"
+                    + "<th style=\"width:130px\">Scope</th>"
                     + "<th style=\"width:150px\">Level</th><th style=\"width:110px\">State</th><th>Result / why</th></tr></thead><tbody>");
                 foreach (var level in r.Levels)
                 {
                     sb.Append(level.State == "Wins" ? "<tr class=\"success\">" : "<tr>");
                     sb.Append("<td>").Append(level.Order).Append("</td><td>").Append(H(level.Kind))
+                        .Append("</td><td>").Append(H(level.Scope))
                         .Append("</td><td>").Append(H(level.Level)).Append("</td><td>")
                         .Append(StateLabel(level.State)).Append("</td><td>");
                     if (!string.IsNullOrEmpty(level.Result))

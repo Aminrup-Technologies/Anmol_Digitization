@@ -322,6 +322,41 @@ namespace AnmolDristi
                 ITSM_CompanyItTeam.Visible = PermissionHelper.CurrentUserHasPermission(
                     "ITSM.CategoryConfig.Manage");
             }
+
+            // Branch routing layer (O-5): Company Branches reuses
+            // ITSM.CategoryConfig.Manage, Routing Policy reuses
+            // ITSM.ApprovalConfig.Manage. Same gate pattern as above.
+            if (ITSM_CompanyBranches != null)
+            {
+                ITSM_CompanyBranches.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.CategoryConfig.Manage");
+            }
+
+            if (ITSM_RoutingPolicy != null)
+            {
+                ITSM_RoutingPolicy.Visible = PermissionHelper.CurrentUserHasPermission(
+                    "ITSM.ApprovalConfig.Manage");
+            }
+
+            // ITSM Admin Home lists every admin page; shown when the user holds
+            // any of the Manage keys those pages demand (same list the page checks).
+            var isItsmAdmin = AnmolDristi.ITSM.UI.ItsmAdminHome.AdminKeys
+                .Any(PermissionHelper.CurrentUserHasPermission);
+            if (ITSM_AdminHome != null)
+            {
+                ITSM_AdminHome.Visible = isItsmAdmin;
+            }
+
+            // Back button for pages opened from an Admin Home tile. The marker
+            // stays in the form action, so it survives the page's own postbacks.
+            if (lnkItsmAdminHome != null)
+            {
+                lnkItsmAdminHome.NavigateUrl = AnmolDristi.ITSM.UI.ItsmAdminHome.HomeUrl;
+                lnkItsmAdminHome.Visible = isItsmAdmin && string.Equals(
+                    Request.QueryString[AnmolDristi.ITSM.UI.ItsmAdminHome.FromQueryKey],
+                    AnmolDristi.ITSM.UI.ItsmAdminHome.FromQueryValue,
+                    StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         /// <summary>

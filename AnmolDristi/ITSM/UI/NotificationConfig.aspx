@@ -34,7 +34,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-building"></i> Company matrix</h3>
+                        <h3 id="itsm-notify-company"><i class="fa fa-building"></i> Company matrix</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -56,7 +56,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-list"></i> Request-type matrix</h3>
+                        <h3 id="itsm-notify-request-type"><i class="fa fa-list"></i> Request-type matrix</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">

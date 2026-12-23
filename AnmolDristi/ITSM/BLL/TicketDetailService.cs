@@ -62,6 +62,12 @@ namespace AnmolDristi.ITSM.BLL
         public bool CanComment { get; set; }
         public bool CanAddInternalNote { get; set; }
         public int BranchId { get; set; }
+
+        /// <summary>Tickets.ServiceBranchId (MST_Branch.Id); null = none.</summary>
+        public int? ServiceBranchId { get; set; }
+
+        /// <summary>MST_Branch.Branch_Description of ServiceBranchId; null = none.</summary>
+        public string ServiceBranchName { get; set; }
         public int CategoryId { get; set; }
         public int SubCategoryId { get; set; }
         public int? ItemId { get; set; }
@@ -241,6 +247,7 @@ namespace AnmolDristi.ITSM.BLL
                                CompanyId = t.CompanyId,
                                CompanyName = c != null ? c.Company_Description : null,
                                BranchId = t.BranchId,
+                               ServiceBranchId = t.ServiceBranchId,
                                CategoryId = t.CategoryId,
                                SubCategoryId = t.SubCategoryId,
                                ItemId = t.ItemId,
@@ -251,6 +258,16 @@ namespace AnmolDristi.ITSM.BLL
                 if (dto == null)
                 {
                     return null;
+                }
+
+                if (dto.ServiceBranchId.HasValue)
+                {
+                    var serviceBranchId = dto.ServiceBranchId.Value;
+                    var serviceBranchName = context.Branches.AsNoTracking()
+                        .Where(b => b.Id == serviceBranchId)
+                        .Select(b => b.Branch_Description)
+                        .FirstOrDefault();
+                    dto.ServiceBranchName = ServiceBranchLookupService.BranchName(serviceBranchName, serviceBranchId);
                 }
 
                 if (!ItsmTicketAccess.CanViewTicket(
@@ -298,12 +315,16 @@ namespace AnmolDristi.ITSM.BLL
 
                 var isUnassigned = string.IsNullOrWhiteSpace(dto.AssigneeCode) && !dto.IsTerminal;
                 // Phase E (2026-12-04): mapped-agent check is company-scoped
-                // (Ticket.CompanyId), not branch. A missing company is never a mapped agent.
+                // (Ticket.CompanyId). A missing company is never a mapped agent.
+                // 2026-12-21: it routes with the ticket's request type and
+                // service branch, never the home branch (BranchId).
                 var isMappedAgent = isUnassigned
                     && dto.CompanyId.HasValue
                     && DispatchService.IsMappedAgent(
                         context,
                         dto.CompanyId.Value,
+                        dto.RequestTypeId,
+                        dto.ServiceBranchId,
                         dto.CategoryId,
                         dto.SubCategoryId,
                         dto.ItemId,

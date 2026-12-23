@@ -39,7 +39,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3>Service calendars</h3>
+                        <h3 id="itsm-sla-calendars">Service calendars</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -87,7 +87,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3>Working hours</h3>
+                        <h3 id="itsm-sla-hours">Working hours</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -127,7 +127,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3>Holidays</h3>
+                        <h3 id="itsm-sla-holidays">Holidays</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -161,7 +161,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3>SLA policies</h3>
+                        <h3 id="itsm-sla-policies">SLA policies</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -234,7 +234,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3>Applicability rules</h3>
+                        <h3 id="itsm-sla-applicability">Applicability rules</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">

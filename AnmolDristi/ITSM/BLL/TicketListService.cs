@@ -46,6 +46,10 @@ namespace AnmolDristi.ITSM.BLL
         public string RequesterCode { get; set; }
         public string AssigneeCode { get; set; }
         public int BranchId { get; set; }
+
+        /// <summary>Tickets.ServiceBranchId (routing input); null = none.</summary>
+        public int? ServiceBranchId { get; set; }
+        public int RequestTypeId { get; set; }
         public int CategoryId { get; set; }
         public int SubCategoryId { get; set; }
         public int? ItemId { get; set; }
@@ -479,6 +483,12 @@ namespace AnmolDristi.ITSM.BLL
                 //       and no ticket.BranchId in resolution.
                 // Why:  Branch is retired from routing; an inactive or
                 //       cross-company agent must not see tickets as "mine".
+                // When: 2026-12-21 (branch routing layer)
+                // What: Resolution routes each ticket with its request type and
+                //       service branch over the company's agent and group
+                //       mappings and routing policy, loaded once.
+                // Why:  The queue must name the agent routing would assign; a
+                //       branch-scoped mapping only counts for its branch.
                 var mappings = DispatchService.LoadCompanyIndividuals(context, companyId);
                 if (!mappings.Any(m => string.Equals(
                         m.SupportAgentCode, actorCode, StringComparison.OrdinalIgnoreCase)))
@@ -486,14 +496,20 @@ namespace AnmolDristi.ITSM.BLL
                     return new List<TicketListItemDto>();
                 }
 
+                var groups = DispatchService.LoadCompanyGroups(context, companyId);
+                var routing = DispatchService.LoadRoutingConfiguration(context, companyId);
                 var candidates = BuildQueueQuery(context, filter, companyId).ToList();
 
                 return candidates
                     .Where(row =>
                     {
-                        var resolved = DispatchService.ResolveFromMappings(
+                        var resolved = DispatchService.ResolveMappedAgentFromRows(
                             mappings,
+                            groups,
+                            routing,
                             companyId,
+                            row.RequestTypeId,
+                            row.ServiceBranchId,
                             row.CategoryId,
                             row.SubCategoryId,
                             row.ItemId);
@@ -781,6 +797,8 @@ namespace AnmolDristi.ITSM.BLL
                 RequesterCode = t.RequesterCode,
                 AssigneeCode = t.AssigneeCode,
                 BranchId = t.BranchId,
+                ServiceBranchId = t.ServiceBranchId,
+                RequestTypeId = t.RequestTypeId,
                 CategoryId = t.CategoryId,
                 SubCategoryId = t.SubCategoryId,
                 ItemId = t.ItemId,

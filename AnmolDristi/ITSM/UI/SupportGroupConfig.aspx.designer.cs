@@ -22,6 +22,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.CheckBox chkMemberActive;
         protected global::System.Web.UI.WebControls.Button btnSaveMember;
         protected global::System.Web.UI.WebControls.GridView gvMembers;
+        protected global::System.Web.UI.WebControls.DropDownList ddlMappingBranch;
         protected global::System.Web.UI.WebControls.DropDownList ddlParentCategory;
         protected global::System.Web.UI.WebControls.DropDownList ddlCategory;
         protected global::System.Web.UI.WebControls.DropDownList ddlItem;

@@ -23,8 +23,10 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int CompanyId { get; set; }
 
         /// <summary>
-        /// RETIRED from routing (Phase E). Nullable; historical rows keep their
-        /// value.
+        /// Mapping scope. Null = company-wide. A value = this branch only,
+        /// used by the branch routing steps (2026-12-21). Phase E retired the
+        /// column from routing on 2026-12-04; the branch layer gives it this
+        /// new meaning.
         /// </summary>
         public int? BranchId { get; set; }
 

@@ -13,6 +13,12 @@ namespace AnmolDristi.ITSM.UI
     {
         protected global::System.Web.UI.WebControls.Label lblMessage;
 
+        protected global::System.Web.UI.WebControls.Panel pnlServiceBranch;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlServiceBranch;
+
+        protected global::System.Web.UI.WebControls.RequiredFieldValidator rfvServiceBranch;
+
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl requestTypeCards;
 
         protected global::System.Web.UI.WebControls.HiddenField hfSelectedRequestTypeId;

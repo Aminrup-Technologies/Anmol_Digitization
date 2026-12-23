@@ -34,7 +34,7 @@
                 <!-- Request Type Approval Flags -->
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-list"></i> Request Type Approval Policy</h3>
+                        <h3 id="itsm-approval-policy"><i class="fa fa-list"></i> Request Type Approval Policy</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -71,7 +71,7 @@
                 <!-- IT Head Approver Configuration -->
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-user-secret"></i> IT Head Approver</h3>
+                        <h3 id="itsm-it-head"><i class="fa fa-user-secret"></i> IT Head Approver</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">

@@ -13,6 +13,12 @@
 // stages: (1) requester, (2) request type / gate / availability, then the
 // caller's priority calculation, then (3) routing, approvals, status.
 // Each phase is a no-op once the plan is blocked; the first block wins.
+// When: 2026-12-21 (branch routing layer)
+// What: Phase 1 also validates the service branch (PlanServiceBranch): with
+//       no enrolled branch it is null; otherwise it must be one of the
+//       company's active enrolled branches. Phase 3 routes with the request
+//       type, the Parent Category and the service branch.
+// Why:  docs/itsm_branch_routing_layer_design.md §3.1–§3.3 (O-1, O-8).
 // ========================================================================
 
 using System;
@@ -64,7 +70,13 @@ namespace AnmolDristi.ITSM.BLL
 
         public int? ResolvedPlantId { get; set; }
 
+        /// <summary>MST_Branch.Id for Tickets.ServiceBranchId; null = none.</summary>
+        public int? ServiceBranchId { get; set; }
+
         public RequestType RequestType { get; set; }
+
+        /// <summary>The routing context the dispatch was evaluated with.</summary>
+        public RoutingContext Routing { get; set; }
 
         public DispatchTrace Dispatch { get; set; }
 
@@ -121,6 +133,7 @@ namespace AnmolDristi.ITSM.BLL
         public static TicketCreationPlan Plan(
             ItsmDbContext context,
             string requesterCode,
+            int? serviceBranchId,
             int requestTypeId,
             int categoryId,
             int subCategoryId,
@@ -128,6 +141,7 @@ namespace AnmolDristi.ITSM.BLL
             bool diagnostic)
         {
             var plan = BeginPlan(context, requesterCode);
+            PlanServiceBranch(context, plan, serviceBranchId, false);
             PlanRequestType(context, plan, requestTypeId, categoryId, subCategoryId, itemId);
             PlanDestinationAndApprovals(context, plan, categoryId, subCategoryId, itemId, diagnostic);
             return plan;
@@ -187,6 +201,58 @@ namespace AnmolDristi.ITSM.BLL
                 TicketCreationPlanStep.Pass,
                 "Active employee of company " + requester.CompanyId.Value + " with a resolvable branch.");
             return plan;
+        }
+
+        /// <summary>
+        /// Validates the service branch against the company's active enrolled
+        /// branches (<see cref="ServiceBranchRules.ValidateChoice"/>). With
+        /// none enrolled the branch is null and no step is added, so the plan
+        /// is unchanged for such a company (O-8). With
+        /// <paramref name="preselectWhenMissing"/> a missing choice takes the
+        /// Create Ticket pre-selection (the home branch when enrolled); the
+        /// read-only dry run uses this until it has its own selector.
+        /// </summary>
+        public static void PlanServiceBranch(
+            ItsmDbContext context,
+            TicketCreationPlan plan,
+            int? chosenServiceBranchId,
+            bool preselectWhenMissing)
+        {
+            if (plan.IsBlocked)
+            {
+                return;
+            }
+
+            var enrolled = ServiceBranchData.LoadEnrolledBranchIds(
+                context, plan.Requester.CompanyId.Value);
+            if (!ServiceBranchRules.IsOffered(enrolled))
+            {
+                plan.ServiceBranchId = null;
+                return;
+            }
+
+            var preselected = false;
+            if (!chosenServiceBranchId.HasValue && preselectWhenMissing)
+            {
+                chosenServiceBranchId = ServiceBranchRules.DefaultServiceBranch(plan.ResolvedBranchId, enrolled);
+                preselected = chosenServiceBranchId.HasValue;
+            }
+
+            var choice = ServiceBranchRules.ValidateChoice(chosenServiceBranchId, enrolled);
+            if (!choice.IsValid)
+            {
+                plan.Block("Service branch", choice.Error);
+                return;
+            }
+
+            plan.ServiceBranchId = choice.ServiceBranchId;
+            plan.AddStep(
+                "Service branch",
+                TicketCreationPlanStep.Pass,
+                ServiceBranchData.BranchText(context, choice.ServiceBranchId)
+                + (preselected
+                    ? " (the requester's home branch, pre-selected on Create Ticket)."
+                    : " is an enrolled branch of the company."));
         }
 
         // ── Phase 2: request type, CR gate, taxonomy availability ─────────
@@ -293,17 +359,28 @@ namespace AnmolDristi.ITSM.BLL
             var requester = plan.Requester;
             var requestType = plan.RequestType;
 
-            // Phase E company-wide dispatch — branch is NOT a routing input.
+            // Routed dispatch: the request type's policy, the Parent
+            // Category's branch applicability and the service branch (null
+            // when none is enrolled, so only company-wide steps match).
+            // The home branch (ResolvedBranchId) is not a routing input.
             // An unroutable result blocks here, before the ticket number is
             // generated and before any SaveChanges, so no ticket, number,
             // approval or audit row is written.
+            var routing = DispatchService.LoadRoutingContext(
+                context,
+                requester.CompanyId.Value,
+                requestType.Id,
+                categoryId,
+                plan.ServiceBranchId);
+            plan.Routing = routing;
             var trace = DispatchService.ExplainDispatch(
                 context,
                 requester.CompanyId.Value,
                 categoryId,
                 subCategoryId,
                 itemId,
-                diagnostic);
+                diagnostic,
+                routing);
             plan.Dispatch = trace;
             if (!trace.Outcome.IsRoutable)
             {

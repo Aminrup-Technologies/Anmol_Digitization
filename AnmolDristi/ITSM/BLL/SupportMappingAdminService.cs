@@ -17,6 +17,14 @@
 // Why:  Owner-confirmed company-wide routing (R-2, R-3). Branch defaults are
 //       retired; the company default is a Support Group, not an agent.
 //       Language level: C# 5 compatible.
+// When: 2026-12-21
+// What: Branch routing layer. A mapping is company-wide (BranchId null) or
+//       for one enrolled, active service branch. A branch mapping names an
+//       agent whose home branch is that branch (O-3), checked on Add and
+//       whenever a row is saved active. Duplicate checks compare BranchId as
+//       part of the node, matching the company-wide and _Branch unique
+//       indexes of ITSM_BranchRoutingLayer_Schema_20261221.sql.
+// Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2.
 // ========================================================================
 
 using System;
@@ -56,6 +64,12 @@ namespace AnmolDristi.ITSM.BLL
         public bool IsActive { get; set; }
 
         public string Scope { get; set; }
+
+        /// <summary>Service branch (MST_Branch.Id); null = company-wide.</summary>
+        public int? BranchId { get; set; }
+
+        /// <summary>"Company-wide" or the branch name.</summary>
+        public string BranchName { get; set; }
 
         public int? CategorySort { get; set; }
 
@@ -105,6 +119,9 @@ namespace AnmolDristi.ITSM.BLL
 
         public List<MappingChoiceDto> SubCategories { get; set; }
 
+        /// <summary>Enrolled, active service branches; empty = company-wide only.</summary>
+        public List<ServiceBranchOptionDto> Branches { get; set; }
+
         public SupportMappingPageDto()
         {
             Rows = new List<SupportMappingRowDto>();
@@ -112,6 +129,7 @@ namespace AnmolDristi.ITSM.BLL
             Parents = new List<MappingChoiceDto>();
             Categories = new List<MappingChoiceDto>();
             SubCategories = new List<MappingChoiceDto>();
+            Branches = new List<ServiceBranchOptionDto>();
         }
     }
 
@@ -125,7 +143,13 @@ namespace AnmolDristi.ITSM.BLL
             "Your account has no company, so support agent mappings cannot be changed.";
 
         private const string DuplicateNodeMessage =
-            "An active mapping already exists for this company and catalog selection.";
+            "An active mapping already exists for this company, scope and catalog selection.";
+
+        internal const string BranchNotEnrolledMessage =
+            "Choose Company-wide or a service branch enrolled for your company on the Company Branches page.";
+
+        internal const string AgentNotInBranchMessage =
+            "A branch mapping must name an agent based in that branch. Choose an agent of that branch, or map the agent company-wide.";
 
         public SupportMappingPageDto GetForCompany(string actorCode)
         {
@@ -229,12 +253,16 @@ namespace AnmolDristi.ITSM.BLL
                         ItemSort = item.SortOrder,
                         AgentCode = agent.EmployeeCode,
                         AgentName = agent.EmployeeName,
-                        IsActive = mapping.IsActive
+                        IsActive = mapping.IsActive,
+                        BranchId = mapping.BranchId
                     }).ToList();
 
+                page.Branches = ServiceBranchLookupService.ListEnrolled(context, companyId);
+                var branchNames = LoadBranchNames(context, rows.Select(r => r.BranchId));
                 foreach (var row in rows)
                 {
                     row.Scope = ScopeName(row);
+                    row.BranchName = BranchScopeName(row.BranchId, branchNames);
                 }
 
                 page.Rows = rows
@@ -251,15 +279,17 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
-        /// Adds (or reactivates) the company mapping for one taxonomy node.
-        /// A parent category is required; there is no branch-default entry.
+        /// Adds (or reactivates) the mapping for one taxonomy node, company-wide
+        /// (branchId null) or for one enrolled service branch. A parent
+        /// category is required; there is no branch-default entry.
         /// </summary>
         public CatalogSaveResult Add(
             string actorCode,
             int? categoryId,
             int? subCategoryId,
             int? itemId,
-            string agentCode)
+            string agentCode,
+            int? branchId = null)
         {
             string error;
             var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
@@ -271,6 +301,7 @@ namespace AnmolDristi.ITSM.BLL
             categoryId = NullIfEmpty(categoryId);
             subCategoryId = NullIfEmpty(subCategoryId);
             itemId = NullIfEmpty(itemId);
+            branchId = NullIfEmpty(branchId);
 
             using (var context = new ItsmDbContext())
             {
@@ -284,10 +315,15 @@ namespace AnmolDristi.ITSM.BLL
                     return CatalogSaveResult.Fail(error);
                 }
 
+                if (!TryBranchScope(context, companyId, branchId, agentCode, out error))
+                {
+                    return CatalogSaveResult.Fail(error);
+                }
+
                 var nodeRows = context.SupportMappings
                     .Where(row => row.CompanyId == companyId && !row.IsBranchDefault)
                     .ToList()
-                    .Where(row => SameNode(row, categoryId, subCategoryId, itemId))
+                    .Where(row => SameNode(row, branchId, categoryId, subCategoryId, itemId))
                     .ToList();
                 if (nodeRows.Any(row => row.IsActive))
                 {
@@ -310,7 +346,7 @@ namespace AnmolDristi.ITSM.BLL
                 context.SupportMappings.Add(new SupportMapping
                 {
                     CompanyId = companyId,
-                    BranchId = null,
+                    BranchId = branchId,
                     CategoryId = categoryId,
                     SubCategoryId = subCategoryId,
                     ItemId = itemId,
@@ -365,6 +401,11 @@ namespace AnmolDristi.ITSM.BLL
                     }
                 }
 
+                if (isActive && !TryBranchScope(context, companyId, row.BranchId, agentCode, out error))
+                {
+                    return CatalogSaveResult.Fail(error);
+                }
+
                 if (isActive)
                 {
                     var duplicate = context.SupportMappings
@@ -373,7 +414,7 @@ namespace AnmolDristi.ITSM.BLL
                             && item.IsActive
                             && !item.IsBranchDefault)
                         .ToList()
-                        .Any(item => SameNode(item, row.CategoryId, row.SubCategoryId, row.ItemId));
+                        .Any(item => SameNode(item, row.BranchId, row.CategoryId, row.SubCategoryId, row.ItemId));
                     if (duplicate)
                     {
                         return CatalogSaveResult.Fail(DuplicateNodeMessage);
@@ -495,13 +536,85 @@ namespace AnmolDristi.ITSM.BLL
             return true;
         }
 
+        /// <summary>
+        /// Company-wide always passes. A branch must be enrolled and active
+        /// for the company, and the agent's home branch must be that branch.
+        /// </summary>
+        internal static bool TryBranchScope(
+            ItsmDbContext context,
+            int companyId,
+            int? branchId,
+            string agentCode,
+            out string error)
+        {
+            error = null;
+            if (!branchId.HasValue)
+            {
+                return true;
+            }
+
+            if (!ServiceBranchData.LoadEnrolledBranchIds(context, companyId).Contains(branchId.Value))
+            {
+                error = BranchNotEnrolledMessage;
+                return false;
+            }
+
+            if (agentCode != null
+                && ServiceBranchData.ResolveHomeBranchId(context, agentCode) != branchId.Value)
+            {
+                error = AgentNotInBranchMessage;
+                return false;
+            }
+
+            return true;
+        }
+
+        internal static Dictionary<int, string> LoadBranchNames(
+            ItsmDbContext context,
+            IEnumerable<int?> branchIds)
+        {
+            var ids = (branchIds ?? Enumerable.Empty<int?>())
+                .Where(id => id.HasValue)
+                .Select(id => id.Value)
+                .Distinct()
+                .ToList();
+            if (ids.Count == 0)
+            {
+                return new Dictionary<int, string>();
+            }
+
+            return context.Branches
+                .AsNoTracking()
+                .Where(b => ids.Contains(b.Id))
+                .Select(b => new { b.Id, b.Branch_Description })
+                .ToList()
+                .ToDictionary(
+                    b => b.Id,
+                    b => ServiceBranchLookupService.BranchName(b.Branch_Description, b.Id));
+        }
+
+        internal static string BranchScopeName(int? branchId, IDictionary<int, string> names)
+        {
+            if (!branchId.HasValue)
+            {
+                return "Company-wide";
+            }
+
+            string name;
+            return names != null && names.TryGetValue(branchId.Value, out name)
+                ? name
+                : "Branch " + branchId.Value;
+        }
+
         private static bool SameNode(
             SupportMapping row,
+            int? branchId,
             int? categoryId,
             int? subCategoryId,
             int? itemId)
         {
-            return row.CategoryId == categoryId
+            return row.BranchId == branchId
+                && row.CategoryId == categoryId
                 && row.SubCategoryId == subCategoryId
                 && row.ItemId == itemId;
         }

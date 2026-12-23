@@ -10,6 +10,13 @@
 //       group needs members from several branches. BranchId stays on old
 //       rows for history only (nullable); new rows write null.
 //       Language level: C# 5 compatible; no System.Web.
+// When: 2026-12-21
+// What: Branch routing layer. SaveMapping takes an optional service branch:
+//       null = company-wide, otherwise an enrolled, active branch of the
+//       company. The conflict check and the row lookup compare BranchId, so a
+//       branch row and a company-wide row may map the same node. Groups and
+//       membership stay company-wide (O-10). Mapping rows show their scope.
+// Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2.
 // ========================================================================
 
 using System;
@@ -59,6 +66,12 @@ namespace AnmolDristi.ITSM.BLL
         public string ItemName { get; set; }
         public bool IsActive { get; set; }
         public string LevelLabel { get; set; }
+
+        /// <summary>Service branch (MST_Branch.Id); null = company-wide.</summary>
+        public int? BranchId { get; set; }
+
+        /// <summary>"Company-wide" or the branch name.</summary>
+        public string BranchName { get; set; }
     }
 
     public class SupportGroupAdminResult
@@ -460,7 +473,8 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>
         /// Maps a taxonomy node to a group for the company. Level: Item when
         /// itemId is set (subCategoryId required), Category when only
-        /// subCategoryId is set, otherwise Parent Category.
+        /// subCategoryId is set, otherwise Parent Category. branchId null =
+        /// company-wide; otherwise an enrolled, active service branch.
         /// </summary>
         public SupportGroupAdminResult SaveMapping(
             int companyId,
@@ -468,11 +482,17 @@ namespace AnmolDristi.ITSM.BLL
             int categoryId,
             int? subCategoryId,
             int? itemId,
-            string actorCode)
+            string actorCode,
+            int? branchId = null)
         {
             if (companyId <= 0)
             {
                 return SupportGroupAdminResult.Fail("Company is required.");
+            }
+
+            if (branchId.HasValue && branchId.Value <= 0)
+            {
+                branchId = null;
             }
 
             if (itemId.HasValue && !subCategoryId.HasValue)
@@ -534,9 +554,15 @@ namespace AnmolDristi.ITSM.BLL
                 // over any group. Do NOT reject a group mapping merely because an
                 // individual agent mapping exists (legacy R6 mutual-exclusion retired).
                 // Uniqueness among active GROUP mappings at the same node remains.
+                string branchError;
+                if (!SupportMappingAdminService.TryBranchScope(context, companyId, branchId, null, out branchError))
+                {
+                    return SupportGroupAdminResult.Fail(branchError);
+                }
+
                 var existingActive = context.SupportGroupMappings
                     .AsNoTracking()
-                    .Where(m => m.IsActive && m.CompanyId == companyId)
+                    .Where(m => m.IsActive && m.CompanyId == companyId && m.BranchId == branchId)
                     .Select(m => new GroupMappingRow
                     {
                         Id = m.Id,
@@ -560,6 +586,7 @@ namespace AnmolDristi.ITSM.BLL
 
                 var mapping = context.SupportGroupMappings
                     .Where(m => m.CompanyId == companyId
+                        && m.BranchId == branchId
                         && m.CategoryId == categoryId
                         && m.SubCategoryId == subCategoryId
                         && m.ItemId == itemId)
@@ -573,7 +600,7 @@ namespace AnmolDristi.ITSM.BLL
                     mapping = new SupportGroupMapping
                     {
                         CompanyId = companyId,
-                        BranchId = null,
+                        BranchId = branchId,
                         CategoryId = categoryId,
                         SubCategoryId = subCategoryId,
                         ItemId = itemId,
@@ -684,19 +711,24 @@ namespace AnmolDristi.ITSM.BLL
                     SubCategoryName = m.SubCategory != null ? m.SubCategory.Name : null,
                     ItemId = m.ItemId,
                     ItemName = m.Item != null ? m.Item.Name : null,
-                    IsActive = m.IsActive
+                    IsActive = m.IsActive,
+                    BranchId = m.BranchId
                 })
                 .ToList();
 
+            var branchNames = SupportMappingAdminService.LoadBranchNames(context, rows.Select(r => r.BranchId));
             foreach (var row in rows)
             {
                 row.LevelLabel = row.ItemId.HasValue
                     ? "Sub-Category"
                     : (row.SubCategoryId.HasValue ? "Category" : "Parent Category");
+                row.BranchName = SupportMappingAdminService.BranchScopeName(row.BranchId, branchNames);
             }
 
             return rows
-                .OrderBy(m => m.CategoryName)
+                .OrderBy(m => m.BranchId.HasValue ? 1 : 0)
+                .ThenBy(m => m.BranchName)
+                .ThenBy(m => m.CategoryName)
                 .ThenBy(m => m.SubCategoryName)
                 .ThenBy(m => m.ItemName)
                 .ThenBy(m => m.Id)

@@ -25,6 +25,13 @@
 //       fires. Enabled=false at the start of Click left the button stuck
 //       after any server-side validation or exception.
 // ========================================================================
+// When: 2026-12-21 (branch routing layer)
+// What: Service branch dropdown above step 1, shown only when the company
+//       has enrolled branches; the home branch is pre-selected when
+//       enrolled. The choice is passed to TicketService.CreateTicket.
+// Why:  docs/itsm_branch_routing_layer_design.md §3.1 (O-8). The planner
+//       validates the choice again, so a tampered value is refused.
+// ========================================================================
 
 using System;
 using System.Collections.Generic;
@@ -73,6 +80,14 @@ namespace AnmolDristi.ITSM.UI
             // ViewState. Recreate them on every request, including postback,
             // so a failed submit does not render an empty form.
             EnsureMasterDataControls();
+
+            // Rebind while hidden: a branch enrolled after this form opened
+            // must appear, or the planner's "select a branch" block would
+            // leave the requester with nothing to select.
+            if (!IsPostBack || !pnlServiceBranch.Visible)
+            {
+                BindServiceBranches();
+            }
         }
 
         protected void btnSubmit_Click(object sender, EventArgs e)
@@ -192,7 +207,8 @@ namespace AnmolDristi.ITSM.UI
                     impactId,
                     urgencyId,
                     onBllBegin,
-                    onBllEnd);
+                    onBllEnd,
+                    SelectedServiceBranchId());
 
                 diag.EndStage();
 
@@ -456,6 +472,51 @@ namespace AnmolDristi.ITSM.UI
             }
 
             return "itsm-ct__btn";
+        }
+
+        /// <summary>
+        /// Service branch dropdown: enrolled branches, the home branch
+        /// pre-selected when enrolled. Hidden when none are enrolled (O-8).
+        /// TicketService validates the posted value again.
+        /// </summary>
+        private void BindServiceBranches()
+        {
+            var workman = Session["WORKMAN"] != null
+                ? Session["WORKMAN"].ToString()
+                : string.Empty;
+            var options = new ServiceBranchLookupService().GetCreateOptions(workman);
+            pnlServiceBranch.Visible = options.Offered;
+            ddlServiceBranch.Items.Clear();
+            if (!options.Offered)
+            {
+                return;
+            }
+
+            ddlServiceBranch.Items.Add(new ListItem("-- Select service branch --", string.Empty));
+            foreach (var branch in options.Branches)
+            {
+                var item = new ListItem(branch.Name, branch.BranchId.ToString(CultureInfo.InvariantCulture));
+                if (options.DefaultBranchId.HasValue && options.DefaultBranchId.Value == branch.BranchId)
+                {
+                    item.Text = branch.Name + " (your branch)";
+                    item.Selected = true;
+                }
+
+                ddlServiceBranch.Items.Add(item);
+            }
+        }
+
+        private int? SelectedServiceBranchId()
+        {
+            int branchId;
+            if (pnlServiceBranch.Visible
+                && int.TryParse(ddlServiceBranch.SelectedValue, out branchId)
+                && branchId > 0)
+            {
+                return branchId;
+            }
+
+            return null;
         }
 
         private void RestoreSubmitButton()

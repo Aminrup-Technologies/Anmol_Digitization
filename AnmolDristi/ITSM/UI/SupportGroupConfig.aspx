@@ -141,6 +141,9 @@
                         </div>
                         <div class="x_content">
                             <div class="form-inline" style="margin-bottom: 10px;">
+                                <asp:DropDownList ID="ddlMappingBranch" runat="server" CssClass="form-control input-sm"
+                                    Width="200px" Visible="false"
+                                    ToolTip="Company-wide, or one service branch enrolled on the Company Branches page" />
                                 <asp:DropDownList ID="ddlParentCategory" runat="server" CssClass="form-control input-sm"
                                     AppendDataBoundItems="true" AutoPostBack="true"
                                     OnSelectedIndexChanged="ddlParentCategory_SelectedIndexChanged" Width="220px">
@@ -163,6 +166,7 @@
                                 AutoGenerateColumns="false" DataKeyNames="Id"
                                 OnRowCommand="gvMappings_RowCommand">
                                 <Columns>
+                                    <asp:BoundField DataField="BranchName" HeaderText="Scope" />
                                     <asp:BoundField DataField="LevelLabel" HeaderText="Level" />
                                     <asp:BoundField DataField="CategoryName" HeaderText="Parent Category" />
                                     <asp:BoundField DataField="SubCategoryName" HeaderText="Category" />

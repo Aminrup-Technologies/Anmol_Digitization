@@ -25,6 +25,12 @@
 //       rows and leaves category, sub-category, routing, and approval alone.
 // Why:  TAX-DISP-1 / C5. Admins choose which parent categories each request
 //       type may use on Create Ticket.
+// When: 2026-12-21
+// What: Branch routing layer. Agent and group mapping rows show a Scope
+//       column, and the add bars gain a scope list (Company-wide or one
+//       enrolled service branch) that appears only when the company has an
+//       enrolled branch. Branch and agent checks are in the BLL.
+// Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2 (O-3).
 // ========================================================================
 
 using System;
@@ -45,8 +51,6 @@ namespace AnmolDristi.ITSM.UI
 
         private List<CatalogOptionDto> _parentCategoryOptions = new List<CatalogOptionDto>();
         private List<CatalogOptionDto> _categoryOptions = new List<CatalogOptionDto>();
-        private List<MappingEmployeeDto> _mappingEmployees = new List<MappingEmployeeDto>();
-
         protected void Page_Load(object sender, EventArgs e)
         {
             // Catalog lists are not stored in ViewState. GridView keeps the
@@ -543,13 +547,15 @@ namespace AnmolDristi.ITSM.UI
                 categoryId,
                 subCategoryId,
                 itemId,
-                ddlMappingAgent.SelectedValue);
+                pickMappingAgent.SelectedCode,
+                SelectedBranchScope(ddlMappingBranch));
             if (!result.Succeeded)
             {
                 ShowMappingMessage(result.Error, false);
                 return;
             }
 
+            pickMappingAgent.Clear();
             ShowMappingMessage("Support agent mapping saved.", true);
             BindAll();
         }
@@ -575,9 +581,9 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var row = FindCommandRow(gvMappings, e);
-            var agentList = row == null ? null : row.FindControl("ddlAgent") as DropDownList;
+            var agentPicker = row == null ? null : row.FindControl("pickAgent") as global::AnmolDristi.Controls.EmployeePicker;
             var activeBox = row == null ? null : row.FindControl("chkActive") as CheckBox;
-            if (agentList == null || activeBox == null)
+            if (agentPicker == null || activeBox == null)
             {
                 ShowMappingMessage("Unable to read the mapping row.", false);
                 return;
@@ -586,7 +592,7 @@ namespace AnmolDristi.ITSM.UI
             var result = new SupportMappingAdminService().Save(
                 CurrentEmployeeCode,
                 id,
-                agentList.SelectedValue,
+                agentPicker.SelectedCode,
                 activeBox.Checked);
             if (!result.Succeeded)
             {
@@ -606,33 +612,9 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var entry = (SupportMappingRowDto)e.Row.DataItem;
-            var agentList = (DropDownList)e.Row.FindControl("ddlAgent");
-            agentList.Items.Clear();
-            var found = false;
-            foreach (var employee in _mappingEmployees)
-            {
-                agentList.Items.Add(new ListItem(
-                    EmployeeLabel(employee.EmployeeName, employee.EmployeeCode),
-                    employee.EmployeeCode));
-                if (string.Equals(employee.EmployeeCode, entry.AgentCode, StringComparison.OrdinalIgnoreCase))
-                {
-                    found = true;
-                }
-            }
-
-            if (!found)
-            {
-                agentList.Items.Insert(0, new ListItem("-- Select support agent --", string.Empty));
-            }
-            else
-            {
-                var selected = agentList.Items.FindByValue(entry.AgentCode);
-                if (selected != null)
-                {
-                    agentList.ClearSelection();
-                    selected.Selected = true;
-                }
-            }
+            // The picker shows the saved agent (any status) and searches by name or code to change it.
+            var agentPicker = (global::AnmolDristi.Controls.EmployeePicker)e.Row.FindControl("pickAgent");
+            agentPicker.SetSelectedCode(entry.AgentCode);
 
             e.Row.Attributes["data-parent-id"] = entry.CategoryId.HasValue
                 ? entry.CategoryId.Value.ToString(CultureInfo.InvariantCulture)
@@ -647,27 +629,58 @@ namespace AnmolDristi.ITSM.UI
         private void BindMappings()
         {
             var page = new SupportMappingAdminService().GetForCompany(CurrentEmployeeCode);
-            _mappingEmployees = page.Employees ?? new List<MappingEmployeeDto>();
             if (!string.IsNullOrEmpty(page.Error))
             {
                 ShowMappingMessage(page.Error, false);
             }
 
+            BindBranchScopes(ddlMappingBranch, page.Branches);
+            phMappingBranchNote.Visible = ddlMappingBranch.Visible;
             BindMappingChoices(ddlMappingParent, page.Parents, "-- Select parent category --");
             BindMappingChoices(ddlMappingCategory, page.Categories, "-- Parent category only --");
             BindMappingChoices(ddlMappingSubCategory, page.SubCategories, "-- Category only --");
             BindGroupMappings(page);
-            ddlMappingAgent.Items.Clear();
-            ddlMappingAgent.Items.Add(new ListItem("-- Select support agent --", string.Empty));
-            foreach (var employee in _mappingEmployees)
-            {
-                ddlMappingAgent.Items.Add(new ListItem(
-                    EmployeeLabel(employee.EmployeeName, employee.EmployeeCode),
-                    employee.EmployeeCode));
-            }
-
             gvMappings.DataSource = page.Rows ?? new List<SupportMappingRowDto>();
             gvMappings.DataBind();
+        }
+
+        /// <summary>
+        /// Company-wide plus each enrolled service branch. Hidden when the
+        /// company has none, so the page behaves as before enrolment.
+        /// </summary>
+        private static void BindBranchScopes(DropDownList list, IList<ServiceBranchOptionDto> branches)
+        {
+            var previous = list.SelectedValue;
+            list.Items.Clear();
+            list.Items.Add(new ListItem("Company-wide", string.Empty));
+            if (branches != null)
+            {
+                foreach (var branch in branches)
+                {
+                    list.Items.Add(new ListItem(
+                        "Branch: " + branch.Name,
+                        branch.BranchId.ToString(CultureInfo.InvariantCulture)));
+                }
+            }
+
+            list.Visible = list.Items.Count > 1;
+            var keep = list.Items.FindByValue(previous ?? string.Empty);
+            if (keep != null)
+            {
+                list.ClearSelection();
+                keep.Selected = true;
+            }
+        }
+
+        private static int? SelectedBranchScope(DropDownList list)
+        {
+            int branchId;
+            if (list.Visible && int.TryParse(list.SelectedValue, out branchId) && branchId > 0)
+            {
+                return branchId;
+            }
+
+            return null;
         }
 
         private static void BindMappingChoices(
@@ -795,7 +808,8 @@ namespace AnmolDristi.ITSM.UI
                 categoryId.Value,
                 subCategoryId,
                 itemId,
-                CurrentEmployeeCode);
+                CurrentEmployeeCode,
+                SelectedBranchScope(ddlGroupMapBranch));
             if (!result.Success)
             {
                 ShowGroupMappingMessage(result.Error, false);
@@ -846,6 +860,7 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            BindBranchScopes(ddlGroupMapBranch, page.Branches);
             BindMappingChoices(ddlGroupMapParent, page.Parents, "-- Select parent category --");
             BindMappingChoices(ddlGroupMapCategory, page.Categories, "-- Parent category only --");
             BindMappingChoices(ddlGroupMapSubCategory, page.SubCategories, "-- Category only --");

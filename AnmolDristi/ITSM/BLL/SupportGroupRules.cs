@@ -14,8 +14,13 @@
 //       claim require an established ITSM Agent role capability in addition
 //       to Active same-company employee status. Group-routed membership
 //       paths are unchanged.
+//       2026-12-21 (branch routing layer): ExplainRoutedDispatch evaluates a
+//       routing policy that puts branch-scoped steps (mapping BranchId =
+//       service branch, agent based in that branch) ahead of the company-wide
+//       steps below. ExplainDispatch / ResolveDispatch keep the Phase E order
+//       and ignore BranchId. See docs/itsm_branch_routing_layer_design.md.
 //
-// Routing priority (no branchId anywhere):
+// Phase E routing priority (ExplainDispatch; no branchId anywhere):
 //   1. Most-specific eligible AGENT:  Item -> Category (SubCategory) -> Parent Category
 //   2. Most-specific eligible GROUP:  Item -> Category (SubCategory) -> Parent Category
 //   3. Active company default group (companyDefaultGroupId > 0)
@@ -110,6 +115,13 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>Display name only; never read by routing.</summary>
         public string SupportGroupName { get; set; }
+
+        /// <summary>
+        /// Mapping scope (2026-12-21). Null = company-wide; a value = that
+        /// branch only. Read by <see cref="SupportGroupRules.ExplainRoutedDispatch"/>;
+        /// the Phase E <see cref="SupportGroupRules.ExplainDispatch"/> ignores it.
+        /// </summary>
+        public int? BranchId { get; set; }
     }
 
     /// <summary>
@@ -129,8 +141,14 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>A higher-precedence level already decided.</summary>
         NotEvaluated = 3,
 
-        /// <summary>The level does not apply to this ticket (no Sub-Category).</summary>
-        NotApplicable = 4
+        /// <summary>
+        /// The level does not apply to this ticket (no Sub-Category; for a
+        /// branch step: no service branch, or branch routing switched off).
+        /// </summary>
+        NotApplicable = 4,
+
+        /// <summary>The routing policy switches this step off.</summary>
+        SwitchedOff = 5
     }
 
     /// <summary>One level of the Phase E routing cascade, in precedence order.</summary>
@@ -153,6 +171,13 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>User-facing taxonomy level name.</summary>
         public string Level { get; set; }
+
+        /// <summary>
+        /// <see cref="RoutingPolicyRules.ScopeBranch"/> or
+        /// <see cref="RoutingPolicyRules.ScopeCompany"/> for a routed trace;
+        /// null for the Phase E trace and the company default step.
+        /// </summary>
+        public string Scope { get; set; }
 
         public DispatchStepState State { get; set; }
 
@@ -184,6 +209,37 @@ namespace AnmolDristi.ITSM.BLL
         public List<DispatchStep> Steps { get; private set; }
     }
 
+    /// <summary>
+    /// Branch routing layer input (2026-12-21) for
+    /// <see cref="SupportGroupRules.ExplainRoutedDispatch"/>.
+    /// </summary>
+    public sealed class RoutingContext
+    {
+        public RoutingContext()
+        {
+            BranchRoutingApplies = true;
+            PolicySource = RoutingPolicyRules.SourceDefault;
+        }
+
+        /// <summary>The ticket's service branch (MST_Branch.Id); null = none.</summary>
+        public int? ServiceBranchId { get; set; }
+
+        /// <summary>
+        /// Resolved routing order (<see cref="RoutingPolicyRules.ResolvePolicy"/>).
+        /// Null or empty = built-in default.
+        /// </summary>
+        public IList<RoutingPolicyStepRow> Steps { get; set; }
+
+        /// <summary>
+        /// <see cref="RoutingPolicyRules.ResolveBranchApplies"/> for the
+        /// ticket's request type and Parent Category. Defaults to true.
+        /// </summary>
+        public bool BranchRoutingApplies { get; set; }
+
+        /// <summary>Which saved list supplied <see cref="Steps"/> (display only).</summary>
+        public string PolicySource { get; set; }
+    }
+
     public sealed class IndividualMappingRow
     {
         public int Id { get; set; }
@@ -206,6 +262,20 @@ namespace AnmolDristi.ITSM.BLL
         /// ITSMAdmin alone must remain false. Unknown / false fails closed.
         /// </summary>
         public bool AgentHoldsItsmAgentRole { get; set; }
+
+        /// <summary>
+        /// Mapping scope (2026-12-21). Null = company-wide; a value = that
+        /// branch only. Read by <see cref="SupportGroupRules.ExplainRoutedDispatch"/>;
+        /// the Phase E <see cref="SupportGroupRules.ExplainDispatch"/> ignores it.
+        /// </summary>
+        public int? BranchId { get; set; }
+
+        /// <summary>
+        /// Agent's home branch (MST_Branch.Id resolved from
+        /// MST_UserMaster.BranchId). A branch step requires it to equal the
+        /// service branch (decision O-3). Null = unknown, ineligible there.
+        /// </summary>
+        public int? AgentHomeBranchId { get; set; }
     }
 
     public sealed class GroupMemberRow
@@ -376,7 +446,230 @@ namespace AnmolDristi.ITSM.BLL
                     && !m.SubCategoryId.HasValue
                     && !m.ItemId.HasValue);
 
-            // 7. Company default group (caller supplies only an active one).
+            // 7-8. Company default group, then fail closed.
+            FinishWithCompanyDefault(trace, companyDefaultGroupId);
+            return trace;
+        }
+
+        /// <summary>
+        /// Branch routing layer (2026-12-21). Evaluates the steps of
+        /// <paramref name="context"/> in order (built-in default: branch
+        /// agents, branch groups, company agents, company groups; each
+        /// Sub-Category → Category → Parent Category), then the company
+        /// default group, then fails closed. A branch step uses only rows whose
+        /// BranchId equals the service branch, and an agent there must be based
+        /// in that branch; a company step uses only rows with no BranchId.
+        /// Branch steps do not apply without a service branch or when branch
+        /// routing is switched off. A null context is the Phase E
+        /// <see cref="ExplainDispatch"/>, unchanged.
+        /// </summary>
+        public static DispatchTrace ExplainRoutedDispatch(
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            IEnumerable<GroupMappingRow> groupMappings,
+            IEnumerable<IndividualMappingRow> individualMappings,
+            int? companyDefaultGroupId,
+            RoutingContext context)
+        {
+            if (context == null)
+            {
+                return ExplainDispatch(
+                    companyId, categoryId, subCategoryId, itemId,
+                    groupMappings, individualMappings, companyDefaultGroupId);
+            }
+
+            var trace = new DispatchTrace();
+            if (companyId <= 0)
+            {
+                trace.Outcome = DispatchOutcome.FailCreate(NoDestinationMessage);
+                return trace;
+            }
+
+            var agents = (individualMappings ?? Enumerable.Empty<IndividualMappingRow>())
+                .Where(m => m != null && m.CompanyId == companyId)
+                .OrderBy(m => m.Id)
+                .ToList();
+            var groups = (groupMappings ?? Enumerable.Empty<GroupMappingRow>())
+                .Where(m => m != null && m.CompanyId == companyId)
+                .OrderBy(m => m.Id)
+                .ToList();
+
+            var hasItem = itemId.HasValue;
+            var itemKey = hasItem ? itemId.Value : 0;
+            int? serviceBranchId = context.ServiceBranchId.HasValue && context.ServiceBranchId.Value > 0
+                ? context.ServiceBranchId
+                : null;
+            var branchKey = serviceBranchId.HasValue ? serviceBranchId.Value : 0;
+
+            var policySteps = (context.Steps != null && context.Steps.Count > 0
+                    ? context.Steps.Where(s => s != null).ToList()
+                    : RoutingPolicyRules.DefaultSteps())
+                .OrderBy(s => s.StepOrder)
+                .ToList();
+
+            foreach (var policyStep in policySteps)
+            {
+                var isBranch = policyStep.Scope == RoutingPolicyRules.ScopeBranch;
+                var isAgent = policyStep.Kind == RoutingPolicyRules.KindAgent;
+                var level = DisplayLevel(policyStep.Level);
+                var kind = isAgent ? KindAgent : KindGroup;
+                var scope = isBranch ? RoutingPolicyRules.ScopeBranch : RoutingPolicyRules.ScopeCompany;
+
+                string blockedNote = null;
+                var blockedState = DispatchStepState.NoMapping;
+                if (!policyStep.IsActive)
+                {
+                    blockedState = DispatchStepState.SwitchedOff;
+                    blockedNote = "Switched off by the routing policy.";
+                }
+                else if (isBranch && !serviceBranchId.HasValue)
+                {
+                    blockedState = DispatchStepState.NotApplicable;
+                    blockedNote = "The ticket has no service branch.";
+                }
+                else if (isBranch && !context.BranchRoutingApplies)
+                {
+                    blockedState = DispatchStepState.NotApplicable;
+                    blockedNote = "Branch routing is switched off for this request type and Parent Category.";
+                }
+
+                if (blockedNote != null)
+                {
+                    var blocked = NewStep(trace, kind, level, scope);
+                    if (trace.Outcome != null)
+                    {
+                        blocked.State = DispatchStepState.NotEvaluated;
+                    }
+                    else
+                    {
+                        blocked.State = blockedState;
+                        blocked.Notes.Add(blockedNote);
+                    }
+
+                    continue;
+                }
+
+                var applicable = policyStep.Level != RoutingPolicyRules.LevelSubCategory || hasItem;
+                if (isAgent)
+                {
+                    var agentShape = AgentShape(policyStep.Level, categoryId, subCategoryId, itemKey);
+                    ExplainAgentLevel(
+                        trace, level, applicable, agents, companyId,
+                        m => (isBranch
+                                ? m.BranchId.HasValue && m.BranchId.Value == branchKey
+                                : !m.BranchId.HasValue)
+                            && agentShape(m),
+                        scope,
+                        isBranch
+                            ? (Func<IndividualMappingRow, string>)(m =>
+                                m.AgentHomeBranchId.HasValue && m.AgentHomeBranchId.Value == branchKey
+                                    ? null
+                                    : "the employee is not based in the service branch")
+                            : null);
+                }
+                else
+                {
+                    var groupShape = GroupShape(policyStep.Level, categoryId, subCategoryId, itemKey);
+                    ExplainGroupLevel(
+                        trace, level, applicable, groups, companyId,
+                        m => (isBranch
+                                ? m.BranchId.HasValue && m.BranchId.Value == branchKey
+                                : !m.BranchId.HasValue)
+                            && groupShape(m),
+                        scope);
+                }
+            }
+
+            FinishWithCompanyDefault(trace, companyDefaultGroupId);
+            return trace;
+        }
+
+        /// <summary>
+        /// The agent routing would assign: the agent of the routed outcome, or
+        /// null when a group, the company default, or nothing wins. Keeps
+        /// post-creation mapped-agent checks equal to the creation decision.
+        /// A null context is the Phase E <see cref="ResolveEligibleAgent"/>.
+        /// </summary>
+        public static string ResolveRoutedAgent(
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            IEnumerable<GroupMappingRow> groupMappings,
+            IEnumerable<IndividualMappingRow> individualMappings,
+            RoutingContext context)
+        {
+            if (context == null)
+            {
+                return ResolveEligibleAgent(
+                    companyId, categoryId, subCategoryId, itemId, individualMappings);
+            }
+
+            var outcome = ExplainRoutedDispatch(
+                companyId, categoryId, subCategoryId, itemId,
+                groupMappings, individualMappings, null, context).Outcome;
+            return outcome.IsRoutable ? outcome.AssigneeCode : null;
+        }
+
+        private static string DisplayLevel(string policyLevel)
+        {
+            if (policyLevel == RoutingPolicyRules.LevelSubCategory)
+            {
+                return LevelItem;
+            }
+
+            return policyLevel == RoutingPolicyRules.LevelCategory ? LevelCategory : LevelParent;
+        }
+
+        private static Func<IndividualMappingRow, bool> AgentShape(
+            string policyLevel, int categoryId, int subCategoryId, int itemKey)
+        {
+            if (policyLevel == RoutingPolicyRules.LevelSubCategory)
+            {
+                return m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && m.ItemId.HasValue && m.ItemId.Value == itemKey;
+            }
+
+            if (policyLevel == RoutingPolicyRules.LevelCategory)
+            {
+                return m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && !m.ItemId.HasValue;
+            }
+
+            return m => m.CategoryId.HasValue && m.CategoryId.Value == categoryId
+                && !m.SubCategoryId.HasValue
+                && !m.ItemId.HasValue;
+        }
+
+        private static Func<GroupMappingRow, bool> GroupShape(
+            string policyLevel, int categoryId, int subCategoryId, int itemKey)
+        {
+            if (policyLevel == RoutingPolicyRules.LevelSubCategory)
+            {
+                return m => m.CategoryId == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && m.ItemId.HasValue && m.ItemId.Value == itemKey;
+            }
+
+            if (policyLevel == RoutingPolicyRules.LevelCategory)
+            {
+                return m => m.CategoryId == categoryId
+                    && m.SubCategoryId.HasValue && m.SubCategoryId.Value == subCategoryId
+                    && !m.ItemId.HasValue;
+            }
+
+            return m => m.CategoryId == categoryId
+                && !m.SubCategoryId.HasValue
+                && !m.ItemId.HasValue;
+        }
+
+        private static void FinishWithCompanyDefault(DispatchTrace trace, int? companyDefaultGroupId)
+        {
+            // Company default group (caller supplies only an active one).
             var defaultStep = NewStep(trace, KindCompanyDefault, LevelCompanyDefault);
             if (trace.Outcome != null)
             {
@@ -394,22 +687,22 @@ namespace AnmolDristi.ITSM.BLL
                 defaultStep.Notes.Add("No active company default group is configured.");
             }
 
-            // 8. Fail closed.
+            // Fail closed.
             if (trace.Outcome == null)
             {
                 trace.Outcome = DispatchOutcome.FailCreate(NoDestinationMessage);
             }
-
-            return trace;
         }
 
-        private static DispatchStep NewStep(DispatchTrace trace, string kind, string level)
+        private static DispatchStep NewStep(
+            DispatchTrace trace, string kind, string level, string scope = null)
         {
             var step = new DispatchStep
             {
                 Order = trace.Steps.Count + 1,
                 Kind = kind,
                 Level = level,
+                Scope = scope,
                 State = DispatchStepState.NoMapping
             };
             trace.Steps.Add(step);
@@ -422,9 +715,11 @@ namespace AnmolDristi.ITSM.BLL
             bool applicable,
             List<IndividualMappingRow> agents,
             int companyId,
-            Func<IndividualMappingRow, bool> shape)
+            Func<IndividualMappingRow, bool> shape,
+            string scope = null,
+            Func<IndividualMappingRow, string> extraRule = null)
         {
-            var step = NewStep(trace, KindAgent, level);
+            var step = NewStep(trace, KindAgent, level, scope);
             if (trace.Outcome != null)
             {
                 step.State = DispatchStepState.NotEvaluated;
@@ -442,9 +737,10 @@ namespace AnmolDristi.ITSM.BLL
             IndividualMappingRow winner = null;
             foreach (var candidate in candidates)
             {
-                if (!IsEligibleAgentMapping(candidate, companyId))
+                var extraReason = extraRule == null ? null : extraRule(candidate);
+                if (!IsEligibleAgentMapping(candidate, companyId) || extraReason != null)
                 {
-                    step.Notes.Add(DescribeIneligibleAgent(candidate, companyId));
+                    step.Notes.Add(DescribeIneligibleAgent(candidate, companyId, extraReason));
                 }
                 else if (winner == null)
                 {
@@ -478,9 +774,10 @@ namespace AnmolDristi.ITSM.BLL
             bool applicable,
             List<GroupMappingRow> groups,
             int companyId,
-            Func<GroupMappingRow, bool> shape)
+            Func<GroupMappingRow, bool> shape,
+            string scope = null)
         {
-            var step = NewStep(trace, KindGroup, level);
+            var step = NewStep(trace, KindGroup, level, scope);
             if (trace.Outcome != null)
             {
                 step.State = DispatchStepState.NotEvaluated;
@@ -567,9 +864,15 @@ namespace AnmolDristi.ITSM.BLL
                 + string.Join("; ", reasons) + ".";
         }
 
-        private static string DescribeIneligibleAgent(IndividualMappingRow m, int companyId)
+        private static string DescribeIneligibleAgent(
+            IndividualMappingRow m, int companyId, string extraReason = null)
         {
             var reasons = new List<string>();
+            if (extraReason != null)
+            {
+                reasons.Add(extraReason);
+            }
+
             if (!m.IsActive)
             {
                 reasons.Add("the mapping is inactive");

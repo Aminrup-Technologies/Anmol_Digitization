@@ -32,6 +32,11 @@
 //       (CanTakeOwnership, ResolveReassignActorPath, CheckReassignTarget) over
 //       EF-loaded rows. The actor must be an active employee of the ticket
 //       company on both paths; groups must be active and same-company.
+//       2026-12-21 (branch routing layer): TakeOwnership's mapped-agent check
+//       routes with the ticket's request type and service branch. ReassignTicket
+//       moves ServiceBranchId to the target's home branch when it is another
+//       enrolled branch (O-6, O-11), with a ServiceBranchChange audit row in
+//       the same transaction; TakeOwnership never moves it (O-9).
 // Why: Pending/historical approvers must not gain processing rights.
 //      A state change without its audit row must not commit.
 //      R6 group queues must not land in In Progress with no assignee.
@@ -72,6 +77,9 @@ namespace AnmolDristi.ITSM.BLL
     public class TicketUpdateService
     {
         private const int ApprovalCommentMax = 500;
+
+        /// <summary>Audit ActionType for a service branch move on reassignment.</summary>
+        public const string ServiceBranchChangeAction = "ServiceBranchChange";
         public const string ConcurrencyMessage =
             "This ticket was modified by another agent. Please refresh and re-apply your changes.";
 
@@ -355,9 +363,14 @@ namespace AnmolDristi.ITSM.BLL
 
                     // Phase E (2026-12-04): company-scoped mapped-agent check;
                     // ticket.CompanyId is recorded (RequireRecordedTenant above).
+                    // 2026-12-21: routes with the ticket's request type and
+                    // service branch. Take Ownership never moves the service
+                    // branch (O-9).
                     var mappedAgent = DispatchService.IsMappedAgent(
                         context,
                         ticket.CompanyId.Value,
+                        ticket.RequestTypeId,
+                        ticket.ServiceBranchId,
                         ticket.CategoryId,
                         ticket.SubCategoryId,
                         ticket.ItemId,
@@ -572,6 +585,22 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("The ticket is already assigned to that employee.");
                     }
 
+                    // O-6 / O-11: a reassignment to an agent based in another
+                    // enrolled branch moves the service branch; same, unknown or
+                    // unenrolled home branch, or a ticket without one, keeps it.
+                    var branchMove = new ServiceBranchReassignDecision
+                    {
+                        OldServiceBranchId = ticket.ServiceBranchId,
+                        NewServiceBranchId = ticket.ServiceBranchId
+                    };
+                    if (ticket.ServiceBranchId.HasValue)
+                    {
+                        branchMove = ServiceBranchRules.OnReassign(
+                            ticket.ServiceBranchId,
+                            ServiceBranchData.ResolveHomeBranchId(context, target.EmployeeCode),
+                            ServiceBranchData.LoadEnrolledBranchIds(context, ticket.CompanyId.Value));
+                    }
+
                     var now = DateTime.Now;
                     var oldAssigneeCode = ticket.AssigneeCode;
                     ticket.AssigneeCode = target.EmployeeCode.Trim();
@@ -590,6 +619,24 @@ namespace AnmolDristi.ITSM.BLL
                     if (auditError != null)
                     {
                         return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    if (branchMove.Changes)
+                    {
+                        ticket.ServiceBranchId = branchMove.NewServiceBranchId;
+                        auditError = AddAudit(
+                            context,
+                            ticket,
+                            ServiceBranchChangeAction,
+                            ServiceBranchData.BranchText(context, branchMove.OldServiceBranchId),
+                            ServiceBranchData.BranchText(context, branchMove.NewServiceBranchId),
+                            reassignReason,
+                            actorCode,
+                            now);
+                        if (auditError != null)
+                        {
+                            return TicketUpdateResult.Fail(auditError);
+                        }
                     }
 
                     ItsmNotification.EnqueueForEmployee(

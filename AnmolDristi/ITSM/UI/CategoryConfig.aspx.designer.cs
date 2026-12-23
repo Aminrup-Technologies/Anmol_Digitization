@@ -45,7 +45,11 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblAvailabilityEmpty;
 
+        protected global::System.Web.UI.WebControls.PlaceHolder phMappingBranchNote;
+
         protected global::System.Web.UI.WebControls.Label lblMappingMessage;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlMappingBranch;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlMappingParent;
 
@@ -53,7 +57,7 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.DropDownList ddlMappingSubCategory;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlMappingAgent;
+        protected global::AnmolDristi.Controls.EmployeePicker pickMappingAgent;
 
         protected global::System.Web.UI.WebControls.Button btnAddMapping;
 
@@ -62,6 +66,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Panel pnlGroupFallback;
 
         protected global::System.Web.UI.WebControls.Label lblGroupMappingMessage;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapBranch;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlGroupMapParent;
 

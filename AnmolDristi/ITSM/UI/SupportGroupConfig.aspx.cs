@@ -11,6 +11,12 @@
 //       optional Sub-Category (Item) level on the mapping form.
 // Why: Owner-confirmed company-wide category routing (R-1, R-5). A Pan India
 //       group needs members from several branches of one company.
+// When: 2026-12-21
+// What: Branch routing layer. The mapping form gains a scope list
+//       (Company-wide or one enrolled service branch), shown only when the
+//       company has an enrolled branch; the grid shows each row's scope.
+//       Groups and members stay company-wide (O-10).
+// Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2.
 // ========================================================================
 
 using System;
@@ -44,6 +50,7 @@ namespace AnmolDristi.ITSM.UI
                 BindGroups();
                 BindParentCategories();
                 BindEmployeeDropdown();
+                BindBranchScopes();
             }
             else
             {
@@ -244,8 +251,17 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            int? branchId = null;
+            int parsedBranch;
+            if (ddlMappingBranch.Visible
+                && int.TryParse(ddlMappingBranch.SelectedValue, out parsedBranch)
+                && parsedBranch > 0)
+            {
+                branchId = parsedBranch;
+            }
+
             var result = new SupportGroupAdminService().SaveMapping(
-                companyId, groupId, categoryId, subCategoryId, itemId, CurrentEmployeeCode);
+                companyId, groupId, categoryId, subCategoryId, itemId, CurrentEmployeeCode, branchId);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -348,6 +364,24 @@ namespace AnmolDristi.ITSM.UI
             gvMembers.DataBind();
             gvMappings.DataSource = service.ListMappings(companyId, groupId);
             gvMappings.DataBind();
+        }
+
+        private void BindBranchScopes()
+        {
+            ddlMappingBranch.Items.Clear();
+            ddlMappingBranch.Items.Add(new ListItem("Company-wide", string.Empty));
+            int companyId;
+            if (TryResolveCompany(out companyId))
+            {
+                foreach (var branch in new ServiceBranchLookupService().ListEnrolled(companyId))
+                {
+                    ddlMappingBranch.Items.Add(new ListItem(
+                        "Branch: " + branch.Name,
+                        branch.BranchId.ToString(CultureInfo.InvariantCulture)));
+                }
+            }
+
+            ddlMappingBranch.Visible = ddlMappingBranch.Items.Count > 1;
         }
 
         private void BindEmployeeDropdown()

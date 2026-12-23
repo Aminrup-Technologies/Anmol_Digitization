@@ -62,6 +62,16 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int BranchId { get; set; }
 
         /// <summary>
+        /// FK → dbo.MST_Branch.Id. The branch the requester chose on Create
+        /// Ticket for branch routing; null for tickets created before the
+        /// branch routing layer or when the company has no enrolled branch.
+        /// Changes only when the ticket is reassigned to an agent based in
+        /// another branch. BranchId (home branch) stays the SLA and list
+        /// branch. No navigation: Branch.Tickets is the inverse of Branch.
+        /// </summary>
+        public int? ServiceBranchId { get; set; }
+
+        /// <summary>
         /// Immutable tenant snapshot: requester MST_UserMaster.CompanyId at create.
         /// Does not change when requester, assignee, branch, or plant later change.
         /// Nullable until historical tickets are remediated. No FK: UserMaster.CompanyId has none,

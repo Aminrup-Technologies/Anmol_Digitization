@@ -47,6 +47,12 @@ namespace AnmolDristi.ITSM.BLL
     ///       ItsmNotification.TicketUrl is null (missing or invalid ITSM origin).
     /// Why: An unusable origin must not produce an empty link; ticket creation
     ///      itself still commits.
+    /// When: 2026-12-21
+    /// What: Optional serviceBranchId, validated by the planner against the
+    ///       company's enrolled branches and stored in Tickets.ServiceBranchId;
+    ///       dispatch routes with it. BranchId stays the home branch.
+    /// Why: Branch routing layer (docs/itsm_branch_routing_layer_design.md §3.1).
+    ///      With no enrolled branch the value is null and routing is unchanged.
     /// </summary>
     public class TicketService
     {
@@ -81,7 +87,8 @@ namespace AnmolDristi.ITSM.BLL
             int impactId,
             int urgencyId,
             Action<string> onStageBegin = null,
-            Action<string, long> onStageEnd = null)
+            Action<string, long> onStageEnd = null,
+            int? serviceBranchId = null)
         {
             if (string.IsNullOrWhiteSpace(requesterCode))
             {
@@ -114,6 +121,8 @@ namespace AnmolDristi.ITSM.BLL
                         // are unchanged; a block is thrown as before.
                         OnBegin(onStageBegin, "Requester/branch resolution");
                         var plan = TicketCreationPlanner.BeginPlan(context, requesterCode);
+                        ThrowIfBlocked(plan);
+                        TicketCreationPlanner.PlanServiceBranch(context, plan, serviceBranchId, false);
                         ThrowIfBlocked(plan);
                         var requester = plan.Requester;
                         var resolvedBranchId = plan.ResolvedBranchId;
@@ -182,6 +191,7 @@ namespace AnmolDristi.ITSM.BLL
                             SupportGroupId = dispatch.SupportGroupId,
                             PlantId = resolvedPlantId,
                             BranchId = resolvedBranchId,
+                            ServiceBranchId = plan.ServiceBranchId,
                             CompanyId = requester.CompanyId,
                             CategoryId = categoryId,
                             SubCategoryId = subCategoryId,

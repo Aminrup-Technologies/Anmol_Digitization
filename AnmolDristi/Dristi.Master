@@ -685,13 +685,16 @@
                                              (see Database/Scripts/010_ITSM_Sidebar_Permissions.sql). --%>
                                         <li id="ITSM_Module" runat="server" visible="false"><a><i class="fa fa-ticket"></i> ITSM <span class="fa fa-chevron-down"></span></a>
                                             <ul class="nav child_menu">
+                                                <li id="ITSM_AdminHome" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/ItsmAdminHome.aspx") %>">Admin Home</a></li>
                                                 <li id="ITSM_TicketList" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/TicketList.aspx") %>">Ticket Queue</a></li>
                                                 <li id="ITSM_CreateTicket" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CreateTicket.aspx") %>">Create Ticket</a></li>
                                                 <li id="ITSM_ApprovalConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/ApprovalConfig.aspx") %>">Approval Config</a></li>
                                                 <li id="ITSM_CategoryConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CategoryConfig.aspx") %>">Category Config</a></li>
                                                 <li id="ITSM_CompanyItTeam" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CompanyItTeamConfig.aspx") %>">Company IT Team</a></li>
+                                                <li id="ITSM_CompanyBranches" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/CompanyBranchConfig.aspx") %>">Company Branches</a></li>
                                                 <li id="ITSM_SlaConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SlaConfig.aspx") %>">SLA Config</a></li>
                                                 <li id="ITSM_SupportGroupConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/SupportGroupConfig.aspx") %>">Support Group Config</a></li>
+                                                <li id="ITSM_RoutingPolicy" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/RoutingPolicyConfig.aspx") %>">Routing Policy</a></li>
                                                 <li id="ITSM_RoutingDryRun" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/RoutingDryRun.aspx") %>">Routing Dry Run</a></li>
                                                 <li id="ITSM_NotificationConfig" runat="server" visible="false"><a href="<%= ResolveUrl("~/ITSM/UI/NotificationConfig.aspx") %>">Notification Config</a></li>
                                             </ul>
@@ -726,6 +729,10 @@
                             <div class="nav toggle">
                                 <a id="menu_toggle"><i class="fa fa-bars"></i></a>
                             </div>
+                            <%-- Shown only on pages opened from an ITSM Admin Home tile (?from=itsmadmin). --%>
+                            <asp:HyperLink ID="lnkItsmAdminHome" runat="server" Visible="false"
+                                CssClass="btn btn-default btn-sm" ToolTip="Back to ITSM Admin Home"
+                                style="float: left; margin: 13px 0 0 6px;"><i class="fa fa-arrow-left"></i> ITSM Admin Home</asp:HyperLink>
                             <nav class="nav navbar-nav">
                                 <ul class="navbar-right">
                                     <li class="nav-item dropdown open" style="padding-left: 15px;">

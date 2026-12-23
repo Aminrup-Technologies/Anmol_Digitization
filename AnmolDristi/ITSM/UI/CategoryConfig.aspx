@@ -30,6 +30,7 @@
 <%@ Page Title="ITSM Category Configuration" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="CategoryConfig.aspx.cs" Inherits="AnmolDristi.ITSM.UI.CategoryConfig" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
 <%@ Register Src="~/ITSM/UI/ItsmDialog.ascx" TagPrefix="itsm" TagName="Dialog" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <link href="<%= ResolveUrl("~/Resources/select2/dist/css/select2.min.css") %>" rel="stylesheet" />
@@ -166,7 +167,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-folder"></i> Parent Categories</h3>
+                        <h3 id="itsm-parent-categories"><i class="fa fa-folder"></i> Parent Categories</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -251,7 +252,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-folder-open"></i> Categories</h3>
+                        <h3 id="itsm-categories"><i class="fa fa-folder-open"></i> Categories</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -344,7 +345,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-tag"></i> Sub-Categories</h3>
+                        <h3 id="itsm-sub-categories"><i class="fa fa-tag"></i> Sub-Categories</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -438,7 +439,7 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-check-square-o"></i> Request Type Parents</h3>
+                        <h3 id="itsm-request-type-parents"><i class="fa fa-check-square-o"></i> Request Type Parents</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -656,12 +657,12 @@
 
                 <div class="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-user"></i> Support Agent Mapping</h3>
+                        <h3 id="itsm-agent-mapping"><i class="fa fa-user"></i> Support Agent Mapping</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
                         <p>
-                            Mappings apply company-wide, whichever branch raises the ticket.
+                            Company-wide mappings apply whichever branch raises the ticket.
                             A row names one active employee of your company in any branch.
                             Choose a parent category, and a category or sub-category only when that
                             level needs its own agent. An existing active row for the same selection is rejected.
@@ -669,13 +670,28 @@
                             Deactivate a row to stop new tickets from using it. Existing tickets keep their assignee.
                             The support agent lists can be searched by name or code. The agent, parent, and category filters only hide rows already on this page.
                         </p>
+                        <asp:PlaceHolder ID="phMappingBranchNote" runat="server" Visible="false">
+                            <p>
+                                <strong>Scope:</strong> a Company-wide row serves every ticket. A row for one service branch serves
+                                tickets raised for that branch, and must name an agent based in that branch.
+                                The Routing Policy page decides whether branch rows are tried before company-wide rows.
+                            </p>
+                        </asp:PlaceHolder>
                         <asp:Label ID="lblMappingMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <div class="form-inline" style="margin-bottom: 12px;">
+                            <asp:DropDownList ID="ddlMappingBranch" runat="server" CssClass="form-control" Visible="false" />
                             <asp:DropDownList ID="ddlMappingParent" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlMappingCategory" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlMappingSubCategory" runat="server" CssClass="form-control" />
-                            <asp:DropDownList ID="ddlMappingAgent" runat="server" CssClass="form-control mapping-agent-select" />
+                            <%-- When: 2026-12-22. Search & Select Employee by name or employee code
+                                 (shared EmployeePicker, same control as VMS_OrganizationDetails).
+                                 The server still checks the agent is an active employee of the company,
+                                 and for a branch scope that the agent is based in that branch. --%>
+                            <div style="display: inline-block; min-width: 340px; vertical-align: middle;">
+                                <uc:EmployeePicker ID="pickMappingAgent" runat="server" ActiveOnly="true"
+                                    Placeholder="Search support agent by name or employee code" />
+                            </div>
                             <asp:Button ID="btnAddMapping" runat="server" Text="Add mapping"
                                 CssClass="btn btn-primary" CausesValidation="false"
                                 OnClick="btnAddMapping_Click" />
@@ -700,13 +716,19 @@
                             OnRowDataBound="gvMappings_RowDataBound"
                             EmptyDataText="No support agent mappings have been added for this company.">
                             <Columns>
+                                <asp:BoundField DataField="BranchName" HeaderText="Scope" />
                                 <asp:BoundField DataField="Scope" HeaderText="Level" />
                                 <asp:BoundField DataField="CategoryName" HeaderText="Parent Category" />
                                 <asp:BoundField DataField="SubCategoryName" HeaderText="Category" />
                                 <asp:BoundField DataField="ItemName" HeaderText="Sub-Category" />
                                 <asp:TemplateField HeaderText="Support Agent">
                                     <ItemTemplate>
-                                        <asp:DropDownList ID="ddlAgent" runat="server" CssClass="form-control mapping-agent-select" />
+                                        <%-- When: 2026-12-22. Same shared EmployeePicker as the Add mapping bar.
+                                             Pre-filled with the row's saved agent in gvMappings_RowDataBound. --%>
+                                        <div style="min-width: 280px;">
+                                            <uc:EmployeePicker ID="pickAgent" runat="server" ActiveOnly="true"
+                                                Placeholder="Search support agent by name or employee code" />
+                                        </div>
                                     </ItemTemplate>
                                 </asp:TemplateField>
                                 <asp:TemplateField HeaderText="Active" ItemStyle-Width="80px" ItemStyle-HorizontalAlign="Center">
@@ -730,7 +752,7 @@
 
                 <asp:Panel ID="pnlGroupFallback" runat="server" CssClass="x_panel">
                     <div class="x_title">
-                        <h3><i class="fa fa-users"></i> Support Group Fallback Mapping</h3>
+                        <h3 id="itsm-group-fallback"><i class="fa fa-users"></i> Support Group Fallback Mapping</h3>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -743,6 +765,7 @@
                         <asp:Label ID="lblGroupMappingMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <div class="form-inline" style="margin-bottom: 12px;">
+                            <asp:DropDownList ID="ddlGroupMapBranch" runat="server" CssClass="form-control" Visible="false" />
                             <asp:DropDownList ID="ddlGroupMapParent" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlGroupMapCategory" runat="server" CssClass="form-control" />
                             <asp:DropDownList ID="ddlGroupMapSubCategory" runat="server" CssClass="form-control" />
@@ -756,6 +779,7 @@
                             OnRowCommand="gvGroupMappings_RowCommand"
                             EmptyDataText="No support group fallback mappings have been added for this company.">
                             <Columns>
+                                <asp:BoundField DataField="BranchName" HeaderText="Scope" />
                                 <asp:BoundField DataField="LevelLabel" HeaderText="Level" />
                                 <asp:BoundField DataField="CategoryName" HeaderText="Parent Category" />
                                 <asp:BoundField DataField="SubCategoryName" HeaderText="Category" />
@@ -1105,7 +1129,7 @@
                     }
 
                     seen[id] = true;
-                    var label = rows[i].cells && rows[i].cells.length > 1 ? rows[i].cells[1].innerText : id;
+                    var label = rows[i].cells && rows[i].cells.length > 2 ? rows[i].cells[2].innerText : id;
                     addOption(select, id, label || id);
                     if (id === previous) {
                         select.value = id;
@@ -1137,7 +1161,7 @@
                     }
 
                     seen[id] = true;
-                    var label = rows[i].cells && rows[i].cells.length > 2 ? rows[i].cells[2].innerText : id;
+                    var label = rows[i].cells && rows[i].cells.length > 3 ? rows[i].cells[3].innerText : id;
                     addOption(select, id, label || id);
                 }
 

@@ -18,6 +18,7 @@
 <%@ Page Title="ITSM | Routing Dry Run" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="RoutingDryRun.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.RoutingDryRun" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
 </asp:Content>
@@ -42,8 +43,12 @@
 
                         <div class="row">
                             <div class="col-md-4 col-sm-6 col-xs-12 form-group">
-                                <label for="<%= ddlRequester.ClientID %>">Simulate as (employee)</label>
-                                <asp:DropDownList ID="ddlRequester" runat="server" CssClass="form-control input-sm" />
+                                <label>Simulate as (employee)</label>
+                                <%-- When: 2026-12-22. Search & Select Employee by name or employee code
+                                     (shared EmployeePicker). Defaults to the signed-in admin. The service
+                                     still refuses a requester from another company. --%>
+                                <uc:EmployeePicker ID="pickRequester" runat="server" ActiveOnly="true"
+                                    Placeholder="Search employee by name or employee code" />
                             </div>
                             <div class="col-md-2 col-sm-6 col-xs-12 form-group">
                                 <label for="<%= ddlRequestType.ClientID %>">1. Type</label>
@@ -68,6 +73,13 @@
                                 <asp:DropDownList ID="ddlItem" runat="server" CssClass="form-control input-sm" />
                             </div>
                         </div>
+
+                        <asp:Panel ID="pnlServiceBranch" runat="server" CssClass="row" Visible="false">
+                            <div class="col-md-4 col-sm-6 col-xs-12 form-group">
+                                <label for="<%= ddlServiceBranch.ClientID %>">Service branch</label>
+                                <asp:DropDownList ID="ddlServiceBranch" runat="server" CssClass="form-control input-sm" />
+                            </div>
+                        </asp:Panel>
 
                         <div style="margin-bottom: 15px;">
                             <asp:Button ID="btnRun" runat="server" Text="Run dry run"

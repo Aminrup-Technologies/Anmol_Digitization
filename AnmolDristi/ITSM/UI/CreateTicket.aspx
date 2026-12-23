@@ -377,6 +377,29 @@
                         <div id="clientError" class="itsm-ct__error"></div>
 
                         <%-- ============================================================
+                             SERVICE BRANCH — only when the company has enrolled branches
+                             ============================================================ --%>
+                        <asp:Panel ID="pnlServiceBranch" runat="server" Visible="false"
+                            CssClass="itsm-ct__section">
+                            <div class="itsm-ct__heading">
+                                <i class="fa fa-building"></i> Service branch
+                                <span class="itsm-ct__label">* required</span>
+                            </div>
+                            <div class="itsm-ct__field">
+                                <label class="itsm-ct__field-label" for="<%= ddlServiceBranch.ClientID %>">
+                                    Branch where the work is needed
+                                </label>
+                                <asp:DropDownList ID="ddlServiceBranch" runat="server"
+                                    CssClass="form-control itsm-ct__field-input" />
+                                <asp:RequiredFieldValidator ID="rfvServiceBranch" runat="server"
+                                    ControlToValidate="ddlServiceBranch" InitialValue=""
+                                    ErrorMessage="Select the service branch for this ticket."
+                                    Display="Dynamic" CssClass="validation-msg"
+                                    ValidationGroup="CreateTicket" />
+                            </div>
+                        </asp:Panel>
+
+                        <%-- ============================================================
                              STEP 1 — Request Type (segmented cards)
                              ============================================================ --%>
                         <div class="itsm-ct__section" id="secRequestType">

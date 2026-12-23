@@ -35,6 +35,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportGroupRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\RoutingPolicyRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ServiceBranchRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\TicketActionPolicy.cs" />

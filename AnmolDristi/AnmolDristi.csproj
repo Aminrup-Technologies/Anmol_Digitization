@@ -267,6 +267,9 @@
     <Content Include="ITSM\UI\RoutingDryRun.aspx" />
     <Content Include="ITSM\UI\NotificationConfig.aspx" />
     <Content Include="ITSM\UI\CompanyItTeamConfig.aspx" />
+    <Content Include="ITSM\UI\CompanyBranchConfig.aspx" />
+    <Content Include="ITSM\UI\ItsmAdminHome.aspx" />
+    <Content Include="ITSM\UI\RoutingPolicyConfig.aspx" />
     <Content Include="ITSM\UI\SlaConfig.aspx" />
     <Content Include="ITSM\MENU_INTEGRATION.md" />
     <Content Include="datamastering_home.aspx" />
@@ -1669,6 +1672,9 @@
     <Compile Include="ITSM\DAL\Entities\TicketAuditLog.cs" />
     <Compile Include="ITSM\DAL\Entities\ApprovalConfiguration.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketNotificationSetting.cs" />
+    <Compile Include="ITSM\DAL\Entities\CompanyBranch.cs" />
+    <Compile Include="ITSM\DAL\Entities\RoutingPolicyStep.cs" />
+    <Compile Include="ITSM\DAL\Entities\BranchRoutingApplicability.cs" />
     <Compile Include="ITSM\DAL\Entities\UserMaster.cs" />
     <Compile Include="ITSM\DAL\Entities\Plant.cs" />
     <Compile Include="ITSM\DAL\Entities\Branch.cs" />
@@ -1680,6 +1686,11 @@
     <Compile Include="ITSM\BLL\PriorityCalculationService.cs" />
     <Compile Include="ITSM\BLL\DispatchService.cs" />
     <Compile Include="ITSM\BLL\SupportGroupRules.cs" />
+    <Compile Include="ITSM\BLL\RoutingPolicyRules.cs" />
+    <Compile Include="ITSM\BLL\BranchRoutingAdminService.cs" />
+    <Compile Include="ITSM\BLL\ItsmAdminHomeService.cs" />
+    <Compile Include="ITSM\BLL\ServiceBranchData.cs" />
+    <Compile Include="ITSM\BLL\ServiceBranchRules.cs" />
     <Compile Include="ITSM\BLL\SupportGroupAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaPolicyRules.cs" />
     <Compile Include="ITSM\BLL\SlaBusinessTimeCalculator.cs" />
@@ -1824,6 +1835,27 @@
     </Compile>
     <Compile Include="ITSM\UI\CompanyItTeamConfig.aspx.designer.cs">
       <DependentUpon>CompanyItTeamConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\CompanyBranchConfig.aspx.cs">
+      <DependentUpon>CompanyBranchConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\ItsmAdminHome.aspx.cs">
+      <DependentUpon>ItsmAdminHome.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\ItsmAdminHome.aspx.designer.cs">
+      <DependentUpon>ItsmAdminHome.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\CompanyBranchConfig.aspx.designer.cs">
+      <DependentUpon>CompanyBranchConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\RoutingPolicyConfig.aspx.cs">
+      <DependentUpon>RoutingPolicyConfig.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\RoutingPolicyConfig.aspx.designer.cs">
+      <DependentUpon>RoutingPolicyConfig.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\SlaConfig.aspx.cs">
       <DependentUpon>SlaConfig.aspx</DependentUpon>

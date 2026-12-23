@@ -101,6 +101,24 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             ExplainTraceFailClosedAndCompanyDefault();
             ExplainTraceIgnoresOtherCompanyRows();
 
+            // Branch routing layer (2026-12-21)
+            RoutedDispatchMatchesLegacyWithoutBranchRows();
+            RoutedTraceDefaultOrderIsBranchFirst();
+            BranchAgentBeatsCompanyAgentForItsBranchOnly();
+            BranchAgentMustBeBasedInServiceBranch();
+            BranchGroupBeatsCompanyAgentInDefaultOrder();
+            CompanyStepsIgnoreBranchScopedRows();
+            BranchStepsNotApplicableWithoutServiceBranchOrApplicability();
+            PolicySwitchedOffAndReorderedStepsRespected();
+            RoutingPolicyValidation();
+            RoutingPolicyResolution();
+            BranchApplicabilityResolution();
+            RoutedAgentMatchesRoutedOutcome();
+            ServiceBranchCreateRules();
+            ServiceBranchReassignRules();
+            RoutingContextFromConfiguration();
+            MappedAgentPerTicketFromLoadedRows();
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
@@ -405,10 +423,19 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(names.SequenceEqual(expected),
                 "10 ResolveDispatch parameter list matches Phase E contract");
 
-            Expect(typeof(GroupMappingRow).GetProperty("BranchId") == null
-                && typeof(IndividualMappingRow).GetProperty("BranchId") == null
-                && typeof(IndividualMappingRow).GetProperty("IsBranchDefault") == null,
-                "10 mapping rows carry no BranchId / IsBranchDefault");
+            // 2026-12-21: the branch routing layer adds BranchId (mapping scope)
+            // to the rows; only ExplainRoutedDispatch reads it. The Phase E
+            // contract is that ResolveDispatch ignores it, proven here.
+            Expect(typeof(IndividualMappingRow).GetProperty("IsBranchDefault") == null,
+                "10 mapping rows carry no IsBranchDefault");
+            var branchTaggedAgent = Ind(1, Cat, null, null, "TAGGED");
+            branchTaggedAgent.BranchId = 9;
+            var branchTaggedGroup = Map(2, Co, Cat, Sub, null, 52);
+            branchTaggedGroup.BranchId = 9;
+            var tagged = SupportGroupRules.ResolveDispatch(
+                Co, Cat, Sub, null, new[] { branchTaggedGroup }, new[] { branchTaggedAgent }, null);
+            Expect(tagged.AssigneeCode == "TAGGED",
+                "10 ResolveDispatch ignores a mapping's BranchId (Phase E behaviour preserved)");
 
             Expect(typeof(SupportGroupRules).GetMethod("ResolveIndividual") == null,
                 "10 branch-scoped ResolveIndividual removed");
@@ -1313,6 +1340,502 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(!trace.Outcome.IsRoutable
                     && trace.Steps.All(s => s.State == DispatchStepState.NoMapping),
                 "DRY-08 another company's mappings are neither used nor listed");
+        }
+
+        // ---------------------------------------------------------------
+        // Branch routing layer (2026-12-21): ExplainRoutedDispatch,
+        // RoutingPolicyRules, ServiceBranchRules
+        // ---------------------------------------------------------------
+
+        private const int BranchA = 41;
+        private const int BranchB = 42;
+
+        private static RoutingContext Ctx(int? serviceBranchId)
+        {
+            return new RoutingContext { ServiceBranchId = serviceBranchId };
+        }
+
+        private static IndividualMappingRow BranchInd(
+            int id, int? categoryId, int? subCategoryId, int? itemId, string agent, int branchId, int? homeBranchId)
+        {
+            var row = Ind(id, categoryId, subCategoryId, itemId, agent);
+            row.BranchId = branchId;
+            row.AgentHomeBranchId = homeBranchId;
+            return row;
+        }
+
+        private static GroupMappingRow BranchMap(
+            int id, int categoryId, int? subCategoryId, int? itemId, int groupId, int branchId)
+        {
+            var row = Map(id, Co, categoryId, subCategoryId, itemId, groupId);
+            row.BranchId = branchId;
+            return row;
+        }
+
+        private static void RoutedDispatchMatchesLegacyWithoutBranchRows()
+        {
+            var checkedCases = 0;
+            var mismatches = 0;
+            foreach (var hasItem in new[] { false, true })
+            foreach (var withDefault in new[] { false, true })
+            {
+                for (var a = 0; a < 27; a++)
+                {
+                    for (var g = 0; g < 27; g++)
+                    {
+                        var agents = new List<IndividualMappingRow>();
+                        AddAgentLevel(agents, a % 3, 1, Cat, Sub, Item, "A_ITEM");
+                        AddAgentLevel(agents, (a / 3) % 3, 2, Cat, Sub, null, "A_CAT");
+                        AddAgentLevel(agents, (a / 9) % 3, 3, Cat, null, null, "A_PARENT");
+
+                        var groups = new List<GroupMappingRow>();
+                        AddGroupLevel(groups, g % 3, 11, Cat, Sub, Item, 51);
+                        AddGroupLevel(groups, (g / 3) % 3, 12, Cat, Sub, null, 52);
+                        AddGroupLevel(groups, (g / 9) % 3, 13, Cat, null, null, 53);
+
+                        int? itemId = hasItem ? (int?)Item : null;
+                        int? defaultGroup = withDefault ? (int?)77 : null;
+
+                        var legacy = LegacyResolveDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup);
+                        var noBranch = SupportGroupRules.ExplainRoutedDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup, Ctx(null)).Outcome;
+                        var withBranch = SupportGroupRules.ExplainRoutedDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup, Ctx(BranchA)).Outcome;
+                        var noContext = SupportGroupRules.ExplainRoutedDispatch(
+                            Co, Cat, Sub, itemId, groups, agents, defaultGroup, null).Outcome;
+
+                        checkedCases++;
+                        if (!SameOutcome(legacy, noBranch)
+                            || !SameOutcome(legacy, withBranch)
+                            || !SameOutcome(legacy, noContext))
+                        {
+                            mismatches++;
+                        }
+                    }
+                }
+            }
+
+            Expect(checkedCases == 2916 && mismatches == 0,
+                "BR-01 with no branch-scoped rows the default routed order equals the Phase E decision "
+                + "(no service branch, a service branch, no context) in all " + checkedCases
+                + " combinations (mismatches=" + mismatches + ")");
+        }
+
+        private static void RoutedTraceDefaultOrderIsBranchFirst()
+        {
+            var trace = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), NoneIndividuals(), null, Ctx(BranchA));
+
+            var shape = string.Join(
+                "|",
+                trace.Steps.Select(s => s.Order + ":" + s.Kind + ":" + s.Scope + ":" + s.Level));
+            Expect(shape ==
+                "1:Agent:Branch:Sub-Category|2:Agent:Branch:Category|3:Agent:Branch:Parent Category"
+                + "|4:Group:Branch:Sub-Category|5:Group:Branch:Category|6:Group:Branch:Parent Category"
+                + "|7:Agent:Company:Sub-Category|8:Agent:Company:Category|9:Agent:Company:Parent Category"
+                + "|10:Group:Company:Sub-Category|11:Group:Company:Category|12:Group:Company:Parent Category"
+                + "|13:CompanyDefault::Company default group",
+                "BR-02 default routed order: branch agents, branch groups, company agents, company groups, default");
+            Expect(RoutingPolicyRules.Validate(RoutingPolicyRules.DefaultSteps()) == null,
+                "BR-02a the built-in default order passes validation");
+        }
+
+        private static void BranchAgentBeatsCompanyAgentForItsBranchOnly()
+        {
+            var agents = new[]
+            {
+                BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA),
+                Ind(2, Cat, Sub, Item, "CO_ITEM")
+            };
+
+            var forA = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, Ctx(BranchA));
+            var forB = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, Ctx(BranchB));
+            var forNone = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, Ctx(null));
+
+            Expect(forA.Outcome.AssigneeCode == "BR_A",
+                "BR-03 a branch Parent Category agent beats a company Sub-Category agent for its branch");
+            Expect(forB.Outcome.AssigneeCode == "CO_ITEM",
+                "BR-03a branch A's mapping is not used for service branch B");
+            Expect(forNone.Outcome.AssigneeCode == "CO_ITEM",
+                "BR-03b without a service branch the company path decides");
+        }
+
+        private static void BranchAgentMustBeBasedInServiceBranch()
+        {
+            var agents = new[]
+            {
+                BranchInd(1, Cat, null, null, "ELSEWHERE", BranchA, BranchB),
+                BranchInd(2, Cat, Sub, null, "UNKNOWN_HOME", BranchA, null)
+            };
+
+            var trace = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(13, Co, Cat, null, null, 53) },
+                agents, null, Ctx(BranchA));
+
+            var parent = trace.Steps.First(s => s.Kind == "Agent" && s.Scope == "Branch" && s.Level == "Parent Category");
+            var category = trace.Steps.First(s => s.Kind == "Agent" && s.Scope == "Branch" && s.Level == "Category");
+            Expect(parent.State == DispatchStepState.Skipped
+                    && parent.Notes.Any(n => n.Contains("ELSEWHERE") && n.Contains("not based in the service branch")),
+                "BR-04 a branch-mapped agent based in another branch is skipped with the reason (O-3)");
+            Expect(category.State == DispatchStepState.Skipped,
+                "BR-04a a branch-mapped agent with no known home branch is skipped");
+            Expect(trace.Outcome.SupportGroupId == 53 && trace.Outcome.AssigneeCode == null,
+                "BR-04b routing falls through to the company Parent Category group");
+        }
+
+        private static void BranchGroupBeatsCompanyAgentInDefaultOrder()
+        {
+            var groups = new[] { BranchMap(11, Cat, null, null, 61, BranchA) };
+            var agents = new[] { Ind(1, Cat, Sub, Item, "CO_ITEM") };
+
+            var forA = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, groups, agents, null, Ctx(BranchA));
+            var forNone = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, groups, agents, null, Ctx(null));
+
+            Expect(forA.Outcome.SupportGroupId == 61 && forA.Outcome.AssigneeCode == null,
+                "BR-05 a branch Parent Category group beats a company Sub-Category agent (branch first)");
+            Expect(forNone.Outcome.AssigneeCode == "CO_ITEM",
+                "BR-05a without a service branch the company agent wins");
+        }
+
+        private static void CompanyStepsIgnoreBranchScopedRows()
+        {
+            var trace = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item,
+                new[] { BranchMap(11, Cat, null, null, 61, BranchA) },
+                new[] { BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA) },
+                77, Ctx(BranchB));
+
+            Expect(trace.Outcome.SupportGroupId == 77,
+                "BR-06 branch-scoped rows never act company-wide in the routed order");
+            Expect(trace.Steps.Where(s => s.Scope == "Company").All(s => s.State == DispatchStepState.NoMapping),
+                "BR-06a company steps list no branch-scoped row");
+        }
+
+        private static void BranchStepsNotApplicableWithoutServiceBranchOrApplicability()
+        {
+            var agents = new[]
+            {
+                BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA),
+                Ind(2, Cat, null, null, "CO_PARENT")
+            };
+
+            var noBranch = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, Ctx(null));
+            Expect(noBranch.Steps.Where(s => s.Scope == "Branch").All(s =>
+                    s.State == DispatchStepState.NotApplicable
+                    && s.Notes.Any(n => n.Contains("no service branch"))),
+                "BR-07 without a service branch every branch step is not applicable, with the reason");
+
+            var off = Ctx(BranchA);
+            off.BranchRoutingApplies = false;
+            var switchedOff = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, off);
+            Expect(switchedOff.Steps.Where(s => s.Scope == "Branch").All(s =>
+                    s.State == DispatchStepState.NotApplicable
+                    && s.Notes.Any(n => n.Contains("switched off for this request type and Parent Category"))),
+                "BR-07a applicability off: every branch step is not applicable, with the reason (O-4)");
+            Expect(switchedOff.Outcome.AssigneeCode == "CO_PARENT",
+                "BR-07b applicability off: routing uses the company-wide steps");
+        }
+
+        private static void PolicySwitchedOffAndReorderedStepsRespected()
+        {
+            var offSteps = RoutingPolicyRules.DefaultSteps();
+            offSteps.First(s => s.Scope == RoutingPolicyRules.ScopeBranch
+                && s.Kind == RoutingPolicyRules.KindAgent
+                && s.Level == RoutingPolicyRules.LevelParent).IsActive = false;
+            var offContext = Ctx(BranchA);
+            offContext.Steps = offSteps;
+
+            var agents = new[]
+            {
+                BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA),
+                Ind(2, Cat, null, null, "CO_PARENT")
+            };
+            var off = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, offContext);
+            var offStep = off.Steps.First(s => s.Kind == "Agent" && s.Scope == "Branch" && s.Level == "Parent Category");
+            Expect(offStep.State == DispatchStepState.SwitchedOff && off.Outcome.AssigneeCode == "CO_PARENT",
+                "BR-08 a switched-off step is reported and routing continues to the next step");
+
+            // Company steps first, then branch steps.
+            var reordered = RoutingPolicyRules.DefaultSteps();
+            foreach (var step in reordered)
+            {
+                step.StepOrder = step.Scope == RoutingPolicyRules.ScopeCompany
+                    ? step.StepOrder - 6
+                    : step.StepOrder + 6;
+            }
+
+            var reorderedContext = Ctx(BranchA);
+            reorderedContext.Steps = reordered;
+            var companyFirst = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item,
+                new[] { Map(13, Co, Cat, null, null, 53) },
+                new[] { BranchInd(1, Cat, Sub, Item, "BR_ITEM", BranchA, BranchA) },
+                null, reorderedContext);
+            Expect(RoutingPolicyRules.Validate(reordered) == null
+                    && companyFirst.Outcome.SupportGroupId == 53
+                    && companyFirst.Steps[0].Scope == "Company",
+                "BR-08a a saved order is followed: company group wins before a branch agent when company steps come first");
+        }
+
+        private static void RoutingPolicyValidation()
+        {
+            var duplicate = RoutingPolicyRules.DefaultSteps();
+            duplicate[1].Kind = duplicate[0].Kind;
+            duplicate[1].Scope = duplicate[0].Scope;
+            duplicate[1].Level = duplicate[0].Level;
+
+            var gap = RoutingPolicyRules.DefaultSteps();
+            gap[11].StepOrder = 13;
+
+            var shortList = RoutingPolicyRules.DefaultSteps();
+            shortList.RemoveAt(11);
+
+            var unknown = RoutingPolicyRules.DefaultSteps();
+            unknown[0].Kind = "Robot";
+
+            Expect(RoutingPolicyRules.Validate(duplicate) != null,
+                "BR-09 a repeated step is rejected");
+            Expect(RoutingPolicyRules.Validate(gap) != null,
+                "BR-09a a gap in step positions is rejected");
+            Expect(RoutingPolicyRules.Validate(shortList) != null,
+                "BR-09b a list without all 12 steps is rejected");
+            Expect(RoutingPolicyRules.Validate(unknown) != null,
+                "BR-09c an unknown kind is rejected");
+            Expect(RoutingPolicyRules.Validate(null) != null,
+                "BR-09d an empty list is rejected");
+        }
+
+        private static List<RoutingPolicyStepRow> SavedList(int companyId, int? requestTypeId, bool companyFirst)
+        {
+            var steps = RoutingPolicyRules.DefaultSteps();
+            foreach (var step in steps)
+            {
+                step.CompanyId = companyId;
+                step.RequestTypeId = requestTypeId;
+                if (companyFirst)
+                {
+                    step.StepOrder = step.Scope == RoutingPolicyRules.ScopeCompany
+                        ? step.StepOrder - 6
+                        : step.StepOrder + 6;
+                }
+            }
+
+            return steps;
+        }
+
+        private static void RoutingPolicyResolution()
+        {
+            var saved = new List<RoutingPolicyStepRow>();
+            saved.AddRange(SavedList(Co, null, true));
+            saved.AddRange(SavedList(Co, 5, false));
+            var broken = SavedList(Co, 7, false);
+            broken.RemoveAt(0);
+            saved.AddRange(broken);
+
+            string source;
+            var forType5 = RoutingPolicyRules.ResolvePolicy(Co, 5, saved, out source);
+            Expect(source == RoutingPolicyRules.SourceRequestType && forType5[0].Scope == RoutingPolicyRules.ScopeBranch,
+                "BR-10 a request type's saved list beats the company list");
+
+            var forType6 = RoutingPolicyRules.ResolvePolicy(Co, 6, saved, out source);
+            Expect(source == RoutingPolicyRules.SourceCompany && forType6[0].Scope == RoutingPolicyRules.ScopeCompany,
+                "BR-10a a type without its own list uses the company \"All types\" list");
+
+            RoutingPolicyRules.ResolvePolicy(Co, 7, saved, out source);
+            Expect(source == RoutingPolicyRules.SourceCompany,
+                "BR-10b an invalid saved list is passed over");
+
+            var otherCompany = RoutingPolicyRules.ResolvePolicy(2, 5, saved, out source);
+            Expect(source == RoutingPolicyRules.SourceDefault && otherCompany.Count == RoutingPolicyRules.StepCount,
+                "BR-10c another company's lists are ignored; the built-in default applies");
+        }
+
+        private static void BranchApplicabilityResolution()
+        {
+            var rows = new[]
+            {
+                new BranchApplicabilityRow { CompanyId = Co, RequestTypeId = null, CategoryId = Cat, BranchRoutingApplies = false },
+                new BranchApplicabilityRow { CompanyId = Co, RequestTypeId = 5, CategoryId = Cat, BranchRoutingApplies = true },
+                new BranchApplicabilityRow { CompanyId = 2, RequestTypeId = null, CategoryId = 999, BranchRoutingApplies = false }
+            };
+
+            Expect(RoutingPolicyRules.ResolveBranchApplies(Co, 5, Cat, rows),
+                "BR-11 a request-type row beats the all-types row");
+            Expect(!RoutingPolicyRules.ResolveBranchApplies(Co, 6, Cat, rows),
+                "BR-11a the all-types row applies to other request types");
+            Expect(RoutingPolicyRules.ResolveBranchApplies(Co, 6, 999, rows),
+                "BR-11b no row (or only another company's row) means branch routing applies");
+            Expect(RoutingPolicyRules.ResolveBranchApplies(Co, 6, Cat + 1, null),
+                "BR-11c an empty table means branch routing applies");
+        }
+
+        private static void RoutedAgentMatchesRoutedOutcome()
+        {
+            var mismatches = 0;
+            for (var a = 0; a < 27; a++)
+            {
+                var agents = new List<IndividualMappingRow>();
+                AddAgentLevel(agents, a % 3, 1, Cat, Sub, Item, "A_ITEM");
+                AddAgentLevel(agents, (a / 3) % 3, 2, Cat, Sub, null, "A_CAT");
+                AddAgentLevel(agents, (a / 9) % 3, 3, Cat, null, null, "A_PARENT");
+                var legacy = SupportGroupRules.ResolveEligibleAgent(Co, Cat, Sub, Item, agents);
+                var routed = SupportGroupRules.ResolveRoutedAgent(Co, Cat, Sub, Item, NoneGroups(), agents, null);
+                var routedDefault = SupportGroupRules.ResolveRoutedAgent(Co, Cat, Sub, Item, NoneGroups(), agents, Ctx(BranchA));
+                if (legacy != routed || legacy != routedDefault)
+                {
+                    mismatches++;
+                }
+            }
+
+            Expect(mismatches == 0,
+                "BR-12 without branch rows the routed mapped agent equals the Phase E mapped agent (27 cases)");
+
+            var branchGroupWins = SupportGroupRules.ResolveRoutedAgent(
+                Co, Cat, Sub, Item,
+                new[] { BranchMap(11, Cat, null, null, 61, BranchA) },
+                new[] { Ind(1, Cat, Sub, Item, "CO_ITEM") },
+                Ctx(BranchA));
+            Expect(branchGroupWins == null,
+                "BR-12a when a branch group wins, the company agent is not the mapped agent");
+
+            var branchAgent = SupportGroupRules.ResolveRoutedAgent(
+                Co, Cat, Sub, Item, NoneGroups(),
+                new[] { BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA), Ind(2, Cat, Sub, Item, "CO_ITEM") },
+                Ctx(BranchA));
+            Expect(branchAgent == "BR_A",
+                "BR-12b the branch agent that routing picks is the mapped agent");
+        }
+
+        private static void ServiceBranchCreateRules()
+        {
+            var enrolled = new[] { BranchA, BranchB };
+            var none = new int[0];
+
+            Expect(!ServiceBranchRules.IsOffered(none) && ServiceBranchRules.IsOffered(enrolled),
+                "SB-01 the dropdown is offered only when the company has enrolled branches (O-8)");
+            Expect(ServiceBranchRules.DefaultServiceBranch(BranchA, enrolled) == BranchA,
+                "SB-02 the home branch is pre-selected when it is enrolled");
+            Expect(ServiceBranchRules.DefaultServiceBranch(43, enrolled) == null,
+                "SB-02a an unenrolled home branch is not pre-selected");
+
+            var ignored = ServiceBranchRules.ValidateChoice(BranchA, none);
+            Expect(ignored.IsValid && ignored.ServiceBranchId == null,
+                "SB-03 with no enrolled branch the choice is ignored and null is stored");
+            var missing = ServiceBranchRules.ValidateChoice(null, enrolled);
+            Expect(!missing.IsValid && missing.Error == ServiceBranchRules.SelectBranchMessage,
+                "SB-03a with enrolled branches a choice is required");
+            var notOffered = ServiceBranchRules.ValidateChoice(43, enrolled);
+            Expect(!notOffered.IsValid && notOffered.Error == ServiceBranchRules.BranchNotOfferedMessage,
+                "SB-03b a branch that is not enrolled is refused");
+            var chosen = ServiceBranchRules.ValidateChoice(BranchB, enrolled);
+            Expect(chosen.IsValid && chosen.ServiceBranchId == BranchB,
+                "SB-03c an enrolled branch is accepted");
+        }
+
+        private static void ServiceBranchReassignRules()
+        {
+            var enrolled = new[] { BranchA, BranchB };
+
+            var moves = ServiceBranchRules.OnReassign(BranchA, BranchB, enrolled);
+            Expect(moves.Changes && moves.OldServiceBranchId == BranchA && moves.NewServiceBranchId == BranchB,
+                "SB-04 reassigning to an agent of another enrolled branch moves the service branch (O-6)");
+            Expect(!ServiceBranchRules.OnReassign(BranchA, BranchA, enrolled).Changes,
+                "SB-04a same branch: unchanged");
+            Expect(!ServiceBranchRules.OnReassign(null, BranchB, enrolled).Changes,
+                "SB-04b a ticket without a service branch keeps none");
+            Expect(!ServiceBranchRules.OnReassign(BranchA, null, enrolled).Changes,
+                "SB-04c an assignee with no known home branch: unchanged");
+            Expect(!ServiceBranchRules.OnReassign(BranchA, 43, enrolled).Changes,
+                "SB-04d an assignee based in a branch that is not enrolled: unchanged (O-11)");
+        }
+
+        // "All types": company first. Types 5 and 8: branch first. Type 8 has
+        // branch routing switched off for Parent Category Cat.
+        private static CompanyRoutingConfiguration SampleRoutingConfiguration()
+        {
+            var configuration = new CompanyRoutingConfiguration { CompanyId = Co };
+            configuration.PolicyRows.AddRange(SavedList(Co, null, true));
+            configuration.PolicyRows.AddRange(SavedList(Co, 5, false));
+            configuration.PolicyRows.AddRange(SavedList(Co, 8, false));
+            configuration.ApplicabilityRows.Add(new BranchApplicabilityRow
+            {
+                CompanyId = Co,
+                RequestTypeId = 8,
+                CategoryId = Cat,
+                BranchRoutingApplies = false
+            });
+            return configuration;
+        }
+
+        private static void RoutingContextFromConfiguration()
+        {
+            var configuration = SampleRoutingConfiguration();
+
+            var type5 = RoutingPolicyRules.BuildContext(configuration, Co, 5, Cat, BranchA);
+            Expect(type5.PolicySource == RoutingPolicyRules.SourceRequestType
+                    && type5.Steps[0].Scope == RoutingPolicyRules.ScopeBranch
+                    && type5.BranchRoutingApplies
+                    && type5.ServiceBranchId == BranchA,
+                "BR-13 the context carries the request type's list, applicability and the service branch");
+
+            var type6 = RoutingPolicyRules.BuildContext(configuration, Co, 6, Cat, BranchA);
+            Expect(type6.PolicySource == RoutingPolicyRules.SourceCompany && type6.BranchRoutingApplies,
+                "BR-13a a type without its own list or flag uses the \"All types\" list; branch routing applies");
+
+            var type8 = RoutingPolicyRules.BuildContext(configuration, Co, 8, Cat, BranchA);
+            var type8OtherParent = RoutingPolicyRules.BuildContext(configuration, Co, 8, Cat + 1, BranchA);
+            Expect(!type8.BranchRoutingApplies && type8OtherParent.BranchRoutingApplies,
+                "BR-13d the applicability flag is per request type and Parent Category");
+
+            var otherCompany = RoutingPolicyRules.BuildContext(configuration, 2, 5, Cat, BranchA);
+            Expect(otherCompany.PolicySource == RoutingPolicyRules.SourceDefault && otherCompany.BranchRoutingApplies,
+                "BR-13b another company's configuration is ignored: built-in default, branch routing applies");
+
+            var none = RoutingPolicyRules.BuildContext(null, Co, 5, Cat, null);
+            Expect(none.PolicySource == RoutingPolicyRules.SourceDefault
+                    && none.Steps.Count == RoutingPolicyRules.StepCount
+                    && none.BranchRoutingApplies
+                    && !none.ServiceBranchId.HasValue,
+                "BR-13c no configuration: built-in default, no service branch");
+        }
+
+        // Mirrors DispatchService.ResolveMappedAgentFromRows: one load of the
+        // company's rows and configuration, then a context per ticket.
+        private static void MappedAgentPerTicketFromLoadedRows()
+        {
+            var configuration = SampleRoutingConfiguration();
+            var agents = new[]
+            {
+                BranchInd(1, Cat, null, null, "BR_A", BranchA, BranchA),
+                Ind(2, Cat, Sub, Item, "CO_ITEM")
+            };
+            var groups = NoneGroups();
+
+            Func<int, int?, string> mapped = (requestTypeId, serviceBranchId) =>
+                SupportGroupRules.ResolveRoutedAgent(
+                    Co, Cat, Sub, Item, groups, agents,
+                    RoutingPolicyRules.BuildContext(configuration, Co, requestTypeId, Cat, serviceBranchId));
+
+            Expect(mapped(5, BranchA) == "BR_A",
+                "BR-14 type 5 (branch first), service branch A: the branch agent is the mapped agent");
+            Expect(mapped(5, BranchB) == "CO_ITEM",
+                "BR-14a type 5, service branch B: branch A's mapping does not count");
+            Expect(mapped(5, null) == "CO_ITEM",
+                "BR-14b type 5, no service branch: the company agent is the mapped agent");
+            Expect(mapped(7, BranchA) == "CO_ITEM",
+                "BR-14c a type on the company-first list: the company agent wins before the branch agent");
+            Expect(mapped(8, BranchA) == "CO_ITEM",
+                "BR-14d a branch-first type with branch routing off for the Parent Category: the company agent is the mapped agent");
         }
 
         private static GroupMappingRow Map(

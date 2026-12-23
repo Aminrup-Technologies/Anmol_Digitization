@@ -9,10 +9,12 @@ namespace AnmolDristi.ITSM.DAL.Entities
     /// What: Phase E company-wide taxonomy → support agent mapping (Intelligent
     ///       Dispatch). Routing is keyed by CompanyId + Category / SubCategory /
     ///       Item; branch is NOT an input to routing.
-    /// Why:  Owner-confirmed company-wide routing. BranchId and IsBranchDefault
-    ///       are retained only so historical rows survive the migration; code
-    ///       must not read them for routing.
+    /// Why:  Owner-confirmed company-wide routing. IsBranchDefault is retained
+    ///       only so historical rows survive the migration; code must not read
+    ///       it for routing.
     /// When: 2026-12-04 (Phase E).
+    ///       2026-12-21: BranchId is the mapping scope for the branch routing
+    ///       layer (null = company-wide).
     /// </summary>
     [Table("MST_SupportMapping", Schema = "itsm")]
     public class SupportMapping
@@ -29,8 +31,10 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int CompanyId { get; set; }
 
         /// <summary>
-        /// RETIRED from routing (Phase E). Nullable so new rows need not supply
-        /// a branch; historical rows keep their value. FK → dbo.MST_Branch.Id.
+        /// Mapping scope. Null = company-wide. A value = this branch only,
+        /// used by the branch routing steps (2026-12-21). Phase E retired the
+        /// column from routing on 2026-12-04; the branch layer gives it this
+        /// new meaning. FK → dbo.MST_Branch.Id.
         /// </summary>
         public int? BranchId { get; set; }
 

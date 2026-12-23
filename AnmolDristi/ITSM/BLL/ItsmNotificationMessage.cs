@@ -787,6 +787,11 @@ namespace AnmolDristi.ITSM.BLL
                 return "No SLA";
             }
 
+            if (string.Equals(actionType, TicketUpdateService.ServiceBranchChangeAction, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Service branch";
+            }
+
             return Shown(actionType, "Step");
         }
 

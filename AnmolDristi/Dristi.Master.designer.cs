@@ -409,6 +409,24 @@ namespace AnmolDristi {
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_Module;
         
         /// <summary>
+        /// ITSM_AdminHome control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_AdminHome;
+        
+        /// <summary>
+        /// lnkItsmAdminHome control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.WebControls.HyperLink lnkItsmAdminHome;
+        
+        /// <summary>
         /// ITSM_TicketList control.
         /// </summary>
         /// <remarks>
@@ -488,6 +506,24 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_CompanyItTeam;
+        
+        /// <summary>
+        /// ITSM_CompanyBranches control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_CompanyBranches;
+        
+        /// <summary>
+        /// ITSM_RoutingPolicy control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_RoutingPolicy;
         
         /// <summary>
         /// SwitchUserLink control.

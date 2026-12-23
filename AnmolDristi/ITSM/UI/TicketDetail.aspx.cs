@@ -462,7 +462,11 @@ namespace AnmolDristi.ITSM.UI
             lblCategory.Text = Enc(dto.CategoryName)
                 + (string.IsNullOrEmpty(dto.SubCategoryName) ? "" : " > " + Enc(dto.SubCategoryName))
                 + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + Enc(dto.ItemName));
-            lblBranch.Text = Enc(dto.BranchName);
+            // Home branch drives SLA and lists (O-2); the service branch, when
+            // set, is where the work is routed.
+            lblBranch.Text = string.IsNullOrEmpty(dto.ServiceBranchName)
+                ? Enc(dto.BranchName)
+                : "Home: " + Enc(dto.BranchName) + "<br />Service: " + Enc(dto.ServiceBranchName);
             lblImpactBadge.Text = "Impact " + Enc(Fact(dto.ImpactName));
             lblImpactBadge.CssClass = FactClass(dto.ImpactName);
             lblUrgencyBadge.Text = "Urgency " + Enc(Fact(dto.UrgencyName));

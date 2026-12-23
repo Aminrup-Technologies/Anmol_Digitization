@@ -20,6 +20,9 @@
 //       IsEligibleAgentPathAssignee resolve RoleKey ITSM_Agent only via
 //       ItsmAgentRoleLookup (DAL). ITSMAdmin alone fails closed. Missing
 //       role rows fail closed (false).
+//       2026-12-21 (branch routing layer): the mapped-agent check reads the
+//       ticket's RequestTypeId and ServiceBranchId so it names the same
+//       agent routing would (docs/itsm_branch_routing_layer_design.md §5).
 // Why: A TicketApprovals row must not make an approver a general processor.
 //       Non-terminal status is not authorization. The permission gate
 //       must be tenant-scoped to prevent cross-company access via ?id=.
@@ -96,10 +99,11 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             if (string.IsNullOrWhiteSpace(assigneeCode)
-                // Phase E: mapped-agent check is company-scoped. branchId is kept
-                // in the signature for ticket location only (callers unchanged).
-                && DispatchService.IsMappedAgent(
-                    context, ticketCompanyId.Value, categoryId, subCategoryId, itemId, actorCode))
+                // Mapped-agent check routes with the ticket's request type and
+                // service branch. branchId (home branch) is kept in the
+                // signature for ticket location only (callers unchanged).
+                && IsMappedAgentForTicket(
+                    context, ticketId, ticketCompanyId.Value, categoryId, subCategoryId, itemId, actorCode))
             {
                 return true;
             }
@@ -124,6 +128,36 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return false;
+        }
+
+        private static bool IsMappedAgentForTicket(
+            ItsmDbContext context,
+            int ticketId,
+            int companyId,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            string actorCode)
+        {
+            var keys = context.Tickets
+                .AsNoTracking()
+                .Where(t => t.Id == ticketId)
+                .Select(t => new { t.RequestTypeId, t.ServiceBranchId })
+                .FirstOrDefault();
+            if (keys == null)
+            {
+                return false;
+            }
+
+            return DispatchService.IsMappedAgent(
+                context,
+                companyId,
+                keys.RequestTypeId,
+                keys.ServiceBranchId,
+                categoryId,
+                subCategoryId,
+                itemId,
+                actorCode);
         }
 
         public static bool IsActiveGroupMember(

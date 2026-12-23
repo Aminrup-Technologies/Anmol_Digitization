@@ -10,6 +10,12 @@
 //       audit, notification or SLA row. The context is used for reads only
 //       (AsNoTracking). The requester must belong to the admin's own company.
 // Language level: C# 5 compatible.
+// When: 2026-12-21 (branch routing layer, Phase 5)
+// What: Optional service branch input (null = the Create Ticket
+//       pre-selection), a Scope per trace row, and the routing order source
+//       and branch applicability of the simulated ticket.
+// Why:  docs/itsm_branch_routing_layer_design.md §5. Same planner calls as
+//       TicketService, still read-only.
 // ========================================================================
 
 using System;
@@ -49,6 +55,9 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>Agent, Group or Company default.</summary>
         public string Kind { get; set; }
+
+        /// <summary>Service branch, Company-wide, or empty for the company default.</summary>
+        public string Scope { get; set; }
 
         public string Level { get; set; }
 
@@ -92,6 +101,15 @@ namespace AnmolDristi.ITSM.BLL
         public string CategoryName { get; set; }
 
         public string SubCategoryName { get; set; }
+
+        /// <summary>The service branch used, or why there is none.</summary>
+        public string ServiceBranchText { get; set; }
+
+        /// <summary>Which routing order applied (request type, All types, built-in default).</summary>
+        public string PolicySourceText { get; set; }
+
+        /// <summary>Whether service branch steps were tried, and why not.</summary>
+        public string BranchRoutingText { get; set; }
 
         /// <summary>True when ticket creation would succeed with these inputs.</summary>
         public bool WouldCreate { get; set; }
@@ -162,9 +180,23 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>The admin company's enrolled service branches.</summary>
+        public List<RoutingDryRunLookup> ListServiceBranches(int adminCompanyId)
+        {
+            return new ServiceBranchLookupService().ListEnrolled(adminCompanyId)
+                .Select(b => new RoutingDryRunLookup
+                {
+                    Value = b.BranchId.ToString(CultureInfo.InvariantCulture),
+                    Text = b.Name
+                })
+                .ToList();
+        }
+
         /// <summary>
         /// Runs the dry run. <paramref name="adminCompanyId"/> is the signed-in
         /// admin's company; a requester from another company is refused.
+        /// <paramref name="serviceBranchId"/> null simulates the Create Ticket
+        /// pre-selection (the home branch when enrolled).
         /// </summary>
         public RoutingDryRunResult Run(
             int adminCompanyId,
@@ -172,7 +204,8 @@ namespace AnmolDristi.ITSM.BLL
             int requestTypeId,
             int categoryId,
             int subCategoryId,
-            int? itemId)
+            int? itemId,
+            int? serviceBranchId = null)
         {
             var result = new RoutingDryRunResult();
             requesterCode = SupportGroupRules.NormalizeEmployeeCode(requesterCode);
@@ -227,6 +260,10 @@ namespace AnmolDristi.ITSM.BLL
                             + "The dry run is limited to your own company.");
                     }
                 }
+
+                // A chosen branch is validated as Create Ticket would; with
+                // none, the Create Ticket pre-selection is simulated.
+                TicketCreationPlanner.PlanServiceBranch(context, plan, serviceBranchId, true);
 
                 if (!plan.IsBlocked)
                 {
@@ -293,6 +330,7 @@ namespace AnmolDristi.ITSM.BLL
                 });
             }
 
+            FillRoutingContext(context, result, plan);
             if (plan.Dispatch != null)
             {
                 FillLevels(context, result, plan);
@@ -320,6 +358,7 @@ namespace AnmolDristi.ITSM.BLL
                 var dto = new RoutingDryRunLevelDto
                 {
                     Order = step.Order,
+                    Scope = ScopeText(step.Scope),
                     Level = step.Level,
                     State = StateText(step.State)
                 };
@@ -486,7 +525,52 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        private static void FillRoutingContext(
+            ItsmDbContext context, RoutingDryRunResult result, TicketCreationPlan plan)
+        {
+            result.ServiceBranchText = plan.ServiceBranchId.HasValue
+                ? ServiceBranchData.BranchText(context, plan.ServiceBranchId)
+                : "None. A company with no enrolled branch has no service branch; otherwise see the Service branch stage.";
+
+            var routing = plan.Routing;
+            if (routing == null)
+            {
+                return;
+            }
+
+            result.PolicySourceText = string.Equals(routing.PolicySource, RoutingPolicyRules.SourceRequestType, StringComparison.Ordinal)
+                ? "This request type's own order (Routing Policy page)."
+                : string.Equals(routing.PolicySource, RoutingPolicyRules.SourceCompany, StringComparison.Ordinal)
+                    ? "The company All types order (Routing Policy page)."
+                    : "The built-in default order: service branch first, then company-wide.";
+
+            if (!routing.ServiceBranchId.HasValue)
+            {
+                result.BranchRoutingText = "Not used: the ticket has no service branch, so only company-wide steps are tried.";
+            }
+            else if (!routing.BranchRoutingApplies)
+            {
+                result.BranchRoutingText = "Not used: branch routing is switched off for this request type and Parent Category.";
+            }
+            else
+            {
+                result.BranchRoutingText = "Used: service branch steps are tried in their place in the order.";
+            }
+        }
+
         // ── Display helpers ───────────────────────────────────────────────
+
+        private static string ScopeText(string scope)
+        {
+            if (string.Equals(scope, RoutingPolicyRules.ScopeBranch, StringComparison.Ordinal))
+            {
+                return "Service branch";
+            }
+
+            return string.Equals(scope, RoutingPolicyRules.ScopeCompany, StringComparison.Ordinal)
+                ? "Company-wide"
+                : string.Empty;
+        }
 
         private static string StateText(DispatchStepState state)
         {
@@ -496,6 +580,7 @@ namespace AnmolDristi.ITSM.BLL
                 case DispatchStepState.Skipped: return "Skipped";
                 case DispatchStepState.NotEvaluated: return "Not evaluated";
                 case DispatchStepState.NotApplicable: return "Not applicable";
+                case DispatchStepState.SwitchedOff: return "Switched off";
                 default: return "No mapping";
             }
         }

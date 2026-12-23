@@ -110,6 +110,16 @@ namespace AnmolDristi.ITSM.DAL
         public DbSet<SupportGroupMapping> SupportGroupMappings { get; set; }
 
         /// <summary>
+        /// Branch routing layer (2026-12-21): branches enrolled per company,
+        /// the routing order, and branch-routing applicability.
+        /// </summary>
+        public DbSet<CompanyBranch> CompanyBranches { get; set; }
+
+        public DbSet<RoutingPolicyStep> RoutingPolicySteps { get; set; }
+
+        public DbSet<BranchRoutingApplicability> BranchRoutingApplicabilities { get; set; }
+
+        /// <summary>
         /// Global IT Head approver configuration. Only one active row permitted.
         /// </summary>
         public DbSet<ApprovalConfiguration> ApprovalConfigurations { get; set; }
