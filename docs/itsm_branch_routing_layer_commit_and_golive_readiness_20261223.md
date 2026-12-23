@@ -78,7 +78,7 @@ Other observed items (2026-12-23): Admin Home hub with 7 sections, 25 links carr
 | D-2 | Is the ITSM business owner's confirmation of `C-11` / O-7 on the record? | Required by the plan before the LIVE schema script runs. The design status was "direction approved in chat; not signed". | **Answered in chat 2026-12-23 10:16 IST: "D-2 : Yes, Accepted."** Recorded additively. Still a chat answer without a signature or role; the owner decides if it is enough. Not required to commit or to test on UAT. |
 | T-1 | What to do about the 10 ApprovalSeeding failures | They expect the uncommitted 2026-12-11 R10 package that was never wired in. | Options: align tests to HEAD plus QUEUE-1, wire R10, or leave as a known issue. Not mine to pick. **2026-12-23 ~11:32 IST:** the requester's approval baseline (recorded in `docs/INDEX.md`) keeps switch-driven seeding, one row when the Reporting Manager is the IT HOD, and QUEUE-1. That points to aligning the tests to HEAD plus QUEUE-1. Tests not yet changed. |
 | T-2 | What to do about the 26 Notification failures | 25 are a missing `dbo.UserRole` table in the disposable test schema; 1 is guard R-7, which asserts `ClaimAuditorRouting.cs` is **not** in the project, while `6d764b7` added it. | Both are pre-existing at HEAD. Not mine to pick. |
-| D-4 | Let the IT HOD raise a Change Request, approved by the IT HOD's Reporting Manager (`docs/INDEX.md` C-12) | Stated in chat on 2026-12-23. It conflicts with C3 and with HEAD, which refuses the create. | Not part of this branch-routing release. It needs a code change, flyer/SOP updates and its own UAT. Open: Company IT Team membership for the IT HOD, and the case where the IT HOD's manager is not valid. **Answered in chat 2026-12-23:** no membership needed; refuse the create when the IT HOD's manager is not valid. |
+| D-4 | Let the IT HOD raise a Change Request, approved by the IT HOD's Reporting Manager (`docs/INDEX.md` C-12) | Stated in chat on 2026-12-23. It conflicts with C3 and with HEAD, which refuses the create. | Not part of this branch-routing release. It needs a code change, flyer/SOP updates and its own UAT. Open: Company IT Team membership for the IT HOD, and the case where the IT HOD's manager is not valid. **Answered in chat 2026-12-23:** no membership needed; refuse the create when the IT HOD's manager is not valid. Implemented in the working tree after `6f0472a` (uncommitted). **Observed on `AnmolDristiDev` 2026-12-23** (basic run, test tickets only): see §5.5. |
 | D-3 | Split `CategoryConfig.aspx` into Taxonomy and Support Mapping pages | Agreed on 2026-12-22 to be done **after** the UAT scenarios. Not started. | Either ship the layer first and split later, or split and re-run the Category Config pass. |
 
 ---
@@ -88,6 +88,25 @@ Other observed items (2026-12-23): Admin Home hub with 7 sections, 25 links carr
 **Nothing has been committed, staged or pushed.** `AGENTS.md` forbids that unless asked.
 
 **Additive commit record (2026-12-23).** At the requester's instruction in chat ("Commit the branch-routing work first … then build this change on top"), the 61 files in §5.1 other than the docs were staged by name and committed as `2a7a522` on `Q3_Oct26_Dec26_AILWorks_AminrupSupport`. The documentation commit follows it. The four files in §5.2 were not staged. Nothing was pushed or tagged. The sentence above is kept as the state when this report was written.
+
+### 5.5 Additive UAT record for D-4 / C-12 (2026-12-23, `AnmolDristiDev`)
+
+Run in the local IIS Express (port 53713) against the UAT database, as AHO445 switching to the named users. These are observations from that session and from read-only SQL afterwards. They are not a signed UAT, carry no owner approval, and do not cover LIVE.
+
+| Check | Ticket | Observed |
+| --- | --- | --- |
+| IT HOD (AHO540) sees CR on Create Ticket | n/a | Yes |
+| CR raised by the IT HOD | 168 (`CR26120012`) | `Pending Approval`; one `Manager` approval row for D006 (the IT HOD's Reporting Manager); no `ItHead` row; email queued |
+| D006 approves | 168 | Status `New`; no IT HOD step |
+| D006 rejects a second CR | 169 (`CR26120013`) | Status `Rejected` |
+| IT HOD has no Approve / Reject on own CR | 169 | Only Cancel offered |
+| Regression: CR by an IT team member (AHO445) | 170 (`CR26120014`) | One `ItHead` row (AHO540), no `Manager` row |
+| Regression: SR by the IT HOD | 171 (`SR26120042`) | One `Manager` row (D006), no `ItHead` row |
+| Non-member (AHO017) on Create Ticket | n/a | Only IR and SR offered; no CR |
+
+Cleanup: tickets 168, 170 and 171 were cancelled in the UI; 169 was already `Rejected`. A read-only query afterwards showed `Cancelled`, `Rejected`, `Cancelled`, `Cancelled` for 168 to 171. The table held 168 tickets, up from 164, with maximum Id 171. Ticket 168 was approved by D006 before cancelling, so it passed through `New`.
+
+Not observed on UAT: the refusal when the IT HOD's Reporting Manager is missing, inactive or in another company. The requester declined the data-changing variant. That case is covered only by the LocalDB tests (`ITSM.ApprovalRulesTests`, `ITSM.ApprovalSeedingIntegrationTests`). No approval-email delivery was checked beyond a queue row for ticket 168.
 
 ### 5.1 Files to stage (by name, never `git add -A`)
 
