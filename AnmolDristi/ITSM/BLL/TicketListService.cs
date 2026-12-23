@@ -34,6 +34,7 @@ namespace AnmolDristi.ITSM.BLL
         public string TicketNumber { get; set; }
         public string Title { get; set; }
         public string RequestTypeName { get; set; }
+        public int StatusId { get; set; }
         public string StatusName { get; set; }
         public string PriorityName { get; set; }
         public string RequesterName { get; set; }
@@ -148,15 +149,13 @@ namespace AnmolDristi.ITSM.BLL
                 return new List<TicketListItemDto>();
             }
 
-            filter.AssigneeCode = actorCode;
-            filter.OpenOnly = true;
-
             using (var context = new ItsmDbContext())
             {
+                var query = BuildAgentQueueQuery(context, actorCode, filter, companyId);
                 return AttachResolutionClocks(
                     context,
                     companyId,
-                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
+                    SortQueue(query).ToList());
             }
         }
 
@@ -168,21 +167,15 @@ namespace AnmolDristi.ITSM.BLL
                 return new List<TicketListItemDto>();
             }
 
-            if (filter == null)
-            {
-                filter = new TicketListFilter();
-            }
-
-            filter.OpenOnly = true;
-
             using (var context = new ItsmDbContext())
             {
                 // Opportunistic monitor pass when the open queue is loaded.
                 new SlaMonitorService().RunMonitorPass(companyId);
+                var query = BuildOpenQueueQuery(context, filter, companyId);
                 return AttachResolutionClocks(
                     context,
                     companyId,
-                    SortQueue(BuildQueueQuery(context, filter, companyId)).ToList());
+                    SortQueue(query).ToList());
             }
         }
 
@@ -205,25 +198,13 @@ namespace AnmolDristi.ITSM.BLL
                 return new List<TicketListItemDto>();
             }
 
-            var scoped = new TicketListFilter();
-            if (filter != null)
-            {
-                scoped.StatusId = filter.StatusId;
-                scoped.RequestTypeId = filter.RequestTypeId;
-                scoped.BranchId = filter.BranchId;
-                scoped.BranchIds = filter.BranchIds;
-                scoped.PriorityId = filter.PriorityId;
-                scoped.SearchText = filter.SearchText;
-            }
-
-            scoped.InvolvedActorCode = actorCode;
-
             using (var context = new ItsmDbContext())
             {
+                var query = BuildClosedQueueQuery(context, actorCode, filter, companyId);
                 return AttachResolutionClocks(
                     context,
                     companyId,
-                    SortQueue(BuildQueueQuery(context, scoped, companyId)).ToList());
+                    SortQueue(query).ToList());
             }
         }
 
@@ -237,13 +218,11 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
+                var query = BuildMyTicketsQuery(context, requesterCode, filter, companyId);
                 return AttachResolutionClocks(
                     context,
                     companyId,
-                    SortQueue(
-                        BuildQueueQuery(context, filter, companyId)
-                            .Where(t => t.RequesterCode == requesterCode))
-                        .ToList());
+                    SortQueue(query).ToList());
             }
         }
 
@@ -274,49 +253,24 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                var mine = CopyUiFilter(filter);
-                mine.AssigneeCode = actorCode;
-                mine.OpenOnly = true;
-                if (TicketListAccessRules.AllowMyAssignedQueueForActor(actorCode, mine.AssigneeCode))
+                var baseUiFilter = CopyUiFilter(filter);
+                if (TicketListAccessRules.AllowMyAssignedQueueForActor(actorCode, baseUiFilter.AssigneeCode))
                 {
-                    counts.MyQueue = BuildQueueQuery(context, mine, companyId).Count();
+                    counts.MyQueue = BuildAgentQueueQuery(context, actorCode, baseUiFilter, companyId).Count();
                 }
 
                 if (includeAllOpen)
                 {
-                    var open = CopyUiFilter(filter);
-                    open.OpenOnly = true;
-                    counts.AllOpen = BuildQueueQuery(context, open, companyId).Count();
+                    counts.AllOpen = BuildOpenQueueQuery(context, baseUiFilter, companyId).Count();
                 }
 
-                counts.MyTickets = BuildQueueQuery(context, CopyUiFilter(filter), companyId)
-                    .Where(t => t.RequesterCode == actorCode)
-                    .Count();
-
-                var closed = CopyUiFilter(filter);
-                closed.InvolvedActorCode = actorCode;
-                counts.Closed = BuildQueueQuery(context, closed, companyId).Count();
+                counts.MyTickets = BuildMyTicketsQuery(context, actorCode, baseUiFilter, companyId).Count();
+                counts.Closed = BuildClosedQueueQuery(context, actorCode, baseUiFilter, companyId).Count();
 
                 if (includeApprovals)
                 {
-                    TicketListFilter approvalFilter = null;
-                    if (filter != null && filter.RequestTypeId.HasValue)
-                    {
-                        approvalFilter = new TicketListFilter
-                        {
-                            RequestTypeId = filter.RequestTypeId
-                        };
-                    }
-
-                    counts.Approvals = context.TicketApprovals
-                        .AsNoTracking()
-                        .Where(a => a.ApproverCode == actorCode
-                                    && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
-                        .Join(
-                            BuildQueueQuery(context, approvalFilter, companyId),
-                            approval => approval.TicketId,
-                            ticket => ticket.Id,
-                            (approval, ticket) => ticket.Id)
+                    counts.Approvals = BuildApprovalQueueQuery(context, actorCode, baseUiFilter, companyId)
+                        .Select(t => t.Id)
                         .Distinct()
                         .Count();
                 }
@@ -347,6 +301,160 @@ namespace AnmolDristi.ITSM.BLL
 
             counts.Unassigned = seen.Count;
             return counts;
+        }
+
+        /// <summary>
+        /// Per-status counts for one SQL-backed view using the same predicate
+        /// as its list, ignoring any StatusId filter so every lifecycle stage
+        /// displays its count while one stage is selected.
+        /// </summary>
+        public Dictionary<int, int> GetViewStatusCounts(
+            string actorCode,
+            string viewKey,
+            TicketListFilter filter)
+        {
+            var result = new Dictionary<int, int>();
+            var normalizedActor = SupportGroupRules.NormalizeEmployeeCode(actorCode);
+            if (normalizedActor == null)
+            {
+                return result;
+            }
+
+            var companyId = ItsmTenantContext.ResolveCompanyId(normalizedActor);
+            if (companyId <= 0)
+            {
+                return result;
+            }
+
+            var baseFilter = CopyUiFilter(filter);
+            baseFilter.StatusId = null;
+
+            using (var context = new ItsmDbContext())
+            {
+                IQueryable<TicketListItemDto> query;
+                switch (viewKey)
+                {
+                    case TicketLifecycleStages.ViewMyQueue:
+                        if (!TicketListAccessRules.AllowMyAssignedQueueForActor(normalizedActor, baseFilter.AssigneeCode))
+                        {
+                            return result;
+                        }
+
+                        query = BuildAgentQueueQuery(context, normalizedActor, baseFilter, companyId);
+                        break;
+                    case TicketLifecycleStages.ViewAllOpen:
+                        query = BuildOpenQueueQuery(context, baseFilter, companyId);
+                        break;
+                    case TicketLifecycleStages.ViewMyTickets:
+                        query = BuildMyTicketsQuery(context, actorCode, baseFilter, companyId);
+                        break;
+                    case TicketLifecycleStages.ViewClosed:
+                        query = BuildClosedQueueQuery(context, normalizedActor, baseFilter, companyId);
+                        break;
+                    case TicketLifecycleStages.ViewApprovals:
+                        var approvalGroups = BuildApprovalQueueQuery(context, normalizedActor, baseFilter, companyId)
+                            .Select(t => new { t.Id, t.StatusId })
+                            .Distinct()
+                            .GroupBy(t => t.StatusId)
+                            .Select(g => new { StatusId = g.Key, Count = g.Count() })
+                            .ToList();
+                        for (var i = 0; i < approvalGroups.Count; i++)
+                        {
+                            result[approvalGroups[i].StatusId] = approvalGroups[i].Count;
+                        }
+
+                        return result;
+                    default:
+                        return result;
+                }
+
+                var grouped = query
+                    .GroupBy(t => t.StatusId)
+                    .Select(g => new { StatusId = g.Key, Count = g.Count() })
+                    .ToList();
+                for (var i = 0; i < grouped.Count; i++)
+                {
+                    result[grouped[i].StatusId] = grouped[i].Count;
+                }
+            }
+
+            return result;
+        }
+
+        private static IQueryable<TicketListItemDto> BuildAgentQueueQuery(
+            ItsmDbContext context,
+            string normalizedActor,
+            TicketListFilter filter,
+            int companyId)
+        {
+            var scoped = CopyUiFilter(filter);
+            scoped.AssigneeCode = normalizedActor;
+            scoped.OpenOnly = true;
+            return BuildQueueQuery(context, scoped, companyId);
+        }
+
+        private static IQueryable<TicketListItemDto> BuildOpenQueueQuery(
+            ItsmDbContext context,
+            TicketListFilter filter,
+            int companyId)
+        {
+            var scoped = CopyUiFilter(filter);
+            if (filter != null)
+            {
+                scoped.AssigneeCode = filter.AssigneeCode;
+                scoped.UnassignedOnly = filter.UnassignedOnly;
+            }
+
+            scoped.OpenOnly = true;
+            return BuildQueueQuery(context, scoped, companyId);
+        }
+
+        private static IQueryable<TicketListItemDto> BuildClosedQueueQuery(
+            ItsmDbContext context,
+            string normalizedActor,
+            TicketListFilter filter,
+            int companyId)
+        {
+            var scoped = CopyUiFilter(filter);
+            scoped.InvolvedActorCode = normalizedActor;
+            return BuildQueueQuery(context, scoped, companyId);
+        }
+
+        private static IQueryable<TicketListItemDto> BuildMyTicketsQuery(
+            ItsmDbContext context,
+            string requesterCode,
+            TicketListFilter filter,
+            int companyId)
+        {
+            return BuildQueueQuery(context, filter, companyId)
+                .Where(t => t.RequesterCode == requesterCode);
+        }
+
+        private static IQueryable<TicketListItemDto> BuildApprovalQueueQuery(
+            ItsmDbContext context,
+            string approverCode,
+            TicketListFilter filter,
+            int companyId)
+        {
+            TicketListFilter approvalFilter = null;
+            if (filter != null && filter.RequestTypeId.HasValue)
+            {
+                approvalFilter = new TicketListFilter
+                {
+                    RequestTypeId = filter.RequestTypeId
+                };
+            }
+
+            return context.TicketApprovals
+                .AsNoTracking()
+                .Where(a => a.ApproverCode == approverCode
+                            && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
+                .Join(
+                    BuildQueueQuery(context, approvalFilter, companyId),
+                    approval => approval.TicketId,
+                    ticket => ticket.Id,
+                    (approval, ticket) => ticket)
+                .Distinct();
         }
 
         private static TicketListFilter CopyUiFilter(TicketListFilter filter)
@@ -422,25 +530,7 @@ namespace AnmolDristi.ITSM.BLL
                 // Admin Approval.View opens the tab but does not widen this set.
                 // Branch, status, priority, and search stay off this tab.
                 // Request type is the one queue filter applied here.
-                TicketListFilter approvalFilter = null;
-                if (filter != null && filter.RequestTypeId.HasValue)
-                {
-                    approvalFilter = new TicketListFilter
-                    {
-                        RequestTypeId = filter.RequestTypeId
-                    };
-                }
-
-                var query = context.TicketApprovals
-                    .AsNoTracking()
-                    .Where(a => a.ApproverCode == approverCode
-                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
-                    .Join(
-                        BuildQueueQuery(context, approvalFilter, companyId),
-                        approval => approval.TicketId,
-                        ticket => ticket.Id,
-                        (approval, ticket) => ticket)
-                    .Distinct();
+                var query = BuildApprovalQueueQuery(context, approverCode, filter, companyId);
                 return SortQueue(query).ToList();
             }
         }
@@ -624,6 +714,24 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        public List<TicketStatusCatalogDto> GetActiveStatusCatalog()
+        {
+            using (var context = new ItsmDbContext())
+            {
+                return context.TicketStatuses
+                    .AsNoTracking()
+                    .Where(s => s.IsActive)
+                    .OrderBy(s => s.Id)
+                    .Select(s => new TicketStatusCatalogDto
+                    {
+                        Id = s.Id,
+                        Name = s.Name,
+                        IsTerminal = s.IsTerminal
+                    })
+                    .ToList();
+            }
+        }
+
         public List<LookupItemDto> GetActivePriorities()
         {
             using (var context = new ItsmDbContext())
@@ -785,6 +893,7 @@ namespace AnmolDristi.ITSM.BLL
                 TicketNumber = t.TicketNumber,
                 Title = t.Title,
                 RequestTypeName = t.RequestType.Code + " - " + t.RequestType.Name,
+                StatusId = t.StatusId,
                 StatusName = t.Status.Name,
                 PriorityName = t.Priority.Name,
                 RequesterName = t.Requester.EmployeeName,

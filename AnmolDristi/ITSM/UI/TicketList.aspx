@@ -76,44 +76,100 @@
             padding: 14px 16px 16px;
             margin-top: 16px;
         }
-        .queue-section-filters { border-top-color: #0d9488; }
+        .queue-section-filters { margin-top: 0; border-top-color: #0d9488; }
         .queue-section-title {
             font-size: 14px;
             font-weight: 600;
             color: #495057;
             margin: 0 0 10px 0;
         }
-        /* Own bar, not .nav. Captions are the link Text. A LinkButton that
-           contains a server control stores Text in view state and the next
-           postback clears those children, which left every tab blank. */
-        ul.queue-tabs {
+        .queue-filters .form-group-view label {
+            color: #0f172a;
+            font-weight: 700;
+        }
+        .queue-filters .ddl-queue-view {
+            min-width: 210px;
+            font-weight: 600;
+            border-color: #2f6fed;
+            color: #0f172a;
+        }
+        /* Own lifecycle stage bar, not .nav. Captions are the link Text;
+           counts live in a sibling Literal so postback view state never
+           clears tab labels. */
+        .queue-stages-wrap {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            overflow-x: auto;
+            overflow-y: hidden;
+            -webkit-overflow-scrolling: touch;
+            margin: 16px 0 0 0;
+        }
+        ul.queue-stages {
             display: flex !important;
-            flex-wrap: wrap;
-            gap: 4px;
+            flex-wrap: nowrap;
+            align-items: stretch;
+            gap: 2px;
             list-style: none;
-            margin: 0 0 4px;
+            margin: 0;
             padding: 0;
+            width: max-content;
+            min-width: 100%;
             border-bottom: 1px solid #d5deea;
         }
-        ul.queue-tabs > li {
+        ul.queue-stages > li.stage-sep {
             display: inline-flex !important;
             align-items: center;
             margin: 0;
-            padding: 0 10px 0 0;
-            background: #fff;
+            padding: 0 3px;
+            color: #94a3b8;
+            font-size: 14px;
+            line-height: 1;
+            user-select: none;
+        }
+        ul.queue-stages > li.stage-div {
+            display: inline-block !important;
+            width: 1px;
+            align-self: stretch;
+            background: #d5deea;
+            margin: 6px 8px;
+            padding: 0;
+        }
+        ul.queue-stages > li.stage-item {
+            --stage-color: #2f6fed;
+            --stage-tint: #f4f8ff;
+            display: inline-flex !important;
+            align-items: center;
+            gap: 6px;
+            margin: 0;
+            padding: 0 10px;
+            background: transparent;
             border: 1px solid transparent;
             border-bottom: none;
+            border-top: 3px solid transparent;
             border-radius: 4px 4px 0 0;
             visibility: visible !important;
+            white-space: nowrap;
         }
-        ul.queue-tabs > li > a,
-        ul.queue-tabs > li > a:link,
-        ul.queue-tabs > li > a:visited,
-        ul.queue-tabs > li > a:hover,
-        ul.queue-tabs > li > a:focus,
-        ul.queue-tabs > li > a:active {
+        ul.queue-stages > li.stage-item:hover:not(.is-na):not(.is-on) {
+            background: #f0f4ff;
+        }
+        ul.queue-stages > li.stage-item .stage-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--stage-color);
+            flex-shrink: 0;
+        }
+        ul.queue-stages > li.stage-item > a,
+        ul.queue-stages > li.stage-item > a:link,
+        ul.queue-stages > li.stage-item > a:visited,
+        ul.queue-stages > li.stage-item > a:hover,
+        ul.queue-stages > li.stage-item > a:focus,
+        ul.queue-stages > li.stage-item > a:active {
             display: inline-block !important;
-            padding: 8px 4px 8px 12px;
+            padding: 8px 0;
             color: #1e293b !important;
             background: transparent;
             border: 0;
@@ -126,24 +182,34 @@
             opacity: 1 !important;
             visibility: visible !important;
         }
-        ul.queue-tabs > li.is-on {
-            border-top: 3px solid #2f6fed;
-            background: #f4f8ff;
+        ul.queue-stages > li.stage-all { --stage-color: #2f6fed; --stage-tint: #f4f8ff; }
+        ul.queue-stages > li.stage-pending { --stage-color: #e0a800; --stage-tint: #fffbeb; }
+        ul.queue-stages > li.stage-new { --stage-color: #17a2b8; --stage-tint: #ecfeff; }
+        ul.queue-stages > li.stage-progress { --stage-color: #007bff; --stage-tint: #eff6ff; }
+        ul.queue-stages > li.stage-hold { --stage-color: #e83e8c; --stage-tint: #fdf2f8; }
+        ul.queue-stages > li.stage-resolved { --stage-color: #6f42c1; --stage-tint: #f5f3ff; }
+        ul.queue-stages > li.stage-closed { --stage-color: #6c757d; --stage-tint: #f8fafc; }
+        ul.queue-stages > li.stage-cancelled,
+        ul.queue-stages > li.stage-rejected { --stage-color: #343a40; --stage-tint: #f1f5f9; }
+        ul.queue-stages > li.stage-other { --stage-color: #0d9488; --stage-tint: #f0fdfa; }
+
+        ul.queue-stages > li.stage-item.is-on {
+            border-top-color: var(--stage-color);
+            border-left-color: #d5deea;
+            border-right-color: #d5deea;
+            background: var(--stage-tint);
+            margin-bottom: -1px;
+            padding-bottom: 1px;
         }
-        ul.queue-tabs > li.is-on > a,
-        ul.queue-tabs > li.is-on > a:link,
-        ul.queue-tabs > li.is-on > a:visited,
-        ul.queue-tabs > li.is-on > a:hover,
-        ul.queue-tabs > li.is-on > a:focus,
-        ul.queue-tabs > li.is-on > a:active {
+        ul.queue-stages > li.stage-item.is-on > a,
+        ul.queue-stages > li.stage-item.is-on > a:link,
+        ul.queue-stages > li.stage-item.is-on > a:visited,
+        ul.queue-stages > li.stage-item.is-on > a:hover,
+        ul.queue-stages > li.stage-item.is-on > a:focus,
+        ul.queue-stages > li.stage-item.is-on > a:active {
             color: #0f172a !important;
             font-weight: 700;
         }
-        ul.queue-tabs > li.queue-tab-Unassigned.is-on { border-top-color: #d97706; background: #fff8eb; }
-        ul.queue-tabs > li.queue-tab-AllOpen.is-on { border-top-color: #0d9488; background: #f0fdfa; }
-        ul.queue-tabs > li.queue-tab-MyTickets.is-on { border-top-color: #16a34a; background: #f0fdf4; }
-        ul.queue-tabs > li.queue-tab-Closed.is-on { border-top-color: #334155; background: #f8fafc; }
-        ul.queue-tabs > li.queue-tab-Approvals.is-on { border-top-color: #6f42c1; background: #f6f0ff; }
         .queue-count {
             display: inline-block !important;
             min-width: 18px;
@@ -158,16 +224,46 @@
             text-align: center;
             visibility: visible !important;
         }
-        ul.queue-tabs > li.is-on .queue-count {
-            background: #0f172a;
+        ul.queue-stages > li.stage-item.is-on .queue-count {
+            background: var(--stage-color);
             color: #fff !important;
         }
-        .queue-section-grid.section-MyQueue { border-top-color: #2f6fed; }
-        .queue-section-grid.section-Unassigned { border-top-color: #d97706; }
-        .queue-section-grid.section-AllOpen { border-top-color: #0d9488; }
-        .queue-section-grid.section-MyTickets { border-top-color: #16a34a; }
-        .queue-section-grid.section-Closed { border-top-color: #334155; }
-        .queue-section-grid.section-Approvals { border-top-color: #6f42c1; }
+        ul.queue-stages > li.stage-pending.is-on .queue-count {
+            background: #ffc107;
+            color: #1e293b !important;
+        }
+        ul.queue-stages > li.stage-item.is-na {
+            cursor: not-allowed;
+        }
+        ul.queue-stages > li.stage-item.is-na .stage-dot {
+            background: #cbd5e1;
+        }
+        ul.queue-stages > li.stage-item.is-na > a,
+        ul.queue-stages > li.stage-item.is-na > a:hover,
+        ul.queue-stages > li.stage-item.is-na > a:focus {
+            color: #94a3b8 !important;
+            cursor: not-allowed !important;
+            font-weight: 600;
+        }
+        ul.queue-stages > li.stage-item.is-na .queue-count {
+            background: transparent;
+            color: #94a3b8 !important;
+        }
+        .queue-section-grid {
+            margin-top: 0;
+            border-radius: 0 0 6px 6px;
+            border-top: 3px solid #2f6fed;
+        }
+        .queue-section-grid.stage-border-all { border-top-color: #2f6fed; }
+        .queue-section-grid.stage-border-pending { border-top-color: #e0a800; }
+        .queue-section-grid.stage-border-new { border-top-color: #17a2b8; }
+        .queue-section-grid.stage-border-progress { border-top-color: #007bff; }
+        .queue-section-grid.stage-border-hold { border-top-color: #e83e8c; }
+        .queue-section-grid.stage-border-resolved { border-top-color: #6f42c1; }
+        .queue-section-grid.stage-border-closed { border-top-color: #6c757d; }
+        .queue-section-grid.stage-border-cancelled,
+        .queue-section-grid.stage-border-rejected { border-top-color: #343a40; }
+        .queue-section-grid.stage-border-other { border-top-color: #0d9488; }
         .gvQueue .col-ticket { min-width: 118px; }
         .gvQueue .col-title { min-width: 220px; max-width: 280px; }
         .gvQueue .col-type { min-width: 156px; }
@@ -198,13 +294,19 @@
                 display: inline-block;
                 margin: 8px 0 0 0 !important;
             }
-            ul.queue-tabs > li > a,
-            ul.queue-tabs > li > a:link,
-            ul.queue-tabs > li > a:visited,
-            ul.queue-tabs > li > a:hover,
-            ul.queue-tabs > li > a:focus {
-                padding: 8px 4px 8px 10px;
+            ul.queue-stages > li.stage-item {
+                padding: 0 8px;
+            }
+            ul.queue-stages > li.stage-item > a,
+            ul.queue-stages > li.stage-item > a:link,
+            ul.queue-stages > li.stage-item > a:visited,
+            ul.queue-stages > li.stage-item > a:hover,
+            ul.queue-stages > li.stage-item > a:focus {
+                padding: 7px 0;
                 font-size: 12px !important;
+            }
+            .queue-filters .ddl-queue-view {
+                min-width: 0;
             }
             .queue-filters {
                 flex-direction: column;
@@ -340,49 +442,19 @@
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
 
-                        <!-- Queue Tabs
-                             MyQueue / AllOpen: visible when ITSM.Queue.View permission is granted.
-                             MyTickets: visible to all authenticated employees.
-                             Approvals: visible when ITSM.Approval.View permission is granted.
-                             Server-side visibility ensures tabs cannot be exposed via URL manipulation.
-                             -->
-                        <ul class="queue-tabs" role="tablist">
-                            <li id="tabMyQueue" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkMyQueue" runat="server" OnClick="lnkMyQueue_Click" CssClass="queue-tab-link" Text="My Queue" />
-                                <span class="queue-count"><asp:Literal ID="litMyQueueCount" runat="server" Text="0" /></span>
-                            </li>
-                            <li id="tabUnassigned" runat="server" role="presentation">
-                                <asp:LinkButton ID="lnkUnassigned" runat="server" OnClick="lnkUnassigned_Click" CssClass="queue-tab-link" Text="Unassigned" />
-                                <span class="queue-count"><asp:Literal ID="litUnassignedCount" runat="server" Text="0" /></span>
-                            </li>
-                            <li id="tabAllOpen" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkAllOpen" runat="server" OnClick="lnkAllOpen_Click" CssClass="queue-tab-link" Text="All Open" />
-                                <span class="queue-count"><asp:Literal ID="litAllOpenCount" runat="server" Text="0" /></span>
-                            </li>
-                            <li id="tabMyTickets" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkMyTickets" runat="server" OnClick="lnkMyTickets_Click" CssClass="queue-tab-link" Text="My Tickets" />
-                                <span class="queue-count"><asp:Literal ID="litMyTicketsCount" runat="server" Text="0" /></span>
-                            </li>
-                            <li id="tabClosed" runat="server" role="presentation">
-                                <asp:LinkButton ID="lnkClosed" runat="server" OnClick="lnkClosed_Click" CssClass="queue-tab-link" Text="Closed" />
-                                <span class="queue-count"><asp:Literal ID="litClosedCount" runat="server" Text="0" /></span>
-                            </li>
-                            <li id="tabApprovals" runat="server" visible="false" role="presentation">
-                                <asp:LinkButton ID="lnkApprovals" runat="server" OnClick="lnkApprovals_Click" CssClass="queue-tab-link" Text="Pending Approvals" />
-                                <span class="queue-count"><asp:Literal ID="litApprovalsCount" runat="server" Text="0" /></span>
-                            </li>
-                        </ul>
-
-                        <!-- Server-Side Filters -->
+                        <!-- View + Server-Side Filters
+                             View options are populated server-side for authorized queues only
+                             (AllOpen requires ITSM.Queue.View; Approvals follows AUTH-1).
+                             BindQueue enforces the authorization gate on every postback. -->
                         <div class="queue-section queue-section-filters">
-                            <div class="queue-section-title">Filters</div>
+                            <div class="queue-section-title">View &amp; Filters</div>
                         <div class="queue-filters">
-                            <div class="form-group">
-                                <label>Status</label>
-                                <asp:DropDownList ID="ddlFilterStatus" runat="server" CssClass="form-control input-sm"
-                                    AppendDataBoundItems="true" AutoPostBack="true"
-                                    OnSelectedIndexChanged="Filter_Changed">
-                                    <asp:ListItem Text="All Statuses" Value="" />
+                            <div class="form-group form-group-view">
+                                <asp:Label ID="lblViewFilter" runat="server" AssociatedControlID="ddlView" Text="View" />
+                                <asp:DropDownList ID="ddlView" runat="server"
+                                    CssClass="form-control input-sm ddl-queue-view"
+                                    AutoPostBack="true"
+                                    OnSelectedIndexChanged="ddlView_SelectedIndexChanged">
                                 </asp:DropDownList>
                             </div>
                             <div class="form-group">
@@ -425,8 +497,32 @@
                         </div>
                         </div>
 
+                        <!-- Ticket Lifecycle Stage Tabs -->
+                        <div class="queue-stages-wrap">
+                            <ul class="queue-stages" role="tablist" aria-label="Ticket lifecycle stages">
+                                <asp:Repeater ID="rptStages" runat="server"
+                                    OnItemDataBound="rptStages_ItemDataBound"
+                                    OnItemCommand="rptStages_ItemCommand">
+                                    <ItemTemplate>
+                                        <asp:PlaceHolder ID="phSep" runat="server">
+                                            <li id="liSep" runat="server" aria-hidden="true"></li>
+                                        </asp:PlaceHolder>
+                                        <li id="liStage" runat="server" role="presentation">
+                                            <span class="stage-dot" aria-hidden="true"></span>
+                                            <asp:LinkButton ID="lnkStage" runat="server"
+                                                CommandName="SelectStage"
+                                                CssClass="stage-tab-link"
+                                                CausesValidation="false" />
+                                            <span class="queue-count"><asp:Literal ID="litStageCount" runat="server" /></span>
+                                        </li>
+                                    </ItemTemplate>
+                                </asp:Repeater>
+                            </ul>
+                        </div>
+
                         <!-- Ticket Grid -->
-                        <div id="queueGridSection" runat="server" class="queue-section queue-section-grid section-MyTickets">
+                        <div id="queueGridSection" runat="server" class="queue-section queue-section-grid stage-border-all">
+                        <div class="queue-section-title"><asp:Literal ID="litQueueHeading" runat="server" /></div>
                         <div class="queue-table-wrap">
                         <asp:GridView ID="gvTickets" runat="server"
                             CssClass="table table-striped table-bordered gvQueue"

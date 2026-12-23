@@ -8,7 +8,7 @@
 // What: Centralized server-side authorization for every queue operation.
 //       BindQueue() is the single chokepoint — it validates the active
 //       tab against RBAC permissions before calling any service method.
-//       UI visibility (ApplyTabVisibility) is cosmetic only.
+//       UI visibility is cosmetic only.
 // Why:  Hidden tabs must not be invocable via crafted postback.
 //       The security boundary is the authorization check inside BindQueue,
 //       not the HTML/server-control visibility.
@@ -18,9 +18,9 @@
 //       contents stay GetApprovalQueue (own pending only).
 // Why: Mapped L1 could approve by id but could not discover the tab.
 // When: 2026-12-08 (Decision B)
-// What: My Queue tab is always available; BindQueue still calls only
+// What: My Queue is always available; BindQueue still calls only
 //       GetAgentQueue (assigned-to-me). All Open still requires
-//       ITSM.Queue.View. Default tab stays MyTickets when the actor lacks
+//       ITSM.Queue.View. Default view stays MyTickets when the actor lacks
 //       Queue.View so requesters are not redirected into an empty agent view.
 // Why: Assignees must discover their own tickets without general queue access.
 // When: 2026-12-08 (Gate 1 review / M-3)
@@ -28,12 +28,18 @@
 //       reads an actor code from query string, form fields, or filter
 //       AssigneeCode. The BLL trusts the Session-derived actorCode and cannot
 //       independently authenticate without System.Web.
+// When: 2026-12-23
+// What: Lifecycle stage tabs with per-stage counts in TicketWorkflow order;
+//       view choice moves to ddlView with per-view counts. Stage selection
+//       sets StatusId via TicketLifecycleStages; BindQueue remains the
+//       single authorization chokepoint.
 // ========================================================================
 
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Web.UI.HtmlControls;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -42,6 +48,7 @@ namespace AnmolDristi.ITSM.UI
     public partial class TicketList : BasePage
     {
         private const string VS_ACTIVE_TAB = "_activeTab";
+        private const string VS_ACTIVE_STAGE = "_activeStage";
         private const string VS_SORT = "_queueSort";
         private const string VS_SORT_DESC = "_queueSortDesc";
 
@@ -57,113 +64,131 @@ namespace AnmolDristi.ITSM.UI
 
             if (!IsPostBack)
             {
-                ApplyTabVisibility();
-                string defaultTab = GetDefaultTab();
-                SetActiveTab(defaultTab);
-                BindFilterLookups();
+                bool canAllOpen = TicketListAccessRules.AllowAllOpenQueueTab(
+                    HasPermission("ITSM.Queue.View"));
+                string defaultView = GetDefaultTab(canAllOpen);
+                SetActiveTab(defaultView);
+                SetActiveStage(TicketLifecycleStages.AllStageKey);
+                try
+                {
+                    BindFilterLookups();
+                }
+                catch (Exception)
+                {
+                    ShowMessage("The ticket queue could not be loaded.", false);
+                    SyncViewDropdown(defaultView, new TicketListTabCounts(), canAllOpen, false);
+                    return;
+                }
+
                 BindQueue();
             }
-            else
+        }
+
+        /// <summary>
+        /// Returns the default view based on what is authorized.
+        /// Agents with Queue.View land on My Queue; others keep My Tickets
+        /// (Decision B does not force requesters into the assignment view).
+        /// </summary>
+        private static string GetDefaultTab(bool canAllOpen)
+        {
+            if (canAllOpen && TicketListAccessRules.AllowMyAssignedQueueTab())
             {
-                ApplyTabVisibility();
-                SetActiveTab(GetActiveTab());
+                return TicketLifecycleStages.ViewMyQueue;
+            }
+
+            return TicketLifecycleStages.ViewMyTickets;
+        }
+
+        protected void ddlView_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            SetActiveTab(ddlView.SelectedValue);
+            gvTickets.PageIndex = 0;
+            BindQueue();
+        }
+
+        protected void rptStages_ItemDataBound(object sender, RepeaterItemEventArgs e)
+        {
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var stage = e.Item.DataItem as TicketStageTabItem;
+            if (stage == null)
+            {
+                return;
+            }
+
+            var phSep = e.Item.FindControl("phSep") as PlaceHolder;
+            var liSep = e.Item.FindControl("liSep") as HtmlGenericControl;
+            if (phSep != null)
+            {
+                phSep.Visible = stage.HasSeparator;
+            }
+
+            if (liSep != null && stage.HasSeparator)
+            {
+                liSep.Attributes["class"] = stage.SeparatorCssClass;
+                liSep.InnerText = stage.SeparatorText;
+            }
+
+            var liStage = e.Item.FindControl("liStage") as HtmlGenericControl;
+            if (liStage != null)
+            {
+                liStage.Attributes["class"] = stage.ItemCssClass;
+            }
+
+            var lnkStage = e.Item.FindControl("lnkStage") as LinkButton;
+            if (lnkStage != null)
+            {
+                lnkStage.Text = stage.Label;
+                lnkStage.CommandArgument = stage.StageKey;
+                lnkStage.Enabled = stage.IsApplicable;
+                lnkStage.ToolTip = stage.ToolTip;
+                lnkStage.CssClass = "stage-tab-link";
+                lnkStage.Attributes["aria-selected"] = stage.IsSelected ? "true" : "false";
+            }
+
+            var litStageCount = e.Item.FindControl("litStageCount") as Literal;
+            if (litStageCount != null)
+            {
+                litStageCount.Text = stage.CountDisplay;
             }
         }
 
-        /// <summary>
-        /// Sets server-side visibility on agent/approval tabs based on
-        /// RBAC permissions. UI visibility is NOT the security boundary —
-        /// each service method enforces its own predicate independently.
-        /// Decision B: My Queue is always visible (GetAgentQueue = own
-        /// assignments only). ITSM.Queue.View still gates All Open.
-        /// AUTH-1: Pending Approvals when ITSM.Approval.View OR the actor
-        /// has company-scoped pending ApproverCode rows. Role alone does not.
-        /// My Tickets is visible to all authenticated employees.
-        /// </summary>
-        private void ApplyTabVisibility()
+        protected void rptStages_ItemCommand(object source, RepeaterCommandEventArgs e)
         {
-            bool hasQueueView = HasPermission("ITSM.Queue.View");
-            bool canAccessApprovals = CanAccessApprovalsTab();
+            if (!string.Equals(e.CommandName, "SelectStage", StringComparison.Ordinal))
+            {
+                return;
+            }
 
-            // Decision B: assigned-to-me discovery without general Queue.View.
-            tabMyQueue.Visible = true;
-            tabAllOpen.Visible = hasQueueView;
-            // R6 group unclaimed queue — service filters by membership.
-            // Digitization mapped-agent unassigned queue is also shown here.
-            tabUnassigned.Visible = true;
-            tabMyTickets.Visible = true; // all authenticated employees
-            tabClosed.Visible = true;
-            tabApprovals.Visible = canAccessApprovals;
-        }
-
-        /// <summary>
-        /// Returns the default tab based on what is actually visible.
-        /// Agents with Queue.View land on My Queue; others keep My Tickets
-        /// (Decision B does not force requesters into the assignment tab).
-        /// </summary>
-        private string GetDefaultTab()
-        {
-            if (HasPermission("ITSM.Queue.View") && tabMyQueue.Visible) return "MyQueue";
-            if (tabMyTickets.Visible) return "MyTickets";
-            if (tabMyQueue.Visible) return "MyQueue";
-            if (tabAllOpen.Visible) return "AllOpen";
-            if (tabApprovals.Visible) return "Approvals";
-            return "MyTickets";
-        }
-
-        protected void lnkMyQueue_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("MyQueue");
-            BindQueue();
-        }
-
-        protected void lnkUnassigned_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("Unassigned");
-            BindQueue();
-        }
-
-        protected void lnkAllOpen_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("AllOpen");
-            BindQueue();
-        }
-
-        protected void lnkMyTickets_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("MyTickets");
-            BindQueue();
-        }
-
-        protected void lnkClosed_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("Closed");
-            BindQueue();
-        }
-
-        protected void lnkApprovals_Click(object sender, EventArgs e)
-        {
-            SetActiveTab("Approvals");
+            SetActiveStage(Convert.ToString(e.CommandArgument));
+            gvTickets.PageIndex = 0;
             BindQueue();
         }
 
         protected void Filter_Changed(object sender, EventArgs e)
         {
+            gvTickets.PageIndex = 0;
             BindQueue();
         }
 
         protected void btnSearch_Click(object sender, EventArgs e)
         {
+            gvTickets.PageIndex = 0;
             BindQueue();
         }
 
         protected void btnClearFilter_Click(object sender, EventArgs e)
         {
-            ddlFilterStatus.SelectedIndex = 0;
             ddlFilterRequestType.SelectedIndex = 0;
             ddlFilterPriority.SelectedIndex = 0;
             ddlFilterBranch.SelectedIndex = 0;
             txtSearch.Text = string.Empty;
+            SetActiveStage(TicketLifecycleStages.AllStageKey);
+            gvTickets.PageIndex = 0;
             BindQueue();
         }
 
@@ -321,65 +346,45 @@ namespace AnmolDristi.ITSM.UI
         private void SetActiveTab(string tab)
         {
             ViewState[VS_ACTIVE_TAB] = tab;
-            // The selected mark sits on the list item. The link must not carry
-            // "active": the shell treats that class as a menu state and the
-            // label washes out after the postback.
-            MarkTab(tabMyQueue, lnkMyQueue, "MyQueue", tab);
-            MarkTab(tabUnassigned, lnkUnassigned, "Unassigned", tab);
-            MarkTab(tabAllOpen, lnkAllOpen, "AllOpen", tab);
-            MarkTab(tabMyTickets, lnkMyTickets, "MyTickets", tab);
-            MarkTab(tabClosed, lnkClosed, "Closed", tab);
-            MarkTab(tabApprovals, lnkApprovals, "Approvals", tab);
-            if (queueGridSection != null)
-            {
-                queueGridSection.Attributes["class"] = "queue-section queue-section-grid section-" + tab;
-            }
-        }
-
-        private static void MarkTab(
-            System.Web.UI.HtmlControls.HtmlGenericControl item,
-            System.Web.UI.WebControls.LinkButton link,
-            string name,
-            string active)
-        {
-            if (item != null)
-            {
-                item.Attributes["class"] = name == active
-                    ? "queue-tab-" + name + " is-on"
-                    : "queue-tab-" + name;
-            }
-
-            if (link != null)
-            {
-                link.CssClass = "queue-tab-link";
-            }
         }
 
         private string GetActiveTab()
         {
-            return ViewState[VS_ACTIVE_TAB] as string ?? "MyQueue";
+            return ViewState[VS_ACTIVE_TAB] as string ?? TicketLifecycleStages.ViewMyQueue;
+        }
+
+        private void SetActiveStage(string stageKey)
+        {
+            ViewState[VS_ACTIVE_STAGE] = string.IsNullOrWhiteSpace(stageKey)
+                ? TicketLifecycleStages.AllStageKey
+                : stageKey;
+        }
+
+        private string GetActiveStage()
+        {
+            return ViewState[VS_ACTIVE_STAGE] as string ?? TicketLifecycleStages.AllStageKey;
         }
 
         /// <summary>
         /// Returns whether the current user is authorized to operate on
-        /// the given tab. This is the SERVER-SIDE SECURITY BOUNDARY.
-        /// UI visibility is cosmetic only; this method is the authority.
+        /// the given view. This is the SERVER-SIDE SECURITY BOUNDARY.
+        /// Dropdown items are cosmetic only; this method is the authority.
         /// </summary>
-        private bool IsTabAuthorized(string tab)
+        private static bool IsTabAuthorized(string tab, bool canAllOpen, bool canApprovals)
         {
             switch (tab)
             {
-                case "MyQueue":
+                case TicketLifecycleStages.ViewMyQueue:
                     // Decision B: always authorized; GetAgentQueue scopes to
                     // the actor's own AssigneeCode (no general queue widen).
-                    return true;
-                case "AllOpen":
-                    return HasPermission("ITSM.Queue.View");
-                case "Approvals":
-                    return CanAccessApprovalsTab();
-                case "Unassigned":
-                case "MyTickets":
-                case "Closed":
+                    return TicketListAccessRules.AllowMyAssignedQueueTab();
+                case TicketLifecycleStages.ViewAllOpen:
+                    return canAllOpen;
+                case TicketLifecycleStages.ViewApprovals:
+                    return canApprovals;
+                case TicketLifecycleStages.ViewUnassigned:
+                case TicketLifecycleStages.ViewMyTickets:
+                case TicketLifecycleStages.ViewClosed:
                     return true; // membership / requester / involvement predicates are in BLL
                 default:
                     return false;
@@ -410,16 +415,9 @@ namespace AnmolDristi.ITSM.UI
                 hasPendingMappedApprovals: new TicketListService().HasPendingApprovals(workman));
         }
 
-        private TicketListFilter BuildFilter()
+        private TicketListFilter BuildBaseFilter()
         {
             var filter = new TicketListFilter();
-
-            int statusId;
-            if (!string.IsNullOrWhiteSpace(ddlFilterStatus.SelectedValue)
-                && int.TryParse(ddlFilterStatus.SelectedValue, out statusId))
-            {
-                filter.StatusId = statusId;
-            }
 
             int requestTypeId;
             if (!string.IsNullOrWhiteSpace(ddlFilterRequestType.SelectedValue)
@@ -450,26 +448,61 @@ namespace AnmolDristi.ITSM.UI
             return filter;
         }
 
+        private static TicketListFilter CloneFilter(TicketListFilter source, int? statusId)
+        {
+            var copy = new TicketListFilter();
+            if (source != null)
+            {
+                copy.RequestTypeId = source.RequestTypeId;
+                copy.PriorityId = source.PriorityId;
+                copy.BranchId = source.BranchId;
+                copy.BranchIds = source.BranchIds;
+                copy.SearchText = source.SearchText;
+            }
+
+            copy.StatusId = statusId;
+            return copy;
+        }
+
         /// <summary>
         /// Single chokepoint for all queue operations. Authorizes the
-        /// active tab BEFORE calling any service method. If unauthorized,
-        /// falls back to an authorized tab — no service call is made.
-        /// Every postback handler (click, filter, search, pagination)
-        /// routes through this method.
+        /// active view BEFORE calling any service method. If unauthorized,
+        /// falls back to an authorized view — no service call is made.
+        /// Every postback handler (view, stage, filter, search, pagination,
+        /// sorting) routes through this method.
         /// </summary>
         private void BindQueue()
         {
             ClearMessage();
 
+            bool canAllOpen = TicketListAccessRules.AllowAllOpenQueueTab(
+                HasPermission("ITSM.Queue.View"));
+            bool canApprovals = false;
+
+            try
+            {
+                canApprovals = CanAccessApprovalsTab();
+            }
+            catch (Exception)
+            {
+                ShowMessage("The ticket queue could not be loaded.", false);
+                if (ddlView.Items.Count == 0)
+                {
+                    SyncViewDropdown(GetActiveTab(), new TicketListTabCounts(), canAllOpen, false);
+                }
+
+                return;
+            }
+
             var tab = GetActiveTab();
 
             // ── Server-side authorization gate ──────────────────────
-            // This is the security boundary. UI visibility is cosmetic.
+            // This is the security boundary. Dropdown items are cosmetic.
             // A crafted postback cannot invoke an unauthorized service
             // call because this check executes before any BLL method.
-            if (!IsTabAuthorized(tab))
+            if (!IsTabAuthorized(tab, canAllOpen, canApprovals))
             {
-                string fallback = GetDefaultTab();
+                string fallback = GetDefaultTab(canAllOpen);
                 SetActiveTab(fallback);
                 tab = fallback;
                 ShowMessage(
@@ -482,37 +515,117 @@ namespace AnmolDristi.ITSM.UI
                 // Established auth boundary for ITSM pages: Session WORKMAN.
                 // Do not substitute query-string / form employee codes here.
                 var workman = Session["WORKMAN"].ToString();
-                var filter = BuildFilter();
+                var baseFilter = BuildBaseFilter();
                 var service = new TicketListService();
+                var statusCatalog = service.GetActiveStatusCatalog();
+                var selection = TicketLifecycleStages.ResolveSelection(
+                    GetActiveStage(),
+                    tab,
+                    statusCatalog);
+                SetActiveStage(selection.StageKey);
+
                 List<TicketListItemDto> rows;
+                TicketListTabCounts counts;
+                Dictionary<int, int> stageCounts;
 
                 switch (tab)
                 {
-                    case "MyQueue":
-                        // M-3: actor = Session WORKMAN only; BuildFilter never
-                        // sets AssigneeCode. BLL still rejects a mismatched
-                        // AssigneeCode if a future caller invents one.
-                        rows = service.GetAgentQueue(workman, filter);
+                    case TicketLifecycleStages.ViewUnassigned:
+                        var allUnassigned = MergeUnassignedQueues(
+                            service.GetMappedUnassignedQueue(workman, CloneFilter(baseFilter, null)),
+                            service.GetGroupUnassignedQueue(workman, CloneFilter(baseFilter, null)));
+                        stageCounts = TicketLifecycleStages.TallyStatusIds(
+                            allUnassigned.Select(r => r.StatusId));
+                        rows = selection.StatusId.HasValue
+                            ? allUnassigned.Where(r => r.StatusId == selection.StatusId.Value).ToList()
+                            : allUnassigned;
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            canApprovals,
+                            false);
+                        counts.Unassigned = allUnassigned.Count;
                         break;
-                    case "Unassigned":
-                        rows = MergeUnassignedQueues(
-                            service.GetMappedUnassignedQueue(workman, filter),
-                            service.GetGroupUnassignedQueue(workman, filter));
+
+                    case TicketLifecycleStages.ViewApprovals:
+                        var allApprovals = service.GetApprovalQueue(
+                            workman,
+                            CloneFilter(baseFilter, null));
+                        stageCounts = TicketLifecycleStages.TallyStatusIds(
+                            allApprovals.Select(r => r.StatusId));
+                        rows = selection.StatusId.HasValue
+                            ? allApprovals.Where(r => r.StatusId == selection.StatusId.Value).ToList()
+                            : allApprovals;
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            false,
+                            true);
+                        counts.Approvals = allApprovals.Count;
                         break;
-                    case "AllOpen":
-                        rows = service.GetOpenQueue(workman, filter);
+
+                    case TicketLifecycleStages.ViewMyQueue:
+                        // M-3: actor = Session WORKMAN only; BuildBaseFilter
+                        // never sets AssigneeCode. BLL still rejects a
+                        // mismatched AssigneeCode if a future caller invents one.
+                        rows = service.GetAgentQueue(
+                            workman,
+                            CloneFilter(baseFilter, selection.StatusId));
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            canApprovals,
+                            true);
+                        stageCounts = ResolveSqlStageCounts(
+                            service, workman, tab, baseFilter, selection.StatusId, rows, counts);
                         break;
-                    case "MyTickets":
-                        rows = service.GetMyTickets(workman, filter);
+
+                    case TicketLifecycleStages.ViewAllOpen:
+                        rows = service.GetOpenQueue(
+                            workman,
+                            CloneFilter(baseFilter, selection.StatusId));
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            canApprovals,
+                            true);
+                        stageCounts = ResolveSqlStageCounts(
+                            service, workman, tab, baseFilter, selection.StatusId, rows, counts);
                         break;
-                    case "Closed":
-                        rows = service.GetInvolvedClosedTickets(workman, filter);
+
+                    case TicketLifecycleStages.ViewClosed:
+                        rows = service.GetInvolvedClosedTickets(
+                            workman,
+                            CloneFilter(baseFilter, selection.StatusId));
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            canApprovals,
+                            true);
+                        stageCounts = ResolveSqlStageCounts(
+                            service, workman, tab, baseFilter, selection.StatusId, rows, counts);
                         break;
-                    case "Approvals":
-                        rows = service.GetApprovalQueue(workman, filter);
-                        break;
+
+                    case TicketLifecycleStages.ViewMyTickets:
                     default:
-                        rows = service.GetMyTickets(workman, filter);
+                        tab = TicketLifecycleStages.ViewMyTickets;
+                        SetActiveTab(tab);
+                        rows = service.GetMyTickets(
+                            workman,
+                            CloneFilter(baseFilter, selection.StatusId));
+                        counts = service.CountVisibleTabs(
+                            workman,
+                            CloneFilter(baseFilter, null),
+                            canAllOpen,
+                            canApprovals,
+                            true);
+                        stageCounts = ResolveSqlStageCounts(
+                            service, workman, tab, baseFilter, selection.StatusId, rows, counts);
                         break;
                 }
 
@@ -524,23 +637,116 @@ namespace AnmolDristi.ITSM.UI
 
                 var shown = rows == null ? 0 : rows.Count;
                 lblTicketCount.Text = shown + " ticket(s)";
-                var counts = service.CountVisibleTabs(
-                    workman,
-                    BuildFilter(),
-                    tabAllOpen.Visible,
-                    tabApprovals.Visible,
-                    tab != "Unassigned");
-                ApplyShownCount(counts, tab, shown);
-                litMyQueueCount.Text = counts.MyQueue.ToString();
-                litUnassignedCount.Text = counts.Unassigned.ToString();
-                litAllOpenCount.Text = counts.AllOpen.ToString();
-                litMyTicketsCount.Text = counts.MyTickets.ToString();
-                litClosedCount.Text = counts.Closed.ToString();
-                litApprovalsCount.Text = counts.Approvals.ToString();
+
+                SyncViewDropdown(tab, counts, canAllOpen, canApprovals);
+
+                var viewTotal = GetViewCount(counts, tab);
+                rptStages.DataSource = TicketLifecycleStages.BuildStageTabs(
+                    statusCatalog,
+                    tab,
+                    stageCounts,
+                    viewTotal,
+                    selection.StageKey);
+                rptStages.DataBind();
+
+                if (litQueueHeading != null)
+                {
+                    litQueueHeading.Text = System.Web.HttpUtility.HtmlEncode(
+                        TicketLifecycleStages.ViewDisplayName(tab) + " \u00B7 " + selection.HeadingSuffix);
+                }
+
+                if (queueGridSection != null)
+                {
+                    queueGridSection.Attributes["class"] =
+                        "queue-section queue-section-grid stage-border-" + selection.CssSlug;
+                }
             }
             catch (Exception)
             {
                 ShowMessage("The ticket queue could not be loaded.", false);
+                if (ddlView.Items.Count == 0)
+                {
+                    SyncViewDropdown(tab, new TicketListTabCounts(), canAllOpen, canApprovals);
+                }
+            }
+        }
+
+        private static Dictionary<int, int> ResolveSqlStageCounts(
+            TicketListService service,
+            string workman,
+            string viewKey,
+            TicketListFilter baseFilter,
+            int? selectedStatusId,
+            List<TicketListItemDto> loadedRows,
+            TicketListTabCounts counts)
+        {
+            if (!selectedStatusId.HasValue)
+            {
+                var allShown = loadedRows == null ? 0 : loadedRows.Count;
+                ApplyShownCount(counts, viewKey, allShown);
+                return TicketLifecycleStages.TallyStatusIds(
+                    loadedRows == null
+                        ? Enumerable.Empty<int>()
+                        : loadedRows.Select(r => r.StatusId));
+            }
+
+            return service.GetViewStatusCounts(
+                workman,
+                viewKey,
+                CloneFilter(baseFilter, null));
+        }
+
+        private void SyncViewDropdown(
+            string activeView,
+            TicketListTabCounts counts,
+            bool canAllOpen,
+            bool canApprovals)
+        {
+            var safeCounts = counts ?? new TicketListTabCounts();
+            var options = TicketLifecycleStages.BuildAuthorizedViews(
+                safeCounts.MyQueue,
+                safeCounts.Unassigned,
+                safeCounts.AllOpen,
+                safeCounts.MyTickets,
+                safeCounts.Closed,
+                safeCounts.Approvals,
+                canAllOpen,
+                canApprovals);
+
+            ddlView.Items.Clear();
+            for (var i = 0; i < options.Count; i++)
+            {
+                var item = new ListItem(options[i].DisplayText, options[i].ViewKey);
+                if (string.Equals(options[i].ViewKey, activeView, StringComparison.Ordinal))
+                {
+                    item.Selected = true;
+                }
+
+                ddlView.Items.Add(item);
+            }
+        }
+
+        private static int GetViewCount(TicketListTabCounts counts, string tab)
+        {
+            if (counts == null)
+            {
+                return 0;
+            }
+
+            switch (tab)
+            {
+                case TicketLifecycleStages.ViewMyQueue:
+                    return counts.MyQueue;
+                case TicketLifecycleStages.ViewUnassigned:
+                    return counts.Unassigned;
+                case TicketLifecycleStages.ViewAllOpen:
+                    return counts.AllOpen;
+                case TicketLifecycleStages.ViewClosed:
+                    return counts.Closed;
+                case TicketLifecycleStages.ViewApprovals:
+                    return counts.Approvals;
+                default:
+                    return counts.MyTickets;
             }
         }
 
@@ -553,19 +759,19 @@ namespace AnmolDristi.ITSM.UI
 
             switch (tab)
             {
-                case "MyQueue":
+                case TicketLifecycleStages.ViewMyQueue:
                     counts.MyQueue = shown;
                     break;
-                case "Unassigned":
+                case TicketLifecycleStages.ViewUnassigned:
                     counts.Unassigned = shown;
                     break;
-                case "AllOpen":
+                case TicketLifecycleStages.ViewAllOpen:
                     counts.AllOpen = shown;
                     break;
-                case "Closed":
+                case TicketLifecycleStages.ViewClosed:
                     counts.Closed = shown;
                     break;
-                case "Approvals":
+                case TicketLifecycleStages.ViewApprovals:
                     counts.Approvals = shown;
                     break;
                 default:
@@ -613,7 +819,6 @@ namespace AnmolDristi.ITSM.UI
         private void BindFilterLookups()
         {
             var service = new TicketListService();
-            BindDropDown(ddlFilterStatus, service.GetActiveStatuses(), "Name", "Id", "All Statuses");
             BindDropDown(ddlFilterRequestType, service.GetActiveRequestTypes(), "Name", "Id", "All Request Types");
             BindDropDown(ddlFilterPriority, service.GetActivePriorities(), "Name", "Id", "All Priorities");
             BindDropDown(ddlFilterBranch, service.GetBranches(), "Name", "Id", "All Branches");

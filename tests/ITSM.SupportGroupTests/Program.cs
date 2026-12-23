@@ -119,6 +119,11 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             RoutingContextFromConfiguration();
             MappedAgentPerTicketFromLoadedRows();
 
+            // Ticket queue lifecycle stage tabs (2026-12-23)
+            LifecycleStageOrderSeparatorsAndFallback();
+            LifecycleStageApplicabilityAndCountsPerView();
+            LifecycleStageSelectionAndAuthorizedViewOptions();
+
             if (_failures == 0)
             {
                 Console.WriteLine("All ITSM Phase E support-group tests passed.");
@@ -2145,6 +2150,152 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(SupportGroupRules.CanGroupMemberAssignMember(
                     members, 9, "TL1", "M2", Co, null),
                 "DB-14 IR26120030-style group assignment to a member still works");
+        }
+
+        private static List<TicketStatusCatalogDto> StandardStatusCatalog()
+        {
+            // Seeded MST_TicketStatus Id order (New=1, Pending Approval=2,
+            // In Progress=3, Resolved=4, Closed=5, On Hold=6, Cancelled=7,
+            // Rejected=8) intentionally differs from lifecycle flow order.
+            return new List<TicketStatusCatalogDto>
+            {
+                new TicketStatusCatalogDto { Id = 1, Name = "New", IsTerminal = false },
+                new TicketStatusCatalogDto { Id = 2, Name = "Pending Approval", IsTerminal = false },
+                new TicketStatusCatalogDto { Id = 3, Name = "In Progress", IsTerminal = false },
+                new TicketStatusCatalogDto { Id = 4, Name = "Resolved", IsTerminal = false },
+                new TicketStatusCatalogDto { Id = 5, Name = "Closed", IsTerminal = true },
+                new TicketStatusCatalogDto { Id = 6, Name = "On Hold", IsTerminal = false },
+                new TicketStatusCatalogDto { Id = 7, Name = "Cancelled", IsTerminal = true },
+                new TicketStatusCatalogDto { Id = 8, Name = "Rejected", IsTerminal = true }
+            };
+        }
+
+        private static void LifecycleStageOrderSeparatorsAndFallback()
+        {
+            var catalog = StandardStatusCatalog();
+            var counts = TicketLifecycleStages.TallyStatusIds(new[] { 1, 1, 3, 6, 4 });
+            var tabs = TicketLifecycleStages.BuildStageTabs(
+                catalog,
+                TicketLifecycleStages.ViewMyTickets,
+                counts,
+                5,
+                TicketLifecycleStages.AllStageKey);
+
+            var expectedOrder = new[]
+            {
+                "All",
+                "Pending Approval",
+                "New",
+                "In Progress",
+                "On Hold",
+                "Resolved",
+                "Closed",
+                "Cancelled",
+                "Rejected"
+            };
+            Expect(tabs.Select(t => t.Label).SequenceEqual(expectedOrder),
+                "LQ-1 stage tabs follow lifecycle flow order rather than DB Id order");
+            Expect(!tabs[0].HasSeparator
+                   && tabs[1].SeparatorCssClass == "stage-div"
+                   && tabs[2].SeparatorText == "\u203A"
+                   && tabs[3].SeparatorText == "\u203A"
+                   && tabs[4].SeparatorText == "\u21C4"
+                   && tabs[5].SeparatorText == "\u203A"
+                   && tabs[6].SeparatorText == "\u203A"
+                   && tabs[7].SeparatorCssClass == "stage-div"
+                   && tabs[8].SeparatorText == "\u00B7",
+                "LQ-2 stage separators mark All divider, On Hold loop, and exit divider");
+
+            catalog.Add(new TicketStatusCatalogDto { Id = 99, Name = "Vendor Hold", IsTerminal = false });
+            var withExtra = TicketLifecycleStages.BuildStageTabs(
+                catalog,
+                TicketLifecycleStages.ViewMyQueue,
+                counts,
+                5,
+                TicketLifecycleStages.AllStageKey);
+            Expect(withExtra.Last().Label == "Vendor Hold" && withExtra.Last().IsApplicable,
+                "LQ-3 unknown active status is appended at the end rather than dropped");
+        }
+
+        private static void LifecycleStageApplicabilityAndCountsPerView()
+        {
+            var catalog = StandardStatusCatalog();
+            var counts = new Dictionary<int, int>
+            {
+                { 1, 3 }, // New
+                { 3, 6 }, // In Progress
+                { 5, 4 }  // Closed
+            };
+
+            var myQueueTabs = TicketLifecycleStages.BuildStageTabs(
+                catalog, TicketLifecycleStages.ViewMyQueue, counts, 9, "In Progress");
+            var pendingTab = myQueueTabs.Single(t => t.StageKey == "Pending Approval");
+            var inProgTab = myQueueTabs.Single(t => t.StageKey == "In Progress");
+            var closedInQueue = myQueueTabs.Single(t => t.StageKey == "Closed");
+            var cancelledInQueue = myQueueTabs.Single(t => t.StageKey == "Cancelled");
+            Expect(pendingTab.IsApplicable && pendingTab.CountDisplay == "0",
+                "LQ-4 empty open stage in My Queue remains visible with 0 count");
+            Expect(inProgTab.IsApplicable && inProgTab.IsSelected && inProgTab.CountDisplay == "6",
+                "LQ-5 selected open stage carries active flag and count");
+            Expect(!closedInQueue.IsApplicable
+                   && closedInQueue.CountDisplay == TicketLifecycleStages.NotApplicableCountText
+                   && !cancelledInQueue.IsApplicable
+                   && cancelledInQueue.CountDisplay == TicketLifecycleStages.NotApplicableCountText,
+                "LQ-6 terminal stages are non-applicable in open-only queues");
+
+            var myTicketTabs = TicketLifecycleStages.BuildStageTabs(
+                catalog, TicketLifecycleStages.ViewMyTickets, counts, 13, "All");
+            Expect(myTicketTabs.All(t => t.IsApplicable)
+                   && myTicketTabs.Single(t => t.StageKey == "Rejected").CountDisplay == "0"
+                   && myTicketTabs.Single(t => t.StageKey == "Closed").CountDisplay == "4",
+                "LQ-7 My Tickets enables every lifecycle stage including 0-count terminal stages");
+
+            var closedTabs = TicketLifecycleStages.BuildStageTabs(
+                catalog, TicketLifecycleStages.ViewClosed, counts, 4, "All");
+            Expect(closedTabs.Where(t => t.IsApplicable).Select(t => t.StageKey)
+                    .SequenceEqual(new[] { "All", "Closed" }),
+                "LQ-8 Closed view keeps Closed-only stage applicability");
+
+            var approvalTabs = TicketLifecycleStages.BuildStageTabs(
+                catalog, TicketLifecycleStages.ViewApprovals, new Dictionary<int, int> { { 2, 2 } }, 2, "All");
+            Expect(approvalTabs.Where(t => t.IsApplicable).Select(t => t.StageKey)
+                    .SequenceEqual(new[] { "All", "Pending Approval" }),
+                "LQ-9 Pending Approvals view enables only All and Pending Approval");
+        }
+
+        private static void LifecycleStageSelectionAndAuthorizedViewOptions()
+        {
+            var catalog = StandardStatusCatalog();
+            var inMyTickets = TicketLifecycleStages.ResolveSelection(
+                "Closed", TicketLifecycleStages.ViewMyTickets, catalog);
+            Expect(inMyTickets.StatusId == 5 && inMyTickets.StageKey == "Closed",
+                "LQ-10 Closed stage resolves StatusId in My Tickets");
+
+            var switchedToMyQueue = TicketLifecycleStages.ResolveSelection(
+                "Closed", TicketLifecycleStages.ViewMyQueue, catalog);
+            Expect(!switchedToMyQueue.StatusId.HasValue
+                   && switchedToMyQueue.StageKey == TicketLifecycleStages.AllStageKey,
+                "LQ-11 switching to a view where stage is non-applicable resets selection to All");
+
+            var bogus = TicketLifecycleStages.ResolveSelection(
+                "NonExistent", TicketLifecycleStages.ViewMyTickets, catalog);
+            Expect(!bogus.StatusId.HasValue
+                   && bogus.StageKey == TicketLifecycleStages.AllStageKey,
+                "LQ-12 unknown stage key resets selection to All");
+
+            var restricted = TicketLifecycleStages.BuildAuthorizedViews(
+                2, 1, 50, 4, 3, 7, false, false);
+            Expect(restricted.Select(v => v.ViewKey)
+                    .SequenceEqual(new[] { "MyQueue", "Unassigned", "MyTickets", "Closed" })
+                   && restricted[0].DisplayText == "My Queue (2)",
+                "LQ-13 unauthorized AllOpen and Approvals views are omitted from dropdown options");
+
+            var full = TicketLifecycleStages.BuildAuthorizedViews(
+                2, 1, 50, 4, 3, 7, true, true);
+            Expect(full.Select(v => v.ViewKey)
+                    .SequenceEqual(new[] { "MyQueue", "Unassigned", "AllOpen", "MyTickets", "Closed", "Approvals" })
+                   && full[5].DisplayText == "Pending Approvals (7)",
+                "LQ-14 authorized AllOpen and Approvals views appear with counts");
         }
 
         private static void Expect(bool condition, string name)
