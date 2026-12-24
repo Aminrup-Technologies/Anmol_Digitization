@@ -2325,11 +2325,13 @@
                             <div class="export-body">
                                 <asp:LinkButton ID="btnExportPng" runat="server"
                                     CssClass="btn btn-default export-choice" CausesValidation="false"
+                                    data-itsm-download="true"
                                     OnClick="btnExportPng_Click">
                                     <i class="fa fa-file-image-o"></i> Export PNG
                                 </asp:LinkButton>
                                 <asp:LinkButton ID="btnExportPdf" runat="server"
                                     CssClass="btn btn-default export-choice" CausesValidation="false"
+                                    data-itsm-download="true"
                                     OnClick="btnExportPdf_Click">
                                     <i class="fa fa-file-pdf-o"></i> Export PDF
                                 </asp:LinkButton>

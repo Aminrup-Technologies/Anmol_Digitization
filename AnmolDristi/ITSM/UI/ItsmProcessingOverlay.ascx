@@ -84,6 +84,73 @@
             }
         }
 
+        // A file-download postback never reloads the page. The server echoes
+        // __itsmDownloadToken back as the itsmDownload cookie with the file.
+        var downloadField = null;
+        var downloadTimer = null;
+        var downloadWaitMs = 30000;
+
+        function readCookie(name) {
+            var parts = document.cookie ? document.cookie.split(';') : [];
+            for (var i = 0; i < parts.length; i++) {
+                var pair = parts[i].replace(/^\s+/, '');
+                if (pair.indexOf(name + '=') === 0) {
+                    return decodeURIComponent(pair.substring(name.length + 1));
+                }
+            }
+            return null;
+        }
+
+        function expireDownloadCookie() {
+            document.cookie = 'itsmDownload=; Max-Age=0; path=/';
+        }
+
+        function stopDownloadWatch() {
+            if (downloadTimer) {
+                window.clearInterval(downloadTimer);
+                downloadTimer = null;
+            }
+            if (downloadField) {
+                downloadField.value = '';
+            }
+        }
+
+        function watchDownload() {
+            if (!form) {
+                return;
+            }
+            stopDownloadWatch();
+            if (!downloadField) {
+                downloadField = document.createElement('input');
+                downloadField.type = 'hidden';
+                downloadField.name = '__itsmDownloadToken';
+                form.appendChild(downloadField);
+            }
+            var token = (new Date().getTime().toString(36)
+                + Math.random().toString(36).substring(2, 10)).replace(/[^a-z0-9]/gi, '');
+            downloadField.value = token;
+            expireDownloadCookie();
+            var started = new Date().getTime();
+            downloadTimer = window.setInterval(function () {
+                if (readCookie('itsmDownload') === token
+                    || new Date().getTime() - started > downloadWaitMs) {
+                    stopDownloadWatch();
+                    expireDownloadCookie();
+                    hideProcessing();
+                }
+            }, 400);
+        }
+
+        function downloadTrigger(node) {
+            while (node && node !== document) {
+                if (node.getAttribute && node.getAttribute('data-itsm-download') === 'true') {
+                    return node;
+                }
+                node = node.parentNode;
+            }
+            return null;
+        }
+
         function isTicketDetailLink(anchor) {
             if (!anchor || !anchor.getAttribute) {
                 return false;
@@ -141,6 +208,13 @@
                     || event.ctrlKey
                     || event.shiftKey
                     || event.altKey) {
+                    return;
+                }
+
+                if (downloadTrigger(event.target)) {
+                    if (!pending) {
+                        watchDownload();
+                    }
                     return;
                 }
 

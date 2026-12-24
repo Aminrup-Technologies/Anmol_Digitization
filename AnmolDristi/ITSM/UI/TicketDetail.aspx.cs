@@ -2207,6 +2207,7 @@ namespace AnmolDristi.ITSM.UI
                 : TicketShareExport.ToPng(dto, tat, clocks);
             var extension = pdf ? "pdf" : "png";
             Response.Clear();
+            AcknowledgeDownloadToken();
             Response.ContentType = pdf ? "application/pdf" : "image/png";
             Response.AddHeader(
                 "Content-Disposition",
@@ -2215,6 +2216,25 @@ namespace AnmolDristi.ITSM.UI
             Response.Flush();
             Response.SuppressContent = true;
             Context.ApplicationInstance.CompleteRequest();
+        }
+
+        // ItsmProcessingOverlay polls for this cookie; it must stay readable
+        // by script and must not be Secure on plain HTTP or the browser drops it.
+        private void AcknowledgeDownloadToken()
+        {
+            var token = Request.Form["__itsmDownloadToken"];
+            if (string.IsNullOrEmpty(token) || token.Length > 40
+                || !token.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+            {
+                return;
+            }
+
+            Response.Cookies.Add(new HttpCookie("itsmDownload", token)
+            {
+                HttpOnly = false,
+                Secure = Request.IsSecureConnection,
+                Path = "/"
+            });
         }
 
         private void ShowNotFound()
