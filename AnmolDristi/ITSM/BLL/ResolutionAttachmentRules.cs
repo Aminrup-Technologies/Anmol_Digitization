@@ -36,6 +36,65 @@ namespace AnmolDristi.ITSM.BLL
         public const string NotResolved = "A resolution file can be stored only while the ticket is Resolved.";
 
         /// <summary>
+        /// Audit action for a follow-up resolution note added while Resolved.
+        /// The audit row is the note's only store, so the note is capped at
+        /// AuditDetailMax and the audit copy is always complete.
+        /// </summary>
+        public const string NoteAuditActionType = "ResolutionNote";
+
+        public const string NoteRequired = "Enter a resolution note.";
+
+        public const string NoteTooLong =
+            "A resolution note must be 1000 characters or fewer so the audit copy is complete.";
+
+        public const string NoteNotAssignee = "Only the current assignee can add a resolution note.";
+
+        public const string NoteNotResolved = "A resolution note can be added only while the ticket is Resolved.";
+
+        /// <summary>
+        /// Browsers count a line break as one character against maxlength but
+        /// post it as CRLF. Notes are measured and stored with LF so a note that
+        /// fits the 1000-character box is never rejected by the server.
+        /// </summary>
+        public static string NormalizeNote(string noteText)
+        {
+            return noteText == null
+                ? string.Empty
+                : noteText.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        }
+
+        public static string ValidateNote(string noteText)
+        {
+            var text = NormalizeNote(noteText);
+            if (text.Length == 0)
+            {
+                return NoteRequired;
+            }
+
+            if (text.Length > AuditDetailMax)
+            {
+                return NoteTooLong;
+            }
+
+            return null;
+        }
+
+        public static string AuthorizeNote(string actorCode, string assigneeCode, string statusName)
+        {
+            if (!string.Equals(statusName, ResolvedStatus, StringComparison.Ordinal))
+            {
+                return NoteNotResolved;
+            }
+
+            if (!IsAssignee(actorCode, assigneeCode))
+            {
+                return NoteNotAssignee;
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Same assignee comparison as ItsmTicketAccess.CanProcessTicket.
         /// </summary>
         public static bool IsAssignee(string actorCode, string assigneeCode)

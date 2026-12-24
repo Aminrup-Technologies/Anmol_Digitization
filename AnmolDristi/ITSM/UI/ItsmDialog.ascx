@@ -223,6 +223,7 @@
             } else {
                 text.value = spec.value || '';
                 text.placeholder = spec.placeholder || '';
+                text.rows = spec.rows > 0 ? spec.rows : 4;
                 if (spec.maxLength > 0) {
                     text.maxLength = spec.maxLength;
                 } else {

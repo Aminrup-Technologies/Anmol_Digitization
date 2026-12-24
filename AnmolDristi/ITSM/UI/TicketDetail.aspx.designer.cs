@@ -66,6 +66,10 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblResolution;
 
+        protected global::System.Web.UI.WebControls.Repeater rptResolutionNotes;
+
+        protected global::System.Web.UI.WebControls.TextBox txtResolutionNote;
+
         protected global::System.Web.UI.WebControls.Panel pnlResolutionUpload;
 
         protected global::System.Web.UI.WebControls.FileUpload fuResolutionAttachment;

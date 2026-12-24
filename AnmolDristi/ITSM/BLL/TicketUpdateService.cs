@@ -1484,6 +1484,88 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Appends a follow-up resolution note while the ticket is Resolved.
+        /// Assignee only. The note is stored as a ResolutionNote audit row;
+        /// ResolutionText, ResolvedOn and the reopen window are unchanged.
+        /// </summary>
+        public TicketUpdateResult AddResolutionNote(
+            int ticketId,
+            string noteText,
+            string actorCode,
+            byte[] rowVersion)
+        {
+            var validation = ResolutionAttachmentRules.ValidateNote(noteText);
+            if (validation != null)
+            {
+                return TicketUpdateResult.Fail(validation);
+            }
+
+            var text = ResolutionAttachmentRules.NormalizeNote(noteText);
+            using (var context = new ItsmDbContext())
+            using (var transaction = context.Database.BeginTransaction())
+            {
+                try
+                {
+                    string loadError;
+                    var ticket = LoadMutableTicket(context, ticketId, actorCode, rowVersion, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    ticket = RequireRecordedTenant(ticket, out loadError);
+                    if (ticket == null)
+                    {
+                        return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    var statusName = context.TicketStatuses.AsNoTracking()
+                        .Where(s => s.Id == ticket.StatusId)
+                        .Select(s => s.Name)
+                        .FirstOrDefault();
+                    var actorError = ResolutionAttachmentRules.AuthorizeNote(
+                        actorCode,
+                        ticket.AssigneeCode,
+                        statusName);
+                    if (actorError != null)
+                    {
+                        return TicketUpdateResult.Fail(actorError);
+                    }
+
+                    var now = DateTime.Now;
+                    ticket.ModifiedOn = now;
+                    ticket.ModifiedByCode = actorCode;
+
+                    var auditError = AddAudit(
+                        context,
+                        ticket,
+                        ResolutionAttachmentRules.NoteAuditActionType,
+                        null,
+                        null,
+                        text,
+                        actorCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    return Commit(context, transaction);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    return ConcurrencyFail();
+                }
+                catch (Exception)
+                {
+                    RollbackPreservingOriginal(transaction);
+                    throw;
+                }
+            }
+        }
+
         private static void NotifyStatus(
             ItsmDbContext context,
             Ticket ticket,

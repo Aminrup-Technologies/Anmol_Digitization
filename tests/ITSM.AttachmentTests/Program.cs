@@ -32,6 +32,7 @@ namespace AnmolDristi.ITSM.AttachmentTests
             ResolutionFileFailureLeavesTheCreationFile();
             MultipleResolutionFilesAreKept();
             ResolutionRuleFailureIsShownToTheUser();
+            ResolutionNotesAreAssigneeOnlyWhileResolvedAndCapped();
 
             if (_failures == 0)
             {
@@ -41,6 +42,34 @@ namespace AnmolDristi.ITSM.AttachmentTests
 
             Console.WriteLine(_failures + " ITSM attachment test(s) failed.");
             return 1;
+        }
+
+        private static void ResolutionNotesAreAssigneeOnlyWhileResolvedAndCapped()
+        {
+            Expect(ResolutionAttachmentRules.ValidateNote(null) == ResolutionAttachmentRules.NoteRequired,
+                "RN-1 null note is required");
+            Expect(ResolutionAttachmentRules.ValidateNote("   \r\n ") == ResolutionAttachmentRules.NoteRequired,
+                "RN-2 whitespace-only note is required");
+            Expect(ResolutionAttachmentRules.ValidateNote(new string('a', 1000)) == null,
+                "RN-3 exactly 1000 characters is accepted (audit copy stays complete)");
+            Expect(ResolutionAttachmentRules.ValidateNote(new string('a', 1001)) == ResolutionAttachmentRules.NoteTooLong,
+                "RN-4 1001 characters is rejected");
+            Expect(ResolutionAttachmentRules.ValidateNote("  " + new string('a', 1000) + "  ") == null,
+                "RN-5 surrounding whitespace does not count toward the cap");
+            Expect(ResolutionAttachmentRules.AuthorizeNote("AHO530", " aho530 ", "Resolved") == null,
+                "RN-6 assignee may add a note while Resolved (trimmed, case-insensitive)");
+            Expect(ResolutionAttachmentRules.AuthorizeNote("AHO531", "AHO530", "Resolved") == ResolutionAttachmentRules.NoteNotAssignee,
+                "RN-7 a non-assignee cannot add a note");
+            Expect(ResolutionAttachmentRules.AuthorizeNote("AHO530", "AHO530", "Closed") == ResolutionAttachmentRules.NoteNotResolved,
+                "RN-8 no note once Closed");
+            Expect(ResolutionAttachmentRules.AuthorizeNote("AHO530", "AHO530", "In Progress") == ResolutionAttachmentRules.NoteNotResolved,
+                "RN-9 no note outside Resolved");
+            Expect(ResolutionAttachmentRules.ValidateNote(string.Join("\r\n", Enumerable.Repeat(new string('b', 99), 10))) == null,
+                "RN-11 CRLF line breaks count once, so a 1000-character multi-line note is accepted");
+            Expect(ResolutionAttachmentRules.NormalizeNote("a\r\nb\rc") == "a\nb\nc",
+                "RN-12 line breaks are stored as LF");
+            Expect(ResolutionAttachmentRules.NoteAuditActionType.Length <= 50,
+                "RN-10 note audit action type fits the audit column");
         }
 
         private static void NoFileSelectionLeavesNoDirectory()

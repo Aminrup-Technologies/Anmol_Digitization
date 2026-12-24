@@ -22,6 +22,13 @@
 //      must not gate shared-service processing. The permission gate
 //      prevents cross-company access via ?id=.
 // ========================================================================
+// When: 2026-12-23
+// What: Opening the page applies the 72-hour auto-close to an overdue
+//       Resolved ticket (TicketClosureService.CloseIfDue, scheduled-job
+//       actor). Page messages show in the ItsmDialog modal. While Resolved
+//       the assignee may add further resolution notes (audit-backed, 1000
+//       characters each) together with resolution files.
+// ========================================================================
 
 using System;
 using System.Collections.Generic;
@@ -118,12 +125,7 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            ApplyResult(result, ticketId, "Status updated successfully.");
-            ClientScript.RegisterStartupScript(
-                GetType(),
-                "ItsmR5ActionConfirmation",
-                "if (window.ItsmDialog) { ItsmDialog.alert({ title: 'Done', message: 'Action executed successfully.', tone: 'success' }); }",
-                true);
+            ApplyResult(result, ticketId, "Action executed successfully.");
         }
 
         protected void btnExportPng_Click(object sender, EventArgs e)
@@ -146,9 +148,38 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var incoming = ReadResolutionAttachments();
+            var note = txtResolutionNote.Text == null ? string.Empty : txtResolutionNote.Text.Trim();
+            if (note.Length == 0 && incoming.Count == 0)
+            {
+                LoadTicket(ticketId);
+                ShowMessage("Enter a resolution note or choose a file to add.", false);
+                return;
+            }
+
+            var noteAdded = false;
+            if (note.Length > 0)
+            {
+                var noteResult = new TicketUpdateService().AddResolutionNote(
+                    ticketId,
+                    note,
+                    GetActorCode(),
+                    GetRowVersion());
+                if (!noteResult.Success)
+                {
+                    // Keep the typed note so it is not lost; files are not stored either.
+                    LoadTicket(ticketId);
+                    ShowMessage(noteResult.Error, false);
+                    return;
+                }
+
+                noteAdded = true;
+                txtResolutionNote.Text = string.Empty;
+            }
+
             if (incoming.Count == 0)
             {
                 LoadTicket(ticketId);
+                ShowMessage("Resolution note added.", true);
                 return;
             }
 
@@ -165,13 +196,19 @@ namespace AnmolDristi.ITSM.UI
                         TicketId = ticketId,
                         Failures = failures
                     };
+                if (noteAdded)
+                {
+                    ShowMessage("Resolution note added.", true);
+                }
+
                 LoadTicket(ticketId);
                 return;
             }
 
             LoadTicket(ticketId);
             ShowMessage(
-                incoming.Count == 1 ? "Resolution file stored." : "Resolution files stored.",
+                (noteAdded ? "Resolution note added. " : string.Empty)
+                + (incoming.Count == 1 ? "Resolution file stored." : "Resolution files stored."),
                 true);
         }
 
@@ -449,6 +486,22 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            // Only after the access check above: a viewer who cannot see the
+            // ticket must not be able to trigger a write on it.
+            if (CloseIfAutoCloseDue(dto))
+            {
+                dto = new TicketDetailService().GetTicketDetail(
+                    ticketId,
+                    GetActorCode(),
+                    hasTicketViewPermission,
+                    authorizedCompanyId);
+                if (dto == null)
+                {
+                    ShowNotFound();
+                    return;
+                }
+            }
+
             pnlTicketContent.Visible = true;
             pnlNotFound.Visible = false;
             pnlTenantBadge.Visible = true;
@@ -483,6 +536,15 @@ namespace AnmolDristi.ITSM.UI
 
             pnlResolution.Visible = !string.IsNullOrEmpty(dto.ResolutionText);
             lblResolution.Text = Enc(dto.ResolutionText);
+            var resolutionNotes = (dto.AuditHistory ?? new List<TicketAuditLogDto>())
+                .Where(a => string.Equals(a.ActionType, ResolutionAttachmentRules.NoteAuditActionType, StringComparison.Ordinal)
+                    && dto.ResolvedOn.HasValue
+                    && a.ActionedOn >= dto.ResolvedOn.Value)
+                .OrderBy(a => a.ActionedOn)
+                .ToList();
+            rptResolutionNotes.DataSource = resolutionNotes;
+            rptResolutionNotes.DataBind();
+            rptResolutionNotes.Visible = resolutionNotes.Count > 0;
             pnlResolutionUpload.Visible = ResolutionAttachmentRules.CanShowUploadPanel(
                 dto.StatusName,
                 ResolutionAttachmentRules.IsAssignee(GetActorCode(), dto.AssigneeCode));
@@ -1129,7 +1191,7 @@ namespace AnmolDristi.ITSM.UI
                 parts.Add(name + ": " + reason);
             }
 
-            ShowMessage(string.Join(" | ", parts), false);
+            ShowMessage(string.Join("\n", parts), false);
         }
 
         private void BindSlaClocks(
@@ -2116,15 +2178,107 @@ namespace AnmolDristi.ITSM.UI
             pnlTenantBadge.Visible = false;
         }
 
+        private readonly List<KeyValuePair<string, string>> _pendingNotices =
+            new List<KeyValuePair<string, string>>();
+
         private void ClearMessage()
         {
             lblMessage.Text = string.Empty;
+            _pendingNotices.Clear();
         }
 
         private void ShowMessage(string message, bool success)
         {
-            lblMessage.Text = Enc(message);
-            lblMessage.ForeColor = success ? Color.Green : Color.Red;
+            ShowNotice(message, success ? "success" : "danger");
+        }
+
+        /// <summary>
+        /// Queues a message for the ItsmDialog modal. Several messages in one
+        /// request are shown together; the most severe tone sets the dialog.
+        /// </summary>
+        private void ShowNotice(string message, string tone)
+        {
+            if (string.IsNullOrWhiteSpace(message))
+            {
+                return;
+            }
+
+            _pendingNotices.Add(new KeyValuePair<string, string>(message.Trim(), tone));
+        }
+
+        protected override void OnPreRender(EventArgs e)
+        {
+            base.OnPreRender(e);
+            if (_pendingNotices.Count == 0)
+            {
+                return;
+            }
+
+            var tone = _pendingNotices.Any(n => n.Value == "danger") ? "danger"
+                : _pendingNotices.Any(n => n.Value == "warning") ? "warning"
+                : _pendingNotices.Any(n => n.Value == "info") ? "info"
+                : "success";
+            var title = tone == "danger" ? "Action not completed"
+                : tone == "warning" ? "Please note"
+                : tone == "info" ? "Notice"
+                : "Done";
+            var message = string.Join("\n\n", _pendingNotices.Select(n => n.Key).Distinct());
+            var script = "if (window.ItsmDialog) { ItsmDialog.alert({ title: '"
+                + HttpUtility.JavaScriptStringEncode(title)
+                + "', message: '"
+                + HttpUtility.JavaScriptStringEncode(message)
+                + "', tone: '"
+                + tone
+                + "' }); }";
+            ClientScript.RegisterStartupScript(GetType(), "ItsmPageNotice", script, true);
+        }
+
+        /// <summary>
+        /// Applies the 72-hour auto-close when this Resolved ticket is past its
+        /// window. Uses the scheduled job's actor so the audit and requester
+        /// notice match an unattended run. Never blocks the page from loading.
+        /// </summary>
+        private bool CloseIfAutoCloseDue(TicketDetailDto dto)
+        {
+            var now = DateTime.Now;
+            var skip = AutoCloseRules.SkipReason(
+                new AutoCloseCandidate
+                {
+                    TicketId = dto.Id,
+                    StatusName = dto.StatusName,
+                    CompanyId = dto.CompanyId,
+                    ResolvedOn = dto.ResolvedOn
+                },
+                now);
+            if (skip != null)
+            {
+                return false;
+            }
+
+            try
+            {
+                var row = new TicketClosureService().CloseIfDue(
+                    dto.Id,
+                    now,
+                    TicketClosureService.DefaultActorCode);
+                if (row != null && row.Outcome == AutoCloseRules.OutcomeClosed)
+                {
+                    ShowNotice(
+                        "This ticket was closed automatically because 72 hours have passed since it was resolved.",
+                        "info");
+                    return true;
+                }
+
+                // A concurrent reopen or close won; reload so the page shows it.
+                return row != null && row.Reason == TicketClosureService.ReasonConcurrentUpdate;
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM on-view auto-close failed for ticket " + dto.Id
+                    + " (" + ex.GetType().Name + ").");
+                return false;
+            }
         }
 
         [WebMethod(EnableSession = true)]

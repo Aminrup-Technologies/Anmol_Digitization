@@ -558,6 +558,40 @@
         .detail-section .section-title { margin-top: 0; }
         .section-files { border-top-color: #0d9488; }
         .section-resolution { border-top-color: #16a34a; }
+        /* Description is the main thing a reader needs; give it the strongest card. */
+        .section-description {
+            border-top-color: #1f57c3;
+            border-left: 4px solid #1f57c3;
+            background: #f7faff;
+        }
+        .section-description .section-title { color: #1f3b63; font-size: 15px; }
+        .section-description .section-title .fa { color: #1f57c3; margin-right: 4px; }
+        .description-body {
+            background: #fff;
+            border: 1px solid #dbe5f3;
+            border-radius: 6px;
+            padding: 12px 14px;
+            font-size: 15px;
+            line-height: 1.65;
+            color: #1f2937;
+            max-height: 480px;
+            overflow-y: auto;
+            word-break: break-word;
+        }
+        /* Follow-up resolution notes (Resolved, before Closed). */
+        .resolution-notes { list-style: none; margin: 0 0 15px; padding: 0; }
+        .resolution-notes li {
+            border: 1px solid #d8eadf;
+            border-left: 3px solid #16a34a;
+            border-radius: 4px;
+            background: #fbfefc;
+            padding: 8px 12px;
+            margin-bottom: 8px;
+        }
+        .resolution-note-meta { font-size: 12px; color: #5b6b80; margin-bottom: 4px; }
+        .resolution-note-text { font-size: 13px; color: #1f2937; }
+        .resolution-add textarea { width: 100%; max-width: 720px; min-height: 120px; resize: vertical; }
+        .resolution-add .note-count { font-size: 12px; color: #6c7a8d; margin: 2px 0 8px; }
         .section-actions { border-top-color: #6f42c1; }
         .section-approval { border-top-color: #d97706; }
         .detail-pair {
@@ -1312,6 +1346,7 @@
                         value: reasonBox.value || '',
                         required: true,
                         maxLength: 1000,
+                        rows: actionName === 'Resolved' ? 10 : 4,
                         requiredMessage: reasonLabel + ' is required.'
                     },
                     onOk: function (value) {
@@ -1362,6 +1397,11 @@
             document.body.classList.remove('chat-open', 'mail-open', 'export-open');
             if (open) document.body.classList.add(name);
             return open;
+        }
+
+        function itsmNoteCount(box) {
+            var counter = document.getElementById('resolutionNoteCount');
+            if (counter && box) counter.textContent = box.value.length + ' / 1000';
         }
 
         function itsmToggleChat(forceOpen) {
@@ -1801,11 +1841,10 @@
                         </div>
 
                         <!-- Description -->
-                        <div class="detail-section">
-                            <div class="section-title">Description</div>
-                            <div class="itsm-prewrap">
-                                <asp:Label ID="lblDescription" runat="server" />
-                            </div>
+                        <div class="detail-section section-description">
+                            <div class="section-title"><i class="fa fa-align-left" aria-hidden="true"></i> Description</div>
+                            <%-- No whitespace around the label: pre-wrap would render it as a blank first line. --%>
+                            <div class="itsm-prewrap description-body"><asp:Label ID="lblDescription" runat="server" /></div>
                         </div>
 
                         <asp:Panel ID="pnlFilesApprovalsPair" runat="server" CssClass="detail-pair is-side">
@@ -1867,20 +1906,37 @@
 
                         <asp:Panel ID="pnlResolution" runat="server" Visible="false" CssClass="detail-section section-resolution">
                             <div class="section-title">Resolution</div>
-                            <div class="itsm-prewrap" style="background: #f8f9fa; padding: 12px; border-radius: 4px; margin-bottom: 15px;">
-                                <asp:Label ID="lblResolution" runat="server" />
-                            </div>
-                            <asp:Panel ID="pnlResolutionUpload" runat="server" Visible="false">
+                            <div class="itsm-prewrap" style="background: #f8f9fa; padding: 12px; border-radius: 4px; margin-bottom: 15px;"><asp:Label ID="lblResolution" runat="server" /></div>
+                            <asp:Repeater ID="rptResolutionNotes" runat="server">
+                                <HeaderTemplate><div class="section-title" style="font-size:13px;">Further resolution notes</div><ul class="resolution-notes"></HeaderTemplate>
+                                <ItemTemplate>
+                                    <li>
+                                        <div class="resolution-note-meta">
+                                            <%# Eval("ActionedOn", "{0:dd-MMM-yyyy HH:mm}") %> &middot;
+                                            <%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("ActorName"))) %>
+                                        </div>
+                                        <div class="resolution-note-text itsm-prewrap"><%# System.Web.HttpUtility.HtmlEncode(Convert.ToString(Eval("Detail"))) %></div>
+                                    </li>
+                                </ItemTemplate>
+                                <FooterTemplate></ul></FooterTemplate>
+                            </asp:Repeater>
+                            <asp:Panel ID="pnlResolutionUpload" runat="server" Visible="false" CssClass="resolution-add">
                                 <div class="form-group" style="margin-bottom: 15px;">
-                                    <label>Resolution file(s)</label>
+                                    <label for="<%= txtResolutionNote.ClientID %>">Add to the resolution</label>
                                     <div style="color:#666;font-size:12px;margin-bottom:6px;">
-                                        Optional. While the ticket is Resolved, the assignee may upload one or more files, including a .zip archive (up to 20 MB each). Uploads stop when the ticket is Closed. Earlier resolution files are kept.
+                                        While the ticket is Resolved, the assignee may paste a further note (up to 1000 characters each, as many notes as needed) and upload one or more files, including a .zip archive (up to 20 MB each). This stops when the ticket is Closed, manually or automatically 72 hours after resolution. Earlier notes and files are kept.
                                     </div>
+                                    <asp:TextBox ID="txtResolutionNote" runat="server" CssClass="form-control input-sm"
+                                        TextMode="MultiLine" Rows="6" MaxLength="1000"
+                                        placeholder="Paste or type a further resolution note (optional)"
+                                        oninput="itsmNoteCount(this);" />
+                                    <div class="note-count" id="resolutionNoteCount">0 / 1000</div>
                                     <asp:FileUpload ID="fuResolutionAttachment" runat="server" AllowMultiple="true"
                                         accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif,.zip" />
                                     <asp:Button ID="btnUploadResolution" runat="server"
-                                        Text="Upload resolution file(s)"
+                                        Text="Add note / file(s)"
                                         CssClass="btn btn-primary btn-sm"
+                                        style="margin-top: 8px;"
                                         CausesValidation="false"
                                         OnClick="btnUploadResolution_Click" />
                                 </div>
