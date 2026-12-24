@@ -76,13 +76,13 @@ namespace AnmolDristi {
         protected global::System.Web.UI.WebControls.Panel pnlMain;
 
         /// <summary>
-        /// txtSearch control.
+        /// pickEmployee control.
         /// </summary>
         /// <remarks>
         /// Auto-generated field.
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
-        protected global::System.Web.UI.WebControls.TextBox txtSearch;
+        protected global::AnmolDristi.Controls.EmployeePicker pickEmployee;
 
         /// <summary>
         /// btnSearch control.

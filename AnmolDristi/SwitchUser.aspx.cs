@@ -63,15 +63,17 @@ namespace AnmolDristi
 
         protected void btnSearch_Click(object sender, EventArgs e)
         {
-            string searchTerm = txtSearch.Text.Trim();
+            // The employee picker supplies one exact employee code.
+            string searchTerm = pickEmployee.SelectedCode.Trim();
             if (string.IsNullOrWhiteSpace(searchTerm))
             {
-                ShowMessage("Please enter an Employee Code or Name to search.", "warning");
+                ShowMessage("Please pick an employee from the search list.", "warning");
                 pnlResults.Visible = false;
                 return;
             }
 
-            DataTable results = SwitchUserHelper.SearchEmployees(searchTerm);
+            DataRow selected = SwitchUserHelper.GetEmployeeByCode(searchTerm);
+            DataTable results = selected == null ? null : selected.Table;
             if (results == null || results.Rows.Count == 0)
             {
                 pnlResults.Visible = true;
@@ -96,10 +98,9 @@ namespace AnmolDristi
 
         protected void btnClear_Click(object sender, EventArgs e)
         {
-            txtSearch.Text = string.Empty;
+            pickEmployee.Clear();
             pnlResults.Visible = false;
             HideMessage();
-            txtSearch.Focus();
         }
 
         #endregion
