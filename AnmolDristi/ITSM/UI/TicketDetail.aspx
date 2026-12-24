@@ -543,6 +543,29 @@
         .audit-table td {
             vertical-align: middle !important;
         }
+        /* Detail keeps a fixed share of the row; long text is clamped to
+           three lines and expanded with Read more. */
+        .audit-table .audit-col-detail { width: 36%; min-width: 260px; }
+        .audit-detail {
+            max-height: 4.5em;
+            line-height: 1.5;
+            overflow: hidden;
+            white-space: pre-line;
+            overflow-wrap: anywhere;
+        }
+        .audit-detail.expanded { max-height: none; }
+        .audit-more {
+            display: inline-block;
+            margin-top: 2px;
+            padding: 0;
+            border: 0;
+            background: none;
+            color: #2f6fed;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .audit-more:hover { text-decoration: underline; }
         .comment-box {
             margin-top: 10px;
         }
@@ -1696,10 +1719,36 @@
             }
         }
 
+        // Adds Read more to audit Detail cells whose text is clamped.
+        function itsmAuditReadMore() {
+            var cells = document.querySelectorAll('.audit-detail'), i, cell, btn;
+            for (i = 0; i < cells.length; i++) {
+                cell = cells[i];
+                if (cell.getAttribute('data-more') === '1') continue;
+                if (cell.scrollHeight <= cell.clientHeight + 1) continue;
+                cell.setAttribute('data-more', '1');
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'audit-more';
+                btn.textContent = 'Read more';
+                btn.setAttribute('aria-expanded', 'false');
+                btn.addEventListener('click', (function (box, button) {
+                    return function () {
+                        var open = box.classList.toggle('expanded');
+                        button.textContent = open ? 'Show less' : 'Read more';
+                        button.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    };
+                })(cell, btn));
+                cell.parentNode.appendChild(btn);
+            }
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
             itsmShapeTatFacts();
             itsmMarkFocus();
+            itsmAuditReadMore();
         });
+        window.addEventListener('load', itsmAuditReadMore);
     </script>
 
 </asp:Content>
@@ -2361,7 +2410,12 @@
                                 </asp:TemplateField>
                                 <asp:BoundField DataField="OldValue" HeaderText="From" />
                                 <asp:BoundField DataField="NewValue" HeaderText="To" />
-                                <asp:BoundField DataField="Detail" HeaderText="Detail" />
+                                <asp:TemplateField HeaderText="Detail"
+                                    HeaderStyle-CssClass="audit-col-detail" ItemStyle-CssClass="audit-col-detail">
+                                    <ItemTemplate>
+                                        <div class="audit-detail"><%# HttpUtility.HtmlEncode(Convert.ToString(Eval("Detail"))) %></div>
+                                    </ItemTemplate>
+                                </asp:TemplateField>
                             </Columns>
                         </asp:GridView>
                         </div>
