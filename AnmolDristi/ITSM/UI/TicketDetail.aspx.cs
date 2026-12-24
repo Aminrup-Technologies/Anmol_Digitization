@@ -382,7 +382,7 @@ namespace AnmolDristi.ITSM.UI
         {
             int parentId;
             int.TryParse(ddlTaxonomyParent.SelectedValue, out parentId);
-            BindTaxonomyDropdowns(parentId, 0, null);
+            BindTaxonomyDropdowns(TaxonomyRequestTypeId, parentId, 0, null);
         }
 
         protected void ddlTaxonomyCategory_SelectedIndexChanged(object sender, EventArgs e)
@@ -391,7 +391,17 @@ namespace AnmolDristi.ITSM.UI
             int categoryId;
             int.TryParse(ddlTaxonomyParent.SelectedValue, out parentId);
             int.TryParse(ddlTaxonomyCategory.SelectedValue, out categoryId);
-            BindTaxonomyDropdowns(parentId, categoryId, null);
+            BindTaxonomyDropdowns(TaxonomyRequestTypeId, parentId, categoryId, null);
+        }
+
+        private int TaxonomyRequestTypeId
+        {
+            get
+            {
+                var value = ViewState["TaxonomyRequestTypeId"];
+                return value is int ? (int)value : 0;
+            }
+            set { ViewState["TaxonomyRequestTypeId"] = value; }
         }
 
         protected void btnApprove_Click(object sender, EventArgs e)
@@ -588,7 +598,9 @@ namespace AnmolDristi.ITSM.UI
             ddlHoldClass.SelectedIndex = 0;
 
             BindAgentDropdown(dto);
-            BindTaxonomyDropdowns(dto.CategoryId, dto.SubCategoryId, dto.ItemId);
+            TaxonomyRequestTypeId = dto.RequestTypeId;
+            BindTaxonomyDropdowns(dto.RequestTypeId, dto.CategoryId, dto.SubCategoryId, dto.ItemId);
+            ShowTaxonomyHint(dto);
             BindImpactUrgencyDropdowns(dto);
             BindPriorityDropdown();
 
@@ -914,9 +926,43 @@ namespace AnmolDristi.ITSM.UI
             }
         }
 
-        private void BindTaxonomyDropdowns(int parentId, int categoryId, int? itemId)
+        private void ShowTaxonomyHint(TicketDetailDto dto)
         {
-            var tree = new TicketMasterDataService().GetCategoryHierarchy(0);
+            var requestType = string.IsNullOrWhiteSpace(dto.RequestTypeName)
+                ? "this request type"
+                : dto.RequestTypeName.Trim();
+            string hint = null;
+            if (ddlTaxonomyParent.Items.Count <= 1)
+            {
+                hint = "No categories are available for " + requestType
+                    + ". Ask the ITSM Admin to map categories to this request type.";
+            }
+            else
+            {
+                var itemMatches = !dto.ItemId.HasValue
+                    || ddlTaxonomySubCategory.SelectedValue == dto.ItemId.Value.ToString();
+                var currentListed = ddlTaxonomyParent.SelectedValue == dto.CategoryId.ToString()
+                    && ddlTaxonomyCategory.SelectedValue == dto.SubCategoryId.ToString()
+                    && itemMatches;
+                if (!currentListed)
+                {
+                    var current = string.Join(" > ", new[] { dto.CategoryName, dto.SubCategoryName, dto.ItemName }
+                        .Where(part => !string.IsNullOrWhiteSpace(part))
+                        .Select(part => part.Trim()));
+                    hint = "The current category"
+                        + (current.Length > 0 ? " (" + current + ")" : string.Empty)
+                        + " is not available for " + requestType
+                        + ". Choose one of the categories listed for this request type.";
+                }
+            }
+
+            lblTaxonomyHint.Text = hint == null ? string.Empty : Enc(hint);
+            lblTaxonomyHint.Visible = hint != null;
+        }
+
+        private void BindTaxonomyDropdowns(int requestTypeId, int parentId, int categoryId, int? itemId)
+        {
+            var tree = new TicketMasterDataService().GetCategoryHierarchyForRequestType(requestTypeId);
 
             ddlTaxonomyParent.Items.Clear();
             ddlTaxonomyParent.Items.Add(new ListItem("-- Select Parent Category --", string.Empty));

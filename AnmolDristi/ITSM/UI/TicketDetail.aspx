@@ -592,6 +592,7 @@
         .resolution-note-text { font-size: 13px; color: #1f2937; }
         .resolution-add textarea { width: 100%; max-width: 720px; min-height: 120px; resize: vertical; }
         .resolution-add .note-count { font-size: 12px; color: #6c7a8d; margin: 2px 0 8px; }
+        .taxonomy-hint { display: block; padding: 8px 12px; margin: 0 0 10px; font-size: 13px; }
         .section-actions { border-top-color: #6f42c1; }
         .section-approval { border-top-color: #d97706; }
         .detail-pair {
@@ -2023,7 +2024,9 @@
                                     <div class="action-card">
                                         <div class="action-card-head">Category</div>
                                         <div class="action-card-body">
-                                            <p class="action-note">Change Parent Category, Category, and optional Sub-Category. A reason is required and is written to the Audit Trail. Assignee and support group stay as they are.</p>
+                                            <p class="action-note">Change Parent Category, Category, and optional Sub-Category. A reason is required and is written to the Audit Trail. Assignee and support group stay as they are. Only categories available for this ticket's request type are listed.</p>
+                                            <asp:Label ID="lblTaxonomyHint" runat="server" Visible="false"
+                                                CssClass="alert alert-warning taxonomy-hint" role="note" />
                                             <div class="action-row">
                                                 <div class="form-group">
                                                     <label>Parent Category</label>
