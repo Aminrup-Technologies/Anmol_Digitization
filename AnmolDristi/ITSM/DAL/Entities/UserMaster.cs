@@ -54,6 +54,14 @@ namespace AnmolDristi.ITSM.DAL.Entities
         [Column(TypeName = "varchar")]
         public string ReportingManagerCode { get; set; }
 
+        /// <summary>
+        /// dbo.MST_UserMaster.ReportingManager — manager display name as imported
+        /// from HRMS. Read-only; shown on the Assignee profile in Ticket Detail.
+        /// </summary>
+        [StringLength(100)]
+        [Column(TypeName = "varchar")]
+        public string ReportingManager { get; set; }
+
         [StringLength(50)]
         [Column(TypeName = "varchar")]
         public string EmployeeStatus { get; set; }

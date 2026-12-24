@@ -522,6 +522,7 @@ namespace AnmolDristi.ITSM.UI
             lblRequestType.Text = Enc(dto.RequestTypeName);
             lblRequester.Text = Enc(dto.RequesterName);
             lblAssignee.Text = Enc(dto.AssigneeName);
+            BindProfilePanels(dto);
             lblCategory.Text = Enc(dto.CategoryName)
                 + (string.IsNullOrEmpty(dto.SubCategoryName) ? "" : " > " + Enc(dto.SubCategoryName))
                 + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + Enc(dto.ItemName));
@@ -924,6 +925,107 @@ namespace AnmolDristi.ITSM.UI
                     urgencyItem.Selected = true;
                 }
             }
+        }
+
+        private const string DefaultProfilePhoto = "~/WebData/No_Image.jpg";
+        private static readonly string[] ProfilePhotoExtensions = { ".jpg", ".jpeg", ".png" };
+
+        // No employee photo store exists in the database. A photograph is
+        // shown when a file named <EmployeeCode>.jpg/.jpeg/.png is placed in
+        // ~/WebData/EmployeePhotos; otherwise the default profile picture.
+        private string ResolveProfilePhotoUrl(string employeeCode)
+        {
+            var code = (employeeCode ?? string.Empty).Trim();
+            var safe = code.Length > 0 && code.Length <= 50
+                && code.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z') || c == '-' || c == '_');
+            if (safe)
+            {
+                foreach (var extension in ProfilePhotoExtensions)
+                {
+                    var virtualPath = "~/WebData/EmployeePhotos/" + code + extension;
+                    if (System.IO.File.Exists(Server.MapPath(virtualPath)))
+                    {
+                        return ResolveUrl(virtualPath);
+                    }
+                }
+            }
+
+            return ResolveUrl(DefaultProfilePhoto);
+        }
+
+        // Fills the profile panels opened from the Assignee card (so the
+        // requester sees the agent) and the Requester card (so the agent sees
+        // the ticket creator). A card with no person gets no panel.
+        private void BindProfilePanels(TicketDetailDto dto)
+        {
+            litProfilePanels.Text =
+                BuildProfilePanel(dto.AssigneeCode, "assigneeProfileModal", "apTitleAssignee",
+                    "Agent working on this ticket")
+                + BuildProfilePanel(dto.RequesterCode, "requesterProfileModal", "apTitleRequester",
+                    "Ticket requester");
+        }
+
+        private string BuildProfilePanel(string employeeCode, string modalId, string titleId, string eyebrow)
+        {
+            if (string.IsNullOrWhiteSpace(employeeCode))
+            {
+                return string.Empty;
+            }
+
+            var profile = new TicketDetailService().GetEmployeeProfile(employeeCode);
+            if (profile == null)
+            {
+                return string.Empty;
+            }
+
+            var photo = ResolveProfilePhotoUrl(profile.EmployeeCode);
+            var fallback = ResolveUrl(DefaultProfilePhoto);
+            var name = Fact(profile.EmployeeName);
+            var manager = string.IsNullOrWhiteSpace(profile.ReportingManagerName)
+                ? "—"
+                : Enc(profile.ReportingManagerName.Trim());
+            var managerCode = string.IsNullOrWhiteSpace(profile.ReportingManagerCode)
+                ? string.Empty
+                : Enc(profile.ReportingManagerCode.Trim());
+
+            var email = string.IsNullOrWhiteSpace(profile.Email) ? null : profile.Email.Trim();
+            var mobile = string.IsNullOrWhiteSpace(profile.Mobile) ? null : profile.Mobile.Trim();
+            var emailHtml = email == null
+                ? "—"
+                : "<a href=\"mailto:" + Enc(email) + "\">" + Enc(email) + "</a>";
+            var mobileDigits = mobile == null
+                ? null
+                : new string(mobile.Where(c => (c >= '0' && c <= '9') || c == '+').ToArray());
+            var mobileHtml = mobile == null
+                ? "—"
+                : (string.IsNullOrEmpty(mobileDigits)
+                    ? Enc(mobile)
+                    : "<a href=\"tel:" + Enc(mobileDigits) + "\">" + Enc(mobile) + "</a>");
+
+            var html = new StringBuilder();
+            html.Append("<div id=\"").Append(modalId).Append("\" class=\"ap-backdrop\" hidden=\"hidden\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"")
+                .Append(titleId).Append("\">");
+            html.Append("<div class=\"ap-panel\">");
+            html.Append("<button type=\"button\" class=\"ap-close\" aria-label=\"Close\">&times;</button>");
+            html.Append("<div class=\"ap-head\">");
+            html.Append("<img class=\"ap-photo\" src=\"").Append(Enc(photo)).Append("\" alt=\"Photograph of ")
+                .Append(Enc(name)).Append("\" onerror=\"this.onerror=null;this.src='")
+                .Append(Enc(fallback)).Append("';\" />");
+            html.Append("<div><div class=\"ap-eyebrow\">").Append(Enc(eyebrow)).Append("</div>");
+            html.Append("<h3 id=\"").Append(titleId).Append("\" class=\"ap-name\">").Append(Enc(name)).Append("</h3></div>");
+            html.Append("</div>");
+            html.Append("<dl class=\"ap-list\">");
+            html.Append("<dt>Employee Code</dt><dd>").Append(Enc(Fact(profile.EmployeeCode))).Append("</dd>");
+            html.Append("<dt>Email</dt><dd>").Append(emailHtml).Append("</dd>");
+            html.Append("<dt>Mobile</dt><dd>").Append(mobileHtml).Append("</dd>");
+            html.Append("<dt>Branch</dt><dd>").Append(Enc(Fact(profile.BranchName))).Append("</dd>");
+            html.Append("<dt>Reporting Manager</dt><dd>").Append(manager)
+                .Append(managerCode.Length > 0 ? " <span class=\"ap-code\">(" + managerCode + ")</span>" : string.Empty)
+                .Append("</dd>");
+            html.Append("</dl>");
+            html.Append("</div></div>");
+            return html.ToString();
         }
 
         private void ShowTaxonomyHint(TicketDetailDto dto)

@@ -85,6 +85,22 @@ namespace AnmolDristi.ITSM.BLL
         public bool HasCurrentResolutionAttachment { get; set; }
     }
 
+    /// <summary>
+    /// A person on the ticket (assignee or requester), for the profile panel
+    /// opened from the Assignee and Requester cards.
+    /// Read-only identity details from dbo.MST_UserMaster; no credentials.
+    /// </summary>
+    public class EmployeeProfileDto
+    {
+        public string EmployeeCode { get; set; }
+        public string EmployeeName { get; set; }
+        public string Email { get; set; }
+        public string Mobile { get; set; }
+        public string BranchName { get; set; }
+        public string ReportingManagerName { get; set; }
+        public string ReportingManagerCode { get; set; }
+    }
+
     public class TicketAttachmentDto
     {
         public int Id { get; set; }
@@ -182,6 +198,74 @@ namespace AnmolDristi.ITSM.BLL
     /// </summary>
     public class TicketDetailService
     {
+        /// <summary>
+        /// Profile of the assignee or requester of a ticket. Call only after
+        /// <see cref="GetTicketDetail"/> has authorized the viewer; the
+        /// employee code comes from that ticket. Returns null when the
+        /// code is blank or has no user row.
+        /// MST_UserMaster.BranchId holds the legacy Branch_ID business key,
+        /// so the branch is matched on Branch_ID, not MST_Branch.Id.
+        /// </summary>
+        public EmployeeProfileDto GetEmployeeProfile(string employeeCode)
+        {
+            if (string.IsNullOrWhiteSpace(employeeCode))
+            {
+                return null;
+            }
+
+            var code = employeeCode.Trim();
+            using (var context = new ItsmDbContext())
+            {
+                var user = context.UserMasters.AsNoTracking()
+                    .Where(u => u.EmployeeCode == code)
+                    .Select(u => new
+                    {
+                        u.EmployeeCode,
+                        u.EmployeeName,
+                        u.Email,
+                        u.Mobile,
+                        u.BranchId,
+                        u.ReportingManager,
+                        u.ReportingManagerCode
+                    })
+                    .FirstOrDefault();
+                if (user == null)
+                {
+                    return null;
+                }
+
+                var branchName = context.Branches.AsNoTracking()
+                    .Where(b => b.Branch_ID == user.BranchId)
+                    .Select(b => b.Branch_Description)
+                    .FirstOrDefault();
+
+                var managerCode = string.IsNullOrWhiteSpace(user.ReportingManagerCode)
+                    ? null
+                    : user.ReportingManagerCode.Trim();
+                var managerName = string.IsNullOrWhiteSpace(user.ReportingManager)
+                    ? null
+                    : user.ReportingManager.Trim();
+                if (managerName == null && managerCode != null)
+                {
+                    managerName = context.UserMasters.AsNoTracking()
+                        .Where(m => m.EmployeeCode == managerCode)
+                        .Select(m => m.EmployeeName)
+                        .FirstOrDefault();
+                }
+
+                return new EmployeeProfileDto
+                {
+                    EmployeeCode = user.EmployeeCode,
+                    EmployeeName = user.EmployeeName,
+                    Email = user.Email,
+                    Mobile = user.Mobile,
+                    BranchName = branchName,
+                    ReportingManagerName = managerName,
+                    ReportingManagerCode = managerCode
+                };
+            }
+        }
+
         /// <summary>
         /// Returns ticket detail with full authorization check.
         /// The hasTicketViewPermission and authorizedCompanyId parameters

@@ -615,6 +615,39 @@
         .resolution-note-text { font-size: 13px; color: #1f2937; }
         .resolution-add textarea { width: 100%; max-width: 720px; min-height: 120px; resize: vertical; }
         .resolution-add .note-count { font-size: 12px; color: #6c7a8d; margin: 2px 0 8px; }
+        /* Assignee profile: the Assignee card opens a panel for the requester. */
+        .meta-card.ap-clickable { cursor: pointer; }
+        .meta-card.ap-clickable:hover,
+        .meta-card.ap-clickable:focus { border-color: #2f6fed; box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.18); outline: none; }
+        .ap-hint { display: block; margin-top: 2px; font-size: 11px; font-weight: 600; color: #2f6fed; }
+        .ap-backdrop {
+            position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 19000;
+            display: flex; align-items: center; justify-content: center;
+            padding: 16px; background: rgba(15, 23, 42, 0.45);
+        }
+        .ap-backdrop[hidden] { display: none !important; }
+        .ap-panel {
+            position: relative; width: 100%; max-width: 440px; max-height: 92vh; overflow-y: auto;
+            background: #fff; border-radius: 10px; padding: 22px 24px 20px;
+            box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+        }
+        .ap-close {
+            position: absolute; top: 8px; right: 12px; border: 0; background: none;
+            font-size: 26px; line-height: 1; color: #64748b; cursor: pointer;
+        }
+        .ap-close:hover { color: #0f172a; }
+        .ap-head { display: flex; align-items: center; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid #e2e8f0; }
+        .ap-photo {
+            width: 84px; height: 84px; flex: 0 0 84px; border-radius: 50%;
+            object-fit: cover; background: #f1f5f9; border: 2px solid #d5deea;
+        }
+        .ap-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #64748b; }
+        .ap-name { margin: 2px 0 0; font-size: 19px; font-weight: 700; color: #0f172a; word-break: break-word; }
+        .ap-list { display: grid; grid-template-columns: 130px 1fr; gap: 10px 12px; margin: 16px 0 0; font-size: 14px; }
+        .ap-list dt { font-weight: 600; color: #64748b; }
+        .ap-list dd { margin: 0; color: #0f172a; word-break: break-word; }
+        .ap-code { color: #64748b; }
+        @media (max-width: 480px) { .ap-list { grid-template-columns: 1fr; gap: 2px 0; } .ap-list dd { margin-bottom: 8px; } }
         .taxonomy-hint { display: block; padding: 8px 12px; margin: 0 0 10px; font-size: 13px; }
         .section-actions { border-top-color: #6f42c1; }
         .section-approval { border-top-color: #d97706; }
@@ -1743,10 +1776,55 @@
             }
         }
 
+        // The Assignee and Requester cards open that person's profile panel.
+        function itsmBindProfileCard(cardTitle, modalId, tip) {
+            var modal = document.getElementById(modalId);
+            var heads = document.querySelectorAll('.meta-card-head'), card = null, i, hint, lastFocus = null;
+            if (!modal) return;
+            for (i = 0; i < heads.length; i++) {
+                if ((heads[i].textContent || '').replace(/\s+/g, ' ').trim() === cardTitle) {
+                    card = heads[i].parentNode;
+                    break;
+                }
+            }
+            if (!card || card.getAttribute('data-ap') === '1') return;
+            card.setAttribute('data-ap', '1');
+            card.classList.add('ap-clickable');
+            card.setAttribute('role', 'button');
+            card.setAttribute('tabindex', '0');
+            card.setAttribute('aria-haspopup', 'dialog');
+            card.setAttribute('title', tip);
+            hint = document.createElement('span');
+            hint.className = 'ap-hint';
+            hint.textContent = 'View details';
+            card.querySelector('.meta-card-body').appendChild(hint);
+
+            function open() {
+                lastFocus = document.activeElement;
+                modal.hidden = false;
+                modal.querySelector('.ap-close').focus();
+            }
+            function close() {
+                modal.hidden = true;
+                if (lastFocus && lastFocus.focus) lastFocus.focus();
+            }
+            card.addEventListener('click', open);
+            card.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+            });
+            modal.querySelector('.ap-close').addEventListener('click', close);
+            modal.addEventListener('click', function (e) { if (e.target === modal) close(); });
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape' && !modal.hidden) close();
+            });
+        }
+
         document.addEventListener('DOMContentLoaded', function () {
             itsmShapeTatFacts();
             itsmMarkFocus();
             itsmAuditReadMore();
+            itsmBindProfileCard('Assignee', 'assigneeProfileModal', 'View agent details');
+            itsmBindProfileCard('Requester', 'requesterProfileModal', 'View requester details');
         });
         window.addEventListener('load', itsmAuditReadMore);
     </script>
@@ -1756,6 +1834,7 @@
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
     <itsm:Processing runat="server" />
     <itsm:Dialog runat="server" />
+    <asp:Literal ID="litProfilePanels" runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">

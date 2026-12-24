@@ -112,6 +112,8 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblTaxonomyHint;
 
+        protected global::System.Web.UI.WebControls.Literal litProfilePanels;
+
         protected global::System.Web.UI.WebControls.DropDownList ddlTaxonomyParent;
 
         protected global::System.Web.UI.WebControls.DropDownList ddlTaxonomyCategory;
