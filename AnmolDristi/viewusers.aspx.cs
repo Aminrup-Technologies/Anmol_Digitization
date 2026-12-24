@@ -128,7 +128,8 @@ namespace AnmolDristi
             // 1. Name/Code Search Filter
             if (!string.IsNullOrEmpty(searchKeyword))
             {
-                query += " AND (u.EmployeeName LIKE @Search OR u.EmployeeCode LIKE @Search)";
+                // The employee picker supplies an exact employee code.
+                query += " AND u.EmployeeCode = @Search";
             }
 
             // 2. HR Status Filter
@@ -160,7 +161,7 @@ namespace AnmolDristi
                     cmd.Parameters.AddWithValue("@OnlineWindowMinutes", OnlineWindowMinutes);
 
                     if (!string.IsNullOrEmpty(searchKeyword))
-                        cmd.Parameters.AddWithValue("@Search", "%" + searchKeyword.Trim() + "%");
+                        cmd.Parameters.AddWithValue("@Search", searchKeyword.Trim());
 
                     if (statusFilter != "All")
                         cmd.Parameters.AddWithValue("@Status", statusFilter);
@@ -180,13 +181,13 @@ namespace AnmolDristi
         protected void btnSearch_Click(object sender, EventArgs e)
         {
             gvEmployees.PageIndex = 0;
-            BindEmployeeData(txtSearch.Text, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
+            BindEmployeeData(pickEmployee.SelectedCode, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
         }
 
         // UPDATED: Reset the new filter on Clear
         protected void btnClear_Click(object sender, EventArgs e)
         {
-            txtSearch.Text = string.Empty;
+            pickEmployee.Clear();
             ddlStatusFilter.SelectedIndex = 0;
             ddlActivityFilter.SelectedIndex = 0;
             gvEmployees.PageIndex = 0;
@@ -197,7 +198,7 @@ namespace AnmolDristi
         protected void gvEmployees_PageIndexChanging(object sender, GridViewPageEventArgs e)
         {
             gvEmployees.PageIndex = e.NewPageIndex;
-            BindEmployeeData(txtSearch.Text, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
+            BindEmployeeData(pickEmployee.SelectedCode, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
         }
 
         protected void gvEmployees_RowCommand(object sender, GridViewCommandEventArgs e)
@@ -236,7 +237,7 @@ namespace AnmolDristi
                 }
 
                 LogAudit(employeeCode, "STATUS_TOGGLE", "Admin toggled user Active/Blocked status from Grid View.");
-                BindEmployeeData(txtSearch.Text, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
+                BindEmployeeData(pickEmployee.SelectedCode, ddlStatusFilter.SelectedValue, ddlActivityFilter.SelectedValue);
                 ShowPopup("Success", $"Status for {employeeCode} has been successfully updated.");
             }
             catch (Exception ex)
