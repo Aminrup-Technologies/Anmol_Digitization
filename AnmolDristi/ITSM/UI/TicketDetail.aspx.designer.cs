@@ -146,6 +146,26 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnReject;
 
+        protected global::System.Web.UI.WebControls.Panel pnlWorkflowRetrigger;
+
+        protected global::System.Web.UI.WebControls.Literal litRetriggerCurrent;
+
+        protected global::System.Web.UI.WebControls.Literal litRetriggerPlanned;
+
+        protected global::System.Web.UI.WebControls.Literal litRetriggerNotes;
+
+        protected global::System.Web.UI.WebControls.TextBox txtRetriggerReason;
+
+        protected global::System.Web.UI.WebControls.Button btnRestartWorkflow;
+
+        protected global::System.Web.UI.WebControls.Panel pnlRerouteStep;
+
+        protected global::System.Web.UI.WebControls.DropDownList ddlRerouteStep;
+
+        protected global::AnmolDristi.Controls.EmployeePicker pickRerouteApprover;
+
+        protected global::System.Web.UI.WebControls.Button btnRerouteStep;
+
         protected global::System.Web.UI.WebControls.TextBox txtComment;
 
         protected global::System.Web.UI.WebControls.CheckBox chkInternal;

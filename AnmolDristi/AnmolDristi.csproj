@@ -1761,6 +1761,8 @@
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
     <Compile Include="ITSM\BLL\TicketClosureService.cs" />
+    <Compile Include="ITSM\BLL\WorkflowRetriggerRules.cs" />
+    <Compile Include="ITSM\BLL\WorkflowRetriggerService.cs" />
     <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityAdminService.cs" />

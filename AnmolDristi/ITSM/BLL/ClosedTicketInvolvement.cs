@@ -24,7 +24,8 @@ namespace AnmolDristi.ITSM.BLL
             return tickets.Where(t =>
                 t.Status.Name == ClosedStatusName
                 && (t.AssigneeCode == actorCode
-                    || t.Approvals.Any(a => a.ApproverCode == actorCode)
+                    || t.Approvals.Any(a => a.ApproverCode == actorCode
+                        && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus)
                     || t.AuditLogs.Any(a =>
                         (a.ActionType == "Reassignment"
                             && (a.NewValue == actorCode || a.OldValue == actorCode))

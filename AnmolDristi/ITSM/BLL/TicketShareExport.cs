@@ -1028,6 +1028,16 @@ namespace AnmolDristi.ITSM.BLL
                 return "Service branch";
             }
 
+            if (string.Equals(actionType, WorkflowRetriggerRules.RestartAuditAction, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Workflow restarted";
+            }
+
+            if (string.Equals(actionType, WorkflowRetriggerRules.RerouteAuditAction, StringComparison.OrdinalIgnoreCase))
+            {
+                return "Approver changed";
+            }
+
             return Shown(actionType, "Step");
         }
 

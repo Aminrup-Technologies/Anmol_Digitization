@@ -20,6 +20,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             RejectionTerminalStatusResolution();
             Auth1ApprovalsTabDiscovery();
             FinalApprovalLifecycleStatus();
+            WorkflowRetriggerEligibilityAndTargets();
 
             if (_failures == 0)
             {
@@ -227,6 +228,82 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                     == "New"
                 && !FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(true),
                 "final approval StatusChange targets In Progress/New; partial skips StatusChange");
+        }
+
+        private static void WorkflowRetriggerEligibilityAndTargets()
+        {
+            Expect(
+                WorkflowRetriggerRules.EligibilityRefusal("Pending Approval", false, new[] { "Pending", "Pending" }) == null
+                && WorkflowRetriggerRules.EligibilityRefusal("New", false, new string[0]) == null
+                && WorkflowRetriggerRules.EligibilityRefusal("Pending Approval", false, new[] { "Superseded", "Pending" }) == null,
+                "re-trigger is allowed in New / Pending Approval with nothing approved");
+            Expect(
+                WorkflowRetriggerRules.EligibilityRefusal("Pending Approval", false, new[] { "Approved", "Pending" }) != null
+                && WorkflowRetriggerRules.EligibilityRefusal("New", false, new[] { "approved" }) != null,
+                "re-trigger is refused once any approval was granted");
+            Expect(
+                WorkflowRetriggerRules.EligibilityRefusal("In Progress", false, new string[0]) != null
+                && WorkflowRetriggerRules.EligibilityRefusal("On Hold", false, new string[0]) != null
+                && WorkflowRetriggerRules.EligibilityRefusal("Rejected", true, new[] { "Rejected" }) != null
+                && WorkflowRetriggerRules.EligibilityRefusal("Cancelled", true, new string[0]) != null,
+                "re-trigger is refused outside New / Pending Approval and on terminal tickets");
+
+            Expect(
+                WorkflowRetriggerRules.ReasonRefusal("  ") != null
+                && WorkflowRetriggerRules.ReasonRefusal(new string('x', WorkflowRetriggerRules.ReasonMax + 1)) != null
+                && WorkflowRetriggerRules.ReasonRefusal("RM mapped in HRMS") == null,
+                "a re-trigger reason is required and bounded");
+
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR2", true, "Active", 10, true, "REQ1", "MGR1", 10, "ITH1", new[] { "ITH1" }) == null,
+                "an active same-company employee with an email may take a Manager step");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "req1", true, "Active", 10, true, "REQ1", "MGR1", 10, "ITH1", new string[0]) != null,
+                "the requester cannot take an approval step");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR1", true, "Active", 10, true, "REQ1", "mgr1", 10, "ITH1", new string[0]) != null,
+                "re-routing to the current approver is refused");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR2", true, "Inactive", 10, true, "REQ1", "MGR1", 10, "ITH1", new string[0]) != null
+                && WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR2", false, null, null, false, "REQ1", "MGR1", 10, "ITH1", new string[0]) != null,
+                "inactive or unknown employees are refused");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR2", true, "Active", 20, true, "REQ1", "MGR1", 10, "ITH1", new string[0]) != null,
+                "a Manager step needs an employee of the ticket company");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "ITHead", "ITH1", true, "Active", 20, true, "REQ1", "ITH0", 10, "ith1", new string[0]) == null
+                && WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "ItHead", "ITH9", true, "Active", 20, true, "REQ1", "ITH0", 10, "ITH1", new string[0]) != null,
+                "an IT Head step also accepts the configured IT Head from another company, nobody else");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "ITH1", true, "Active", 10, true, "REQ1", "MGR1", 10, "ITH1", new[] { "ith1" }) != null,
+                "one employee cannot hold two pending steps on the same ticket");
+            Expect(
+                WorkflowRetriggerRules.RerouteTargetRefusal(
+                    "Manager", "MGR2", true, "Active", 10, false, "REQ1", "MGR1", 10, "ITH1", new string[0]) != null,
+                "a new approver without an email is refused");
+
+            Expect(
+                WorkflowRetriggerRules.IsSuperseded(" superseded ")
+                && !WorkflowRetriggerRules.IsSuperseded("Pending")
+                && WorkflowRetriggerRules.SupersededStatus.Length <= 20,
+                "Superseded fits TicketApprovals.ApprovalStatus (20)");
+            Expect(
+                WorkflowRetriggerRules.StepSummary(new[]
+                {
+                    new System.Collections.Generic.KeyValuePair<string, string>("Manager", "MGR1"),
+                    new System.Collections.Generic.KeyValuePair<string, string>("ItHead", "ITH1")
+                }) == "Manager: MGR1; IT Head: ITH1"
+                && WorkflowRetriggerRules.StepSummary(null) == "None",
+                "audit step summary lists the steps in order");
         }
 
         private static void Expect(bool condition, string message)

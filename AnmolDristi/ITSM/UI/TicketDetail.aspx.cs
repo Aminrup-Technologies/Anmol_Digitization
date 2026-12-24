@@ -445,6 +445,164 @@ namespace AnmolDristi.ITSM.UI
             ApplyResult(result, ticketId, "Ticket rejected.");
         }
 
+        protected void btnRestartWorkflow_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int ticketId;
+            if (!TryGetTicketId(out ticketId))
+            {
+                return;
+            }
+
+            if (!HasPermission(WorkflowRetriggerRules.ManagePermission))
+            {
+                ShowMessage("You do not have permission to re-trigger the approval workflow.", false);
+                LoadTicket(ticketId);
+                return;
+            }
+
+            var result = new WorkflowRetriggerService().RestartFlow(
+                ticketId,
+                GetActorCode(),
+                txtRetriggerReason.Text,
+                GetRowVersion());
+            if (result.Success)
+            {
+                txtRetriggerReason.Text = string.Empty;
+            }
+
+            ApplyResult(
+                result,
+                ticketId,
+                "The approval workflow was restarted from step one. Approval requests were queued for the approvers.");
+        }
+
+        protected void btnRerouteStep_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            int ticketId;
+            if (!TryGetTicketId(out ticketId))
+            {
+                return;
+            }
+
+            if (!HasPermission(WorkflowRetriggerRules.ManagePermission))
+            {
+                ShowMessage("You do not have permission to re-trigger the approval workflow.", false);
+                LoadTicket(ticketId);
+                return;
+            }
+
+            int approvalId;
+            if (!int.TryParse(ddlRerouteStep.SelectedValue, out approvalId) || approvalId <= 0)
+            {
+                ShowMessage("Choose the pending approval step to re-route.", false);
+                return;
+            }
+
+            var result = new WorkflowRetriggerService().RerouteStep(
+                ticketId,
+                approvalId,
+                pickRerouteApprover.SelectedCode,
+                GetActorCode(),
+                txtRetriggerReason.Text,
+                GetRowVersion());
+            if (result.Success)
+            {
+                txtRetriggerReason.Text = string.Empty;
+                pickRerouteApprover.Clear();
+            }
+
+            ApplyResult(
+                result,
+                ticketId,
+                "The approval step was re-routed. The approval request was queued for the new approver.");
+        }
+
+        /// <summary>
+        /// ITSM Admin re-trigger card: shown only with the permission, while the
+        /// ticket is New or Pending Approval and nothing has been approved.
+        /// </summary>
+        private void BindWorkflowRetrigger(TicketDetailDto dto)
+        {
+            pnlWorkflowRetrigger.Visible = false;
+            if (!HasPermission(WorkflowRetriggerRules.ManagePermission))
+            {
+                return;
+            }
+
+            var approvals = dto.Approvals ?? new List<TicketApprovalDto>();
+            if (WorkflowRetriggerRules.EligibilityRefusal(
+                    dto.StatusName,
+                    dto.IsTerminal,
+                    approvals.Select(a => a.ApprovalStatus)) != null)
+            {
+                return;
+            }
+
+            var preview = new WorkflowRetriggerService().PreviewRestart(dto.Id, GetActorCode());
+            if (preview.Refusal != null)
+            {
+                return;
+            }
+
+            pnlWorkflowRetrigger.Visible = true;
+            litRetriggerCurrent.Text = RetriggerStepsMarkup(preview.CurrentPending, "No approval step is pending.");
+            litRetriggerPlanned.Text = preview.RestartRefusal != null
+                ? "<p class=\"text-danger\" style=\"margin:0;\">" + Enc(preview.RestartRefusal) + "</p>"
+                : RetriggerStepsMarkup(preview.Planned, "No approval step.");
+            btnRestartWorkflow.Enabled = preview.RestartRefusal == null;
+
+            var notes = new StringBuilder();
+            if (preview.Notes.Count > 0)
+            {
+                notes.Append("<ul class=\"retrigger-notes\">");
+                for (var i = 0; i < preview.Notes.Count; i++)
+                {
+                    notes.Append("<li>").Append(Enc(preview.Notes[i])).Append("</li>");
+                }
+
+                notes.Append("</ul>");
+            }
+
+            litRetriggerNotes.Text = notes.ToString();
+
+            ddlRerouteStep.Items.Clear();
+            for (var i = 0; i < preview.CurrentPending.Count; i++)
+            {
+                var step = preview.CurrentPending[i];
+                ddlRerouteStep.Items.Add(new ListItem(
+                    step.LevelLabel + " - " + AuditTrailDisplay.ActorLabel(step.ApproverName, step.ApproverCode),
+                    step.ApprovalId.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            pnlRerouteStep.Visible = preview.CurrentPending.Count > 0;
+        }
+
+        private static string RetriggerStepsMarkup(List<WorkflowRetriggerStep> steps, string emptyText)
+        {
+            if (steps == null || steps.Count == 0)
+            {
+                return "<p style=\"margin:0;\">" + Enc(emptyText) + "</p>";
+            }
+
+            var html = new StringBuilder("<ol class=\"retrigger-steps\">");
+            for (var i = 0; i < steps.Count; i++)
+            {
+                var step = steps[i];
+                html.Append("<li><strong>").Append(Enc(step.LevelLabel)).Append("</strong>: ")
+                    .Append(Enc(AuditTrailDisplay.ActorLabel(step.ApproverName, step.ApproverCode)))
+                    .Append("<br /><span class=\"retrigger-email\">")
+                    .Append(Enc(string.IsNullOrWhiteSpace(step.ApproverEmail)
+                        ? "No email in the employee master"
+                        : step.ApproverEmail.Trim()))
+                    .Append("</span></li>");
+            }
+
+            html.Append("</ol>");
+            return html.ToString();
+        }
+
         protected void btnAddComment_Click(object sender, EventArgs e)
         {
             ClearMessage();
@@ -623,7 +781,9 @@ namespace AnmolDristi.ITSM.UI
                 lblApprovalGate.Visible = true;
                 lblApprovalGate.Text = ApprovalGateText(dto, pnlStatusAction.Visible);
             }
-            pnlActions.Visible = pnlWorkActions.Visible || pnlApprovalActions.Visible || lblApprovalGate.Visible;
+            BindWorkflowRetrigger(dto);
+            pnlActions.Visible = pnlWorkActions.Visible || pnlApprovalActions.Visible || lblApprovalGate.Visible
+                || pnlWorkflowRetrigger.Visible;
             pnlChatCompose.Visible = dto.CanComment;
             txtComment.Visible = dto.CanComment;
             btnAddComment.Visible = dto.CanComment;
@@ -1940,6 +2100,11 @@ namespace AnmolDristi.ITSM.UI
             if (string.Equals(text, "Rejected", StringComparison.OrdinalIgnoreCase))
             {
                 return "is-rejected";
+            }
+
+            if (WorkflowRetriggerRules.IsSuperseded(text))
+            {
+                return "is-superseded";
             }
 
             return "is-pending";
