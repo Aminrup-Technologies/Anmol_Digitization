@@ -444,7 +444,9 @@ namespace AnmolDristi.ITSM.BLL
                 var isAssignee = TicketActionPolicy.SameCode(actorCode, dto.AssigneeCode);
                 var isApprover = context.TicketApprovals
                     .AsNoTracking()
-                    .Any(a => a.TicketId == ticketId && a.ApproverCode == actorCode);
+                    .Any(a => a.TicketId == ticketId
+                              && a.ApproverCode == actorCode
+                              && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus);
                 var willAct = isMappedAgent || isActiveGroupMember;
                 var seesInternalNotes = !actorIsRequester
                     && (isAssignee || isApprover || willAct);

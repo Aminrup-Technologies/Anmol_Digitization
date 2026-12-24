@@ -1,4 +1,5 @@
 <%@ Page Language="C#" AutoEventWireup="true" CodeBehind="SwitchUser.aspx.cs" Inherits="AnmolDristi.SwitchUser" MasterPageFile="~/Dristi.Master" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="HeadContent" ContentPlaceHolderID="head" runat="server">
     <style type="text/css">
@@ -196,10 +197,10 @@
         <asp:Panel ID="pnlMain" runat="server" Visible="false">
             <div class="su-search-panel">
                 <h4><i class="fa fa-search"></i> Search Employee</h4>
-                <p class="text-muted" style="margin-bottom: 12px;">Search by Employee Code or Employee Name to find the user you want to switch to.</p>
+                <p class="text-muted" style="margin-bottom: 12px;">Type at least two characters of the Employee Code or Name, pick the user from the list, then click Search. Only active employees are listed.</p>
                 <div class="row">
                     <div class="col-md-8 col-sm-8">
-                        <asp:TextBox ID="txtSearch" runat="server" CssClass="form-control" placeholder="Enter Employee Code or Name (e.g. AHO445 or John Doe)" />
+                        <uc:EmployeePicker ID="pickEmployee" runat="server" ActiveOnly="true" Placeholder="Type name or code (e.g. AHO445 or John Doe)" />
                     </div>
                     <div class="col-md-4 col-sm-4">
                         <asp:Button ID="btnSearch" runat="server" Text="Search" CssClass="btn btn-primary" OnClick="btnSearch_Click" />

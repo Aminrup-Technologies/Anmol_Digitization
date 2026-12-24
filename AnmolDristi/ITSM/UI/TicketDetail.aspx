@@ -24,6 +24,7 @@
     Inherits="AnmolDristi.ITSM.UI.TicketDetail" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
 <%@ Register Src="~/ITSM/UI/ItsmDialog.ascx" TagPrefix="itsm" TagName="Dialog" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -501,6 +502,12 @@
             color: #64748b;
         }
         .action-card .form-group { margin-bottom: 0; }
+        .retrigger-card { border-left-color: #d97706; }
+        .retrigger-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+        .retrigger-label { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; margin-bottom: 4px; }
+        .retrigger-steps { margin: 0; padding-left: 18px; font-size: 13px; }
+        .retrigger-steps .retrigger-email { color: #64748b; font-size: 12px; }
+        .retrigger-notes { margin: 10px 0 0; padding: 8px 12px 8px 28px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; font-size: 12px; color: #92400e; }
         .audit-note {
             margin: 0 0 10px;
             font-size: 12px;
@@ -697,6 +704,9 @@
         .approval-card.is-approved { background: #f8fafc; border-color: #e2e8f0; }
         .approval-card.is-rejected { background: #fff5f5; border-color: #fecaca; }
         .approval-card.is-pending { background: #fffbeb; border-color: #fde68a; }
+        .approval-card.is-superseded { background: #f8fafc; border-color: #e2e8f0; border-style: dashed; opacity: 0.8; }
+        .approval-card.is-superseded .approval-dot { background: #94a3b8; box-shadow: 0 0 0 1px #cbd5e1; }
+        .approval-card.is-superseded .approval-person { text-decoration: line-through; }
         .approval-marker {
             position: relative;
             width: 18px;
@@ -760,6 +770,7 @@
         .approval-status.is-approved { background: #dcfce7; color: #166534; }
         .approval-status.is-rejected { background: #fee2e2; color: #991b1b; }
         .approval-status.is-pending { background: #fef3c7; color: #92400e; }
+        .approval-status.is-superseded { background: #e2e8f0; color: #475569; }
         .approval-when {
             margin-left: auto;
             font-size: 11px;
@@ -2277,6 +2288,58 @@
                                                 OnClick="btnReject_Click" />
                                         </div>
                                     </div>
+                                </div>
+                            </asp:Panel>
+
+                            <asp:Panel ID="pnlWorkflowRetrigger" runat="server" Visible="false" CssClass="action-card retrigger-card" style="margin-top: 12px;">
+                                <div class="action-card-head">Re-trigger approval workflow (ITSM Admin)</div>
+                                <div class="action-card-body">
+                                    <p class="action-note">Use this when the ticket went to the wrong approver, for example because the requester's reporting manager was not mapped or had a wrong email when the ticket was raised. Correct the employee master first. Replaced approval steps stay in the Approval History as Superseded. Assignee, priority, and SLA clocks are not changed.</p>
+                                    <div class="retrigger-grid">
+                                        <div>
+                                            <div class="retrigger-label">Waiting now</div>
+                                            <asp:Literal ID="litRetriggerCurrent" runat="server" Mode="PassThrough" />
+                                        </div>
+                                        <div>
+                                            <div class="retrigger-label">A restart would send it to</div>
+                                            <asp:Literal ID="litRetriggerPlanned" runat="server" Mode="PassThrough" />
+                                        </div>
+                                    </div>
+                                    <asp:Literal ID="litRetriggerNotes" runat="server" Mode="PassThrough" />
+                                    <div class="form-group" style="margin: 10px 0;">
+                                        <label for="<%= txtRetriggerReason.ClientID %>">Reason <span class="text-danger">*</span></label>
+                                        <asp:TextBox ID="txtRetriggerReason" runat="server" CssClass="form-control input-sm"
+                                            MaxLength="400" Width="420px"
+                                            placeholder="Required. Written to the Audit Trail and the approval mail." />
+                                    </div>
+                                    <div class="action-row">
+                                        <div class="form-group">
+                                            <asp:Button ID="btnRestartWorkflow" runat="server" Text="Restart full flow"
+                                                CssClass="btn btn-warning btn-sm"
+                                                CausesValidation="false"
+                                                OnClientClick="return ItsmDialog.confirmClick(this, { title: 'Restart approval workflow', message: 'Every pending approval step becomes Superseded and the approval flow starts again from step one, using the employee master as it is now. New approval requests are mailed. Continue?', okText: 'Restart', tone: 'warning' });"
+                                                OnClick="btnRestartWorkflow_Click" />
+                                        </div>
+                                    </div>
+                                    <asp:Panel ID="pnlRerouteStep" runat="server" CssClass="action-row" style="margin-top: 12px;">
+                                        <div class="form-group">
+                                            <label>Pending step</label>
+                                            <asp:DropDownList ID="ddlRerouteStep" runat="server"
+                                                CssClass="form-control input-sm" Width="280px" />
+                                        </div>
+                                        <div class="form-group" style="min-width: 300px;">
+                                            <label>New approver</label>
+                                            <uc:EmployeePicker ID="pickRerouteApprover" runat="server"
+                                                Multiple="false" ActiveOnly="true" RequireEmail="true" />
+                                        </div>
+                                        <div class="form-group">
+                                            <asp:Button ID="btnRerouteStep" runat="server" Text="Re-route step"
+                                                CssClass="btn btn-primary btn-sm"
+                                                CausesValidation="false"
+                                                OnClientClick="return ItsmDialog.confirmClick(this, { title: 'Re-route approval step', message: 'The selected pending step becomes Superseded and the new approver receives the approval request. Continue?', okText: 'Re-route', tone: 'warning' });"
+                                                OnClick="btnRerouteStep_Click" />
+                                        </div>
+                                    </asp:Panel>
                                 </div>
                             </asp:Panel>
                         </asp:Panel>

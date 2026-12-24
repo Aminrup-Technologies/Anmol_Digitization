@@ -1,4 +1,5 @@
 ﻿<%@ Page Title="User Management" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="viewusers.aspx.cs" Inherits="AnmolDristi.viewusers" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -74,10 +75,9 @@
 
                         <div class="x_content">
                             <div class="row mb-3">
-                                <div class="col-md-3 col-sm-3 form-group has-feedback">
+                                <div class="col-md-3 col-sm-3 form-group">
                                     <label>Search Name or Code:</label>
-                                    <asp:TextBox ID="txtSearch" runat="server" CssClass="form-control has-feedback-left" placeholder="e.g. Arjun or S126"></asp:TextBox>
-                                    <span class="fa fa-user form-control-feedback left" aria-hidden="true" style="margin-top: 24px;"></span>
+                                    <uc:EmployeePicker ID="pickEmployee" runat="server" ActiveOnly="false" Placeholder="Type name or code (e.g. Arjun or S126)" />
                                 </div>
 
                                 <div class="col-md-2 col-sm-2 form-group">

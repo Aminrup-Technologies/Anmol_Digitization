@@ -395,6 +395,25 @@ namespace AnmolDristi.ITSM.BLL
                     ? "Routed to a support group queue (no assignee)."
                     : "Routed to agent " + trace.Outcome.AssigneeCode + ".");
 
+            PlanApprovals(context, plan);
+        }
+
+        /// <summary>
+        /// Approval seeding and the initial status for <see cref="TicketCreationPlan.Requester"/>
+        /// and <see cref="TicketCreationPlan.RequestType"/>. Shared by ticket creation
+        /// and the admin workflow restart (<see cref="WorkflowRetriggerService"/>), so a
+        /// restart seeds exactly the approvers creation would seed today.
+        /// </summary>
+        public static void PlanApprovals(ItsmDbContext context, TicketCreationPlan plan)
+        {
+            if (plan.IsBlocked)
+            {
+                return;
+            }
+
+            var requester = plan.Requester;
+            var requestType = plan.RequestType;
+
             // WHO-1 flags, then QUEUE-1 / C3.
             bool seedManagerApproval;
             bool seedItHeadApproval;

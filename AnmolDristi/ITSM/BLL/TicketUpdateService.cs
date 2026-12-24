@@ -1756,7 +1756,7 @@ namespace AnmolDristi.ITSM.BLL
             return RequireRecordedTenant(ticket, out error);
         }
 
-        private static Ticket LoadMutableTicket(
+        internal static Ticket LoadMutableTicket(
             ItsmDbContext context,
             int ticketId,
             string actorCode,
@@ -1792,7 +1792,7 @@ namespace AnmolDristi.ITSM.BLL
             return ticket;
         }
 
-        private static Ticket RequireRecordedTenant(Ticket ticket, out string error)
+        internal static Ticket RequireRecordedTenant(Ticket ticket, out string error)
         {
             if (!ticket.CompanyId.HasValue)
             {
@@ -1848,7 +1848,7 @@ namespace AnmolDristi.ITSM.BLL
         /// enclosing using block still disposes the transaction. Only the
         /// exception type is logged, never its message.
         /// </summary>
-        private static void RollbackPreservingOriginal(DbContextTransaction transaction)
+        internal static void RollbackPreservingOriginal(DbContextTransaction transaction)
         {
             try
             {
@@ -1863,7 +1863,7 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        private static TicketUpdateResult ConcurrencyFail()
+        internal static TicketUpdateResult ConcurrencyFail()
         {
             return TicketUpdateResult.Fail(ConcurrencyMessage);
         }

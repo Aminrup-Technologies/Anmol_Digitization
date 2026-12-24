@@ -51,7 +51,8 @@ namespace AnmolDristi.ITSM.BLL
         /// only after that match:
         ///   1. Actor is the ticket requester
         ///   2. Actor is the ticket assignee
-        ///   3. Actor has an approval row for the ticket (pending or completed)
+        ///   3. Actor has an approval row for the ticket (pending or completed;
+        ///      a Superseded row from an admin re-trigger does not count)
         ///   4. Actor has ITSM.Ticket.View
         ///   5. Actor is the mapped agent of an unassigned ticket
         ///   6. Actor is an active member of the snapshotted support group
@@ -388,7 +389,8 @@ namespace AnmolDristi.ITSM.BLL
         {
             return context.TicketApprovals.AsNoTracking()
                 .Any(a => a.TicketId == ticketId
-                          && a.ApproverCode == actorCode);
+                          && a.ApproverCode == actorCode
+                          && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus);
         }
 
         private static bool IsRequesterOrAssignee(
