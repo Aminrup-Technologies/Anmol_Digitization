@@ -12,7 +12,7 @@
     <link href="Resources/bootstrap/dist/css/bootstrap.min.css" rel="stylesheet" />
     <link href="Resources/font-awesome/css/font-awesome.min.css" rel="stylesheet" />
     <link href="Resources/custom/custom.min.css" rel="stylesheet" />
-    <link href="css/login.css?v=20261224a" rel="stylesheet" />
+    <link href="css/login.css?v=20261224b" rel="stylesheet" />
     <script type="text/javascript">
         try {
             sessionStorage.removeItem('ActiveLoginToken');

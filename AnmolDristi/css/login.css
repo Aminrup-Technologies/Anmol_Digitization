@@ -22,9 +22,11 @@ body.login.theme-itsm {
     background-color: #02306e;
     /* login-background-itsm.jpg is login-background.jpg with its baked-in sign-in card
        removed and the right side extended, so only the real login card is shown. */
-    background-image: url("../WebData/login-background-itsm.jpg");
-    background-position: left center;
-    background-size: cover;
+    /* Fit (contain), not fill: the Anmol logo (top) and the Secure/Reliable footer (bottom)
+       must never be cropped. Any spare space shows the blue base gradient below the image. */
+    background-image: url("../WebData/login-background-itsm.jpg"), linear-gradient(180deg, #02306e 0%, #0a4a9e 55%, #1560b7 100%);
+    background-position: left center, center center;
+    background-size: contain, 100% 100%;
 }
 
 body.login.theme-dristi {
