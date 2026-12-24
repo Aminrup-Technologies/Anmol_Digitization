@@ -439,6 +439,7 @@
     <Content Include="WebData\itop-logo-external.png" />
     <Content Include="WebData\itsm.jpg" />
     <Content Include="WebData\login-background.jpg" />
+    <Content Include="WebData\login-background-itsm.jpg" />
     <Content Include="WebData\No_Image.jpg" />
     <Content Include="WebData\PrimarySales.png" />
     <Content Include="WebData\qaqc.png" />

@@ -20,9 +20,11 @@ body.login {
 
 body.login.theme-itsm {
     background-color: #02306e;
-    background-image: url("../WebData/login-background.jpg");
+    /* login-background-itsm.jpg is login-background.jpg with its baked-in sign-in card
+       removed and the right side extended, so only the real login card is shown. */
+    background-image: url("../WebData/login-background-itsm.jpg");
     background-position: left center;
-    background-size: contain;
+    background-size: cover;
 }
 
 body.login.theme-dristi {
