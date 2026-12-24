@@ -33,6 +33,9 @@
 //       view choice moves to ddlView with per-view counts. Stage selection
 //       sets StatusId via TicketLifecycleStages; BindQueue remains the
 //       single authorization chokepoint.
+// When: 2026-12-23
+// What: "72 Hours Closure (Manual)" runs TicketClosureService for the
+//       actor's company. Shown and re-checked on ITSM.Closure.Manage.
 // ========================================================================
 
 using System;
@@ -61,6 +64,8 @@ namespace AnmolDristi.ITSM.UI
                 Response.Redirect("~/login.aspx?app=itsm", true);
                 return;
             }
+
+            btnRunClosure.Visible = HasPermission(TicketClosureService.ManualRunPermission);
 
             if (!IsPostBack)
             {
@@ -190,6 +195,93 @@ namespace AnmolDristi.ITSM.UI
             SetActiveStage(TicketLifecycleStages.AllStageKey);
             gvTickets.PageIndex = 0;
             BindQueue();
+        }
+
+        protected void btnRunClosure_Click(object sender, EventArgs e)
+        {
+            ClearMessage();
+            if (!HasPermission(TicketClosureService.ManualRunPermission))
+            {
+                ShowDialog("Not allowed", "Only the ITSM Admin can run the 72-hour closure.", "danger");
+                BindQueue();
+                return;
+            }
+
+            var actorCode = Convert.ToString(Session["WORKMAN"]).Trim();
+            var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
+            if (companyId <= 0)
+            {
+                ShowDialog("72 Hours Closure", "Your company could not be resolved, so no ticket was closed.", "danger");
+                BindQueue();
+                return;
+            }
+
+            TicketClosureBatchResult result;
+            try
+            {
+                result = new TicketClosureService().CloseExpiredForCompany(
+                    DateTime.Now,
+                    actorCode,
+                    companyId,
+                    TicketClosureService.DefaultTake,
+                    TicketClosureService.ManualRunMaxRounds);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM manual 72-hour closure failed (" + ex.GetType().Name + ").");
+                ShowDialog("72 Hours Closure", "The closure run failed. No further tickets were closed.", "danger");
+                BindQueue();
+                return;
+            }
+
+            ShowDialog("72 Hours Closure", ClosureSummary(result), result.Failed > 0 ? "warning" : "success");
+            gvTickets.PageIndex = 0;
+            BindQueue();
+        }
+
+        private static string ClosureSummary(TicketClosureBatchResult result)
+        {
+            if (result.Closed == 0 && result.Failed == 0 && result.Skipped == 0)
+            {
+                return "No Resolved ticket is past its 72-hour window. Nothing was closed.";
+            }
+
+            var lines = new List<string>
+            {
+                "Closed: " + result.Closed,
+                "Skipped: " + result.Skipped,
+                "Failed: " + result.Failed
+            };
+
+            var failedIds = result.Rows
+                .Where(r => r.Outcome == AutoCloseRules.OutcomeFailed && r.TicketId > 0)
+                .Select(r => "#" + r.TicketId + " " + r.Reason)
+                .Take(10)
+                .ToList();
+            if (failedIds.Count > 0)
+            {
+                lines.Add("Failed tickets (id, reason): " + string.Join(", ", failedIds));
+            }
+
+            if (result.CapStoppedEarly)
+            {
+                lines.Add("More due tickets remain. Run the closure again.");
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        private void ShowDialog(string title, string message, string tone)
+        {
+            var script = "if (window.ItsmDialog) { ItsmDialog.alert({ title: '"
+                + System.Web.HttpUtility.JavaScriptStringEncode(title)
+                + "', message: '"
+                + System.Web.HttpUtility.JavaScriptStringEncode(message)
+                + "', tone: '"
+                + System.Web.HttpUtility.JavaScriptStringEncode(tone)
+                + "' }); }";
+            ClientScript.RegisterStartupScript(GetType(), "ItsmListDialog", script, true);
         }
 
         protected void btnRefreshList_Click(object sender, EventArgs e)

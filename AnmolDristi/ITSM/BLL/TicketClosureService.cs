@@ -66,6 +66,16 @@ namespace AnmolDristi.ITSM.BLL
         /// </summary>
         public const int DefaultTake = 100;
 
+        /// <summary>
+        /// Permission for the manual "72 Hours Closure" run on the ticket list.
+        /// Granted to RoleKey ITSMAdmin by
+        /// Database/Deployments/ITSM_ClosureManage_Permission_20261223.sql.
+        /// </summary>
+        public const string ManualRunPermission = "ITSM.Closure.Manage";
+
+        /// <summary>Upper bound on drain rounds for one manual run.</summary>
+        public const int ManualRunMaxRounds = 20;
+
         /// <summary>Host exit: completed with no failures and no remaining due rows in this take window.</summary>
         public const int HostExitOk = 0;
 
@@ -181,6 +191,70 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return batch;
+        }
+
+        /// <summary>
+        /// Manual run from the ticket list: the same CloseExpired batches as the
+        /// scheduled host, drained until no due row remains, a row fails, or
+        /// <paramref name="maxRounds"/> is reached. Scoped to one company.
+        /// </summary>
+        public TicketClosureBatchResult CloseExpiredForCompany(
+            DateTime now,
+            string actorCode,
+            int companyId,
+            int take,
+            int maxRounds)
+        {
+            var total = new TicketClosureBatchResult
+            {
+                Now = now,
+                Take = take,
+                ActorCode = actorCode,
+                CompanyIdFilter = companyId
+            };
+
+            if (companyId <= 0)
+            {
+                total.Failed = 1;
+                total.Rows.Add(FailRow(0, AutoCloseRules.ReasonNoCompany));
+                return total;
+            }
+
+            var rounds = 0;
+            TicketClosureBatchResult last;
+            do
+            {
+                last = CloseExpired(now, take, actorCode, companyId);
+                rounds++;
+                total.CandidatesLoaded += last.CandidatesLoaded;
+                total.Closed += last.Closed;
+                total.Skipped += last.Skipped;
+                total.Failed += last.Failed;
+                total.Rows.AddRange(last.Rows);
+            }
+            while (ShouldContinueDrain(true, last, rounds, maxRounds));
+
+            total.NotExamined = last.NotExamined;
+            total.CapStoppedEarly = last.CapStoppedEarly;
+            return total;
+        }
+
+        /// <summary>
+        /// Closes one ticket whose 72-hour window has ended, with the same
+        /// re-validation, audit, SLA stop and requester notice as CloseExpired.
+        /// Called when the ticket detail page opens so an overdue Resolved
+        /// ticket is closed before it is shown. A ticket that is not due is
+        /// returned as Skipped and is not changed.
+        /// </summary>
+        public AutoCloseRowResult CloseIfDue(int ticketId, DateTime now, string actorCode)
+        {
+            var actorReason = AutoCloseRules.ActorReason(actorCode);
+            if (actorReason != null)
+            {
+                return FailRow(ticketId, actorReason);
+            }
+
+            return TryCloseOne(ticketId, now, actorCode, null);
         }
 
         /// <summary>

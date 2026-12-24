@@ -20,6 +20,7 @@
     AutoEventWireup="true" CodeBehind="TicketList.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.TicketList" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
+<%@ Register Src="~/ITSM/UI/ItsmDialog.ascx" TagPrefix="itsm" TagName="Dialog" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -454,6 +455,7 @@
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
     <itsm:Processing runat="server" />
+    <itsm:Dialog runat="server" />
     <div class="right_col" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
@@ -464,6 +466,14 @@
                             <div>
                                 <asp:Label ID="lblTicketCount" runat="server" CssClass="label label-default"
                                     Style="font-size: 13px;"></asp:Label>
+                                <asp:LinkButton ID="btnRunClosure" runat="server" Visible="false"
+                                    CssClass="btn btn-warning btn-sm" style="margin-left: 8px;"
+                                    CausesValidation="false"
+                                    ToolTip="Close every Resolved ticket whose 72-hour reopen window has ended (ITSM Admin)"
+                                    OnClientClick="return ItsmDialog.confirmClick(this, { title: '72 Hours Closure (Manual)', message: 'Close every Resolved ticket in your company that has been Resolved for more than 72 hours?\nEach ticket is closed at its resolution time plus 72 hours, exactly as the scheduled job does, and the requester is notified.', okText: 'Run closure', tone: 'warning' });"
+                                    OnClick="btnRunClosure_Click">
+                                    <i class="fa fa-hourglass-end" aria-hidden="true"></i> 72 Hours Closure (Manual)
+                                </asp:LinkButton>
                                 <a href="CreateTicket.aspx" class="btn btn-success btn-sm" style="margin-left: 8px;">
                                     <i class="fa fa-plus"></i> New Ticket
                                 </a>

@@ -13,6 +13,8 @@ namespace AnmolDristi.ITSM.UI
     {
         protected global::System.Web.UI.WebControls.Label lblTicketCount;
 
+        protected global::System.Web.UI.WebControls.LinkButton btnRunClosure;
+
         protected global::System.Web.UI.WebControls.Label lblMessage;
 
         protected global::System.Web.UI.WebControls.Label lblViewFilter;
