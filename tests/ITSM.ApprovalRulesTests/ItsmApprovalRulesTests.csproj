@@ -40,6 +40,8 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\WorkflowRetriggerRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\AuditTrailDisplay.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalHistoryDisplay.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
