@@ -255,6 +255,7 @@
     <Content Include="Critical_Incident_ViewPage.aspx" />
     <Content Include="critical_quality_report.aspx" />
     <Content Include="ITSM\UI\CreateTicket.aspx" />
+    <Content Include="ITSM\UI\CrDrafts.aspx" />
     <Content Include="ITSM\UI\TicketList.aspx" />
     <Content Include="ITSM\UI\TicketDetail.aspx" />
     <Content Include="ITSM\UI\ItsmProcessingOverlay.ascx" />
@@ -1672,6 +1673,7 @@
     <Compile Include="ITSM\DAL\Entities\Ticket.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketComment.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketAttachment.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketDraft.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketApproval.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketAuditLog.cs" />
     <Compile Include="ITSM\DAL\Entities\ApprovalConfiguration.cs" />
@@ -1764,6 +1766,8 @@
     <Compile Include="ITSM\BLL\WorkflowRetriggerRules.cs" />
     <Compile Include="ITSM\BLL\WorkflowRetriggerService.cs" />
     <Compile Include="ITSM\BLL\ApprovalHistoryDisplay.cs" />
+    <Compile Include="ITSM\BLL\CrDraftRules.cs" />
+    <Compile Include="ITSM\BLL\CrDraftService.cs" />
     <Compile Include="ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityAdminService.cs" />
@@ -1784,6 +1788,13 @@
     </Compile>
     <Compile Include="ITSM\UI\CreateTicket.aspx.designer.cs">
       <DependentUpon>CreateTicket.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\CrDrafts.aspx.cs">
+      <DependentUpon>CrDrafts.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\CrDrafts.aspx.designer.cs">
+      <DependentUpon>CrDrafts.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\TicketList.aspx.cs">
       <DependentUpon>TicketList.aspx</DependentUpon>

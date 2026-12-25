@@ -33,6 +33,7 @@ namespace AnmolDristi.ITSM.AttachmentTests
             MultipleResolutionFilesAreKept();
             ResolutionRuleFailureIsShownToTheUser();
             ResolutionNotesAreAssigneeOnlyWhileResolvedAndCapped();
+            DraftFilesAreStoredUnderDraftsAndMoveToTheTicket();
 
             if (_failures == 0)
             {
@@ -611,6 +612,74 @@ namespace AnmolDristi.ITSM.AttachmentTests
                     "a unique-rule refusal is shown as the friendly message");
                 Expect(!Directory.Exists(Path.Combine(root.Path, "83")),
                     "a refused resolution file is deleted");
+            }
+        }
+
+        private static void DraftFilesAreStoredUnderDraftsAndMoveToTheTicket()
+        {
+            // Change Request drafts keep files under drafts/{draftId} and move them
+            // to the ticket folder on submit. Ticket ids are numeric, so the two
+            // folder families cannot collide.
+            using (var root = new TempRoot())
+            {
+                Expect(AttachmentUploadService.DraftFolder(12) == "drafts/12",
+                    "a draft folder is drafts/{id}");
+
+                var saved = new List<string>();
+                var failures = AttachmentUploadService.SaveDraftFiles(
+                    root.Path,
+                    12,
+                    new List<IncomingAttachment> { Sample("plan.pdf", 5), Sample("run.exe", 5) },
+                    (relative, display) =>
+                    {
+                        saved.Add(relative);
+                        return null;
+                    });
+                Expect(saved.Count == 1 && saved[0].StartsWith("drafts/12/", StringComparison.Ordinal)
+                    && saved[0].EndsWith(".pdf", StringComparison.Ordinal),
+                    "an allowed draft file is stored under drafts/{id} with a generated name");
+                Expect(failures.Count == 1 && failures[0].FileName == "run.exe"
+                    && failures[0].Reason == AttachmentValidationService.ReasonType,
+                    "a draft file follows the same type rules as ticket files");
+                Expect(!Directory.Exists(Path.Combine(root.Path, "12")),
+                    "a draft never creates a numeric ticket folder");
+
+                var none = AttachmentUploadService.SaveDraftFiles(root.Path, 13, null, InsertOk);
+                Expect(none.Count == 0 && !Directory.Exists(Path.Combine(root.Path, "drafts", "13")),
+                    "no draft file selection leaves no draft folder");
+
+                var metaFailure = AttachmentUploadService.SaveDraftFiles(
+                    root.Path,
+                    14,
+                    new List<IncomingAttachment> { Sample("a.pdf", 3) },
+                    (relative, display) => new InvalidOperationException("db down"));
+                Expect(metaFailure.Count == 1 && !Directory.Exists(Path.Combine(root.Path, "drafts", "14")),
+                    "a draft metadata failure removes the file and the empty draft folder");
+
+                var target = "301/" + Guid.NewGuid().ToString("N") + ".pdf";
+                Expect(AttachmentUploadService.MoveStoredFile(root.Path, saved[0], target),
+                    "a draft file moves to the ticket folder");
+                Expect(AttachmentUploadService.ResolveExistingFile(root.Path, target) != null
+                    && AttachmentUploadService.ResolveExistingFile(root.Path, saved[0]) == null,
+                    "after the move the file exists only under the ticket folder");
+                Expect(!AttachmentUploadService.MoveStoredFile(root.Path, saved[0], "301/other.pdf"),
+                    "moving a file that is gone reports false");
+
+                File.WriteAllText(Path.Combine(root.Path, "drafts", "12", "keep.txt"), "x");
+                File.WriteAllText(Path.Combine(root.Path, "301", "taken.pdf"), "y");
+                Expect(!AttachmentUploadService.MoveStoredFile(root.Path, "drafts/12/keep.txt", "301/taken.pdf"),
+                    "a move never overwrites an existing file");
+                Expect(!AttachmentUploadService.MoveStoredFile(root.Path, "drafts/12/keep.txt", "../escape.txt")
+                    && !AttachmentUploadService.MoveStoredFile(root.Path, "../outside.txt", "301/x.txt"),
+                    "a move cannot leave the attachment root");
+
+                AttachmentUploadService.RemoveFolderIfEmpty(root.Path, "drafts/12");
+                Expect(Directory.Exists(Path.Combine(root.Path, "drafts", "12")),
+                    "a draft folder that still holds a file is kept");
+                File.Delete(Path.Combine(root.Path, "drafts", "12", "keep.txt"));
+                AttachmentUploadService.RemoveFolderIfEmpty(root.Path, "drafts/12");
+                Expect(!Directory.Exists(Path.Combine(root.Path, "drafts", "12")),
+                    "an empty draft folder is removed");
             }
         }
 

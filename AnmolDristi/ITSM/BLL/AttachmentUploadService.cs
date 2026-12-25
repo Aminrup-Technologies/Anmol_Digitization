@@ -31,6 +31,101 @@ namespace AnmolDristi.ITSM.BLL
                 throw new ArgumentOutOfRangeException("ticketId");
             }
 
+            return SaveFilesCore(
+                attachmentRoot,
+                ticketId.ToString(CultureInfo.InvariantCulture),
+                files,
+                insertMetadata);
+        }
+
+        /// <summary>
+        /// Same write-then-record sequence for a Change Request draft. The
+        /// files go under <c>drafts/{draftId}</c>, a folder name no ticket id
+        /// can take, and move to the ticket folder when the draft is submitted.
+        /// </summary>
+        public static List<AttachmentFailure> SaveDraftFiles(
+            string attachmentRoot,
+            int draftId,
+            IList<IncomingAttachment> files,
+            MetadataInsert insertMetadata)
+        {
+            if (string.IsNullOrWhiteSpace(attachmentRoot))
+            {
+                throw new ArgumentException("Attachment root is required.", "attachmentRoot");
+            }
+
+            if (draftId <= 0)
+            {
+                throw new ArgumentOutOfRangeException("draftId");
+            }
+
+            return SaveFilesCore(
+                attachmentRoot,
+                DraftFolder(draftId),
+                files,
+                insertMetadata);
+        }
+
+        /// <summary>Relative folder that holds one draft's files.</summary>
+        public static string DraftFolder(int draftId)
+        {
+            return "drafts/" + draftId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Moves one stored file to another relative path under the same root,
+        /// creating the target folder. Both paths must stay inside the root and
+        /// the target must not exist. Returns false instead of throwing.
+        /// </summary>
+        public static bool MoveStoredFile(
+            string attachmentRoot,
+            string fromRelativePath,
+            string toRelativePath)
+        {
+            string from;
+            string to;
+            if (!TryCombineUnderRoot(attachmentRoot, fromRelativePath, true, out from)
+                || !TryCombineUnderRoot(attachmentRoot, toRelativePath, false, out to)
+                || File.Exists(to))
+            {
+                return false;
+            }
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(to));
+                File.Move(from, to);
+                return true;
+            }
+            catch (IOException ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM attachment move failed: " + ex.GetType().Name);
+                return false;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM attachment move failed: " + ex.GetType().Name);
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Removes a folder under the root when nothing is left in it.
+        /// A path outside the root, or a missing folder, is ignored.
+        /// </summary>
+        public static void RemoveFolderIfEmpty(string attachmentRoot, string relativeFolder)
+        {
+            RemoveDirectoryIfEmpty(attachmentRoot, relativeFolder);
+        }
+
+        private static List<AttachmentFailure> SaveFilesCore(
+            string attachmentRoot,
+            string folder,
+            IList<IncomingAttachment> files,
+            MetadataInsert insertMetadata)
+        {
             if (insertMetadata == null)
             {
                 throw new ArgumentNullException("insertMetadata");
@@ -69,7 +164,7 @@ namespace AnmolDristi.ITSM.BLL
                 string failureReason;
                 var saved = WriteOne(
                     attachmentRoot,
-                    ticketId,
+                    folder,
                     validation,
                     file,
                     insertMetadata,
@@ -86,7 +181,7 @@ namespace AnmolDristi.ITSM.BLL
 
             if (!keptFile)
             {
-                RemoveTicketDirectoryIfEmpty(attachmentRoot, ticketId);
+                RemoveDirectoryIfEmpty(attachmentRoot, folder);
             }
 
             return failures;
@@ -121,14 +216,14 @@ namespace AnmolDristi.ITSM.BLL
 
         private static bool WriteOne(
             string attachmentRoot,
-            int ticketId,
+            string folder,
             AttachmentValidationResult validation,
             IncomingAttachment file,
             MetadataInsert insertMetadata,
             out string failureReason)
         {
             failureReason = AttachmentValidationService.ReasonSave;
-            var relative = ticketId.ToString(CultureInfo.InvariantCulture)
+            var relative = folder
                 + "/"
                 + Guid.NewGuid().ToString("N")
                 + validation.Extension;
@@ -170,13 +265,13 @@ namespace AnmolDristi.ITSM.BLL
             catch (IOException ex)
             {
                 DeleteIfExists(fullPath);
-                TraceFailure(ticketId, validation.DisplayName, ex);
+                TraceFailure(folder, validation.DisplayName, ex);
                 return false;
             }
             catch (UnauthorizedAccessException ex)
             {
                 DeleteIfExists(fullPath);
-                TraceFailure(ticketId, validation.DisplayName, ex);
+                TraceFailure(folder, validation.DisplayName, ex);
                 return false;
             }
 
@@ -199,7 +294,7 @@ namespace AnmolDristi.ITSM.BLL
                 insertMetadata,
                 relative,
                 validation.DisplayName,
-                ticketId);
+                folder);
             if (metadataError != null)
             {
                 DeleteIfExists(fullPath);
@@ -219,7 +314,7 @@ namespace AnmolDristi.ITSM.BLL
             MetadataInsert insertMetadata,
             string relativePath,
             string displayName,
-            int ticketId)
+            string folder)
         {
             try
             {
@@ -229,27 +324,27 @@ namespace AnmolDristi.ITSM.BLL
                     return null;
                 }
 
-                TraceFailure(ticketId, displayName, error);
+                TraceFailure(folder, displayName, error);
                 return error;
             }
             catch (IOException ex)
             {
-                TraceFailure(ticketId, displayName, ex);
+                TraceFailure(folder, displayName, ex);
                 return ex;
             }
             catch (UnauthorizedAccessException ex)
             {
-                TraceFailure(ticketId, displayName, ex);
+                TraceFailure(folder, displayName, ex);
                 return ex;
             }
             catch (DataException ex)
             {
-                TraceFailure(ticketId, displayName, ex);
+                TraceFailure(folder, displayName, ex);
                 return ex;
             }
             catch (InvalidOperationException ex)
             {
-                TraceFailure(ticketId, displayName, ex);
+                TraceFailure(folder, displayName, ex);
                 return ex;
             }
         }
@@ -299,12 +394,12 @@ namespace AnmolDristi.ITSM.BLL
             return true;
         }
 
-        private static void RemoveTicketDirectoryIfEmpty(string attachmentRoot, int ticketId)
+        private static void RemoveDirectoryIfEmpty(string attachmentRoot, string folder)
         {
             try
             {
                 string directory;
-                var relative = ticketId.ToString(CultureInfo.InvariantCulture);
+                var relative = folder;
                 if (!TryCombineUnderRoot(attachmentRoot, relative, false, out directory))
                 {
                     return;
@@ -355,11 +450,11 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        private static void TraceFailure(int ticketId, string displayName, Exception ex)
+        private static void TraceFailure(string folder, string displayName, Exception ex)
         {
             System.Diagnostics.Trace.TraceError(
-                "ITSM attachment failed for ticket "
-                + ticketId.ToString(CultureInfo.InvariantCulture)
+                "ITSM attachment failed in folder "
+                + folder
                 + " file "
                 + displayName
                 + ": "

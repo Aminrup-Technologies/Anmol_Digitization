@@ -274,6 +274,27 @@
         .itsm-ct__actions {
             display: flex; gap: 12px; align-items: center; padding-top: 8px;
         }
+        .itsm-ct__draft-actions { display: inline-flex; gap: 12px; align-items: center; }
+        .itsm-ct__draft-actions .btn { padding: 10px 20px; font-size: 14px; }
+        /* Draft buttons: amber, so "keep for later" reads differently from the
+           green Create Ticket and the neutral Cancel. */
+        .itsm-draft-btn, .itsm-draft-btn:visited {
+            background: #D97706; border: 1px solid #D97706; color: #fff; font-weight: 600;
+        }
+        .itsm-draft-btn:hover, .itsm-draft-btn:focus, .itsm-draft-btn:active {
+            background: #B45309; border-color: #B45309; color: #fff; text-decoration: none;
+        }
+        .itsm-draft-btn .fa { margin-right: 4px; }
+        .itsm-draft-btn--outline, .itsm-draft-btn--outline:visited {
+            background: #fff; color: #B45309;
+        }
+        .itsm-ct__draft-banner {
+            background: #eaf3fb; border: 1px solid #b9d7ee; color: #1f4e79;
+            padding: 8px 14px; border-radius: 4px; font-size: 13px; margin-bottom: 14px;
+        }
+        .itsm-ct__draft-file { margin: 2px 0; }
+        .itsm-ct__draft-file label { font-weight: normal; margin-left: 4px; }
+        .itsm-ct__hint { margin-top: 6px; color: #666; font-size: 12px; }
         .itsm-ct__submit { padding: 10px 28px; font-size: 15px; font-weight: 600; }
         .itsm-ct__cancel { padding: 10px 20px; font-size: 14px; }
         .itsm-ct__spinner {
@@ -375,6 +396,12 @@
                             Style="display: block; margin-bottom: 15px;"></asp:Label>
 
                         <div id="clientError" class="itsm-ct__error"></div>
+
+                        <%-- Shown only when this form was opened from a saved Change Request draft. --%>
+                        <asp:Panel ID="pnlDraftBanner" runat="server" Visible="false" CssClass="itsm-ct__draft-banner">
+                            <i class="fa fa-pencil-square-o"></i>
+                            <asp:Literal ID="litDraftBanner" runat="server" />
+                        </asp:Panel>
 
                         <%-- ============================================================
                              SERVICE BRANCH — only when the company has enrolled branches
@@ -523,6 +550,36 @@
                                     CssClass="form-control itsm-ct__field-input"
                                     accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.png,.jpg,.jpeg,.gif,.zip" />
                             </div>
+
+                            <%-- Change Request drafts: only for the Company IT Team / Global IT Head. --%>
+                            <asp:Panel ID="pnlDraftTools" runat="server" Visible="false">
+                                <asp:Panel ID="pnlDraftFiles" runat="server" Visible="false" CssClass="itsm-ct__field">
+                                    <div class="itsm-ct__field-label">
+                                        Files already saved on this draft
+                                        <span class="itsm-ct__label">tick to remove</span>
+                                    </div>
+                                    <asp:Repeater ID="rptDraftFiles" runat="server">
+                                        <ItemTemplate>
+                                            <div class="itsm-ct__draft-file">
+                                                <asp:HiddenField ID="hfFileId" runat="server" Value='<%# Eval("Id") %>' />
+                                                <asp:CheckBox ID="chkRemoveFile" runat="server"
+                                                    Text='<%# Server.HtmlEncode(Convert.ToString(Eval("FileName"))) %>' />
+                                            </div>
+                                        </ItemTemplate>
+                                    </asp:Repeater>
+                                </asp:Panel>
+                                <div class="itsm-ct__field" id="draftDateBox" style="display: none;">
+                                    <label class="itsm-ct__field-label" for="<%= txtPlannedDate.ClientID %>">
+                                        Planned submit date <span class="itsm-ct__label">optional, used for drafts</span>
+                                    </label>
+                                    <asp:TextBox ID="txtPlannedDate" runat="server" TextMode="Date"
+                                        CssClass="form-control itsm-ct__field-input" />
+                                    <div class="itsm-ct__hint">
+                                        Save as Draft keeps this Change Request private to you with no ticket number.
+                                        Create Ticket submits it for approval now.
+                                    </div>
+                                </div>
+                            </asp:Panel>
                         </div>
 
                         <%-- ============================================================
@@ -536,6 +593,16 @@
                                     ValidationGroup="CreateTicket"
                                     OnClientClick="return ITSM.CreateTicket.onSubmit();"
                                     OnClick="btnSubmit_Click" />
+                                <asp:Panel ID="pnlDraftActions" runat="server" Visible="false" CssClass="itsm-ct__draft-actions">
+                                    <asp:LinkButton ID="btnSaveDraft" runat="server"
+                                        CssClass="btn itsm-draft-btn" style="display: none;"
+                                        CausesValidation="false"
+                                        OnClientClick="return ITSM.CreateTicket.onSaveDraft();"
+                                        OnClick="btnSaveDraft_Click"><i class="fa fa-floppy-o" aria-hidden="true"></i> Save as Draft</asp:LinkButton>
+                                    <asp:HyperLink ID="lnkMyDrafts" runat="server"
+                                        NavigateUrl="~/ITSM/UI/CrDrafts.aspx"
+                                        CssClass="btn itsm-draft-btn itsm-draft-btn--outline"><i class="fa fa-pencil-square-o" aria-hidden="true"></i> My CR Drafts</asp:HyperLink>
+                                </asp:Panel>
                                 <asp:Button ID="btnReset" runat="server" Text="Cancel"
                                     CssClass="btn btn-default itsm-ct__cancel"
                                     CausesValidation="false"
@@ -553,6 +620,7 @@
 
     <asp:HiddenField ID="hfCategoryData" runat="server" />
     <asp:HiddenField ID="hfTaxonomyAvailability" runat="server" />
+    <asp:HiddenField ID="hfDraftId" runat="server" />
 
     <script type="text/javascript">
         var ITSM = ITSM || {};
@@ -573,8 +641,11 @@
                 title: '<%= txtTitle.ClientID %>',
                 impactBtns: '<%= impactButtons.ClientID %>',
                 urgencyBtns: '<%= urgencyButtons.ClientID %>',
-                btnSubmit: '<%= btnSubmit.ClientID %>'
+                btnSubmit: '<%= btnSubmit.ClientID %>',
+                btnSaveDraft: '<%= btnSaveDraft.ClientID %>',
+                hfDraft: '<%= hfDraftId.ClientID %>'
             };
+            var _crTypeId = <%= CrRequestTypeId %>;
 
             function init() {
                 var raw = document.getElementById('<%= hfCategoryData.ClientID %>');
@@ -639,6 +710,7 @@
                 selectOptionCards(_el.rtCards, id);
                 applyAvailability(id);
                 refreshTitle();
+                refreshDraftTools();
             }
 
             function availabilityFor(requestTypeId) {
@@ -908,6 +980,33 @@
                 }
 
                 if (rtVal) applyAvailability(parseInt(rtVal, 10));
+                refreshDraftTools();
+            }
+
+            // Change Request drafts: the Save as Draft button and the planned date
+            // appear only while the Change Request type is selected.
+            function refreshDraftTools() {
+                var rt = parseInt(document.getElementById(_el.hfRt).value, 10) || 0;
+                var isCr = _crTypeId > 0 && rt === _crTypeId;
+                var btn = document.getElementById(_el.btnSaveDraft);
+                if (btn) btn.style.display = isCr ? '' : 'none';
+                var box = document.getElementById('draftDateBox');
+                if (box) box.style.display = isCr ? '' : 'none';
+            }
+
+            function onSaveDraft() {
+                hideError();
+                var rt = parseInt(document.getElementById(_el.hfRt).value, 10) || 0;
+                if (!(_crTypeId > 0 && rt === _crTypeId)) {
+                    showError('Only a Change Request can be saved as a draft.');
+                    return false;
+                }
+                var title = document.getElementById(_el.title);
+                if (!title || !trimText(title.value)) {
+                    showError('Enter a title before saving the draft.');
+                    return false;
+                }
+                return true;
             }
 
             function selectOptionCards(containerId, id) {
@@ -1022,6 +1121,12 @@
             function onReset() {
                 _submitting = false;
                 hideError();
+                var draft = document.getElementById(_el.hfDraft);
+                if (draft && draft.value) {
+                    // Editing a saved draft: Cancel leaves the form; the draft stays as saved.
+                    window.location.href = 'CrDrafts.aspx';
+                    return;
+                }
                 // Clear hidden fields
                 var hfs = [_el.hfRt, _el.hfCat, _el.hfSub, _el.hfItem, _el.hfImpact, _el.hfUrgency];
                 for (var i = 0; i < hfs.length; i++) document.getElementById(hfs[i]).value = '';
@@ -1042,10 +1147,12 @@
                 var itemDdl = document.getElementById('ddlItemClient');
                 if (itemDdl) itemDdl.innerHTML = '<option value="">-- Select Sub-Category (optional) --</option>';
                 refreshTitle();
+                refreshDraftTools();
             }
 
             return {
                 init: init,
+                onSaveDraft: onSaveDraft,
                 onSubCategoryChange: onSubCategoryChange,
                 onItemChange: onItemChange,
                 onSubmit: onSubmit,

@@ -24,6 +24,15 @@
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
+        .itsm-draft-btn, .itsm-draft-btn:visited {
+            background: #D97706; border: 1px solid #D97706; color: #fff; font-weight: 600;
+        }
+        .itsm-draft-btn:hover, .itsm-draft-btn:focus, .itsm-draft-btn:active {
+            background: #B45309; border-color: #B45309; color: #fff; text-decoration: none;
+        }
+        .itsm-draft-btn--outline, .itsm-draft-btn--outline:visited {
+            background: #fff; color: #B45309;
+        }
         .queue-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; }
         .queue-header .label {
             color: #1e293b;
@@ -474,6 +483,11 @@
                                     OnClick="btnRunClosure_Click">
                                     <i class="fa fa-hourglass-end" aria-hidden="true"></i> 72 Hours Closure (Manual)
                                 </asp:LinkButton>
+                                <% if (ShowCrDraftsLink) { %>
+                                <a href="CrDrafts.aspx" class="btn btn-sm itsm-draft-btn itsm-draft-btn--outline" style="margin-left: 8px;">
+                                    <i class="fa fa-pencil-square-o"></i> My CR Drafts
+                                </a>
+                                <% } %>
                                 <a href="CreateTicket.aspx" class="btn btn-success btn-sm" style="margin-left: 8px;">
                                     <i class="fa fa-plus"></i> New Ticket
                                 </a>
