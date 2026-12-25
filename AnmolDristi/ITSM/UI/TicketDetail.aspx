@@ -2016,7 +2016,7 @@
                             <HeaderTemplate>
                                 <div class="detail-section section-approval">
                                 <div class="section-title">Approval History</div>
-                                <p class="approval-note">Manager first, then IT Head. The gap is the wait after the previous approver.</p>
+                                <p class="approval-note">Manager first, then IT Head. The gap is the time from the previous approver's action to this one.</p>
                                 <ul class="approval-rail">
                             </HeaderTemplate>
                             <FooterTemplate>

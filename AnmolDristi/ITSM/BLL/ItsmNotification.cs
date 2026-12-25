@@ -311,10 +311,11 @@ VALUES
                     CreatedOn = row.CreatedOn
                 })
                 .ToList();
-            facts.Approvals = approvals
-                .Where(row => row != null)
-                .OrderBy(row => row.CreatedOn)
-                .ThenBy(row => row.Id)
+            facts.Approvals = ApprovalHistoryDisplay.Order(
+                    approvals.Where(row => row != null),
+                    row => row.ApprovalLevel,
+                    row => row.CreatedOn,
+                    row => row.Id)
                 .Select(row => new ItsmNoticeApproval
                 {
                     Level = row.ApprovalLevel,

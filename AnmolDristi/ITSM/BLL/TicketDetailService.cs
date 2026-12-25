@@ -470,10 +470,9 @@ namespace AnmolDristi.ITSM.BLL
                     })
                     .ToList();
 
-                dto.Approvals = context.TicketApprovals
+                var approvalRows = context.TicketApprovals
                     .AsNoTracking()
                     .Where(a => a.TicketId == ticketId)
-                    .OrderBy(a => a.CreatedOn)
                     .Select(a => new TicketApprovalDto
                     {
                         Id = a.Id,
@@ -488,6 +487,11 @@ namespace AnmolDristi.ITSM.BLL
                         CreatedOn = a.CreatedOn
                     })
                     .ToList();
+                dto.Approvals = ApprovalHistoryDisplay.Order(
+                    approvalRows,
+                    a => a.ApprovalLevel,
+                    a => a.CreatedOn,
+                    a => a.Id);
 
                 dto.AuditHistory = (from a in context.TicketAuditLogs.AsNoTracking()
                                     where a.TicketId == ticketId

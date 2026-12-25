@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi.ITSM.ApprovalRulesTests
@@ -21,6 +23,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Auth1ApprovalsTabDiscovery();
             FinalApprovalLifecycleStatus();
             WorkflowRetriggerEligibilityAndTargets();
+            ApprovalHistoryOrderAndGaps();
 
             if (_failures == 0)
             {
@@ -304,6 +307,64 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 }) == "Manager: MGR1; IT Head: ITH1"
                 && WorkflowRetriggerRules.StepSummary(null) == "None",
                 "audit step summary lists the steps in order");
+        }
+
+        private sealed class HistoryRow
+        {
+            public int Id;
+            public string Level;
+            public string Status;
+            public DateTime CreatedOn;
+            public DateTime? ActionedOn;
+        }
+
+        private static List<HistoryRow> OrderHistory(params HistoryRow[] rows)
+        {
+            return ApprovalHistoryDisplay.Order(rows, r => r.Level, r => r.CreatedOn, r => r.Id);
+        }
+
+        private static List<string> HistoryGaps(List<HistoryRow> ordered)
+        {
+            return ApprovalHistoryDisplay.GapTexts(ordered, r => r.Status, r => r.ActionedOn);
+        }
+
+        private static void ApprovalHistoryOrderAndGaps()
+        {
+            // Production: ApprovalHistoryDisplay (ticket detail rail, share export, notification mail).
+            var raised = new DateTime(2026, 12, 9, 9, 25, 0);
+            var rerouted = new DateTime(2026, 12, 25, 6, 49, 0);
+
+            var afterReroute = OrderHistory(
+                new HistoryRow { Id = 93, Level = "Manager", Status = "Superseded", CreatedOn = raised, ActionedOn = rerouted },
+                new HistoryRow { Id = 94, Level = "ItHead", Status = "Pending", CreatedOn = raised },
+                new HistoryRow { Id = 123, Level = "Manager", Status = "Pending", CreatedOn = rerouted });
+            Expect(string.Join(",", afterReroute.Select(r => r.Id)) == "93,123,94",
+                "a re-routed Manager row is listed under its Superseded row and before the IT Head");
+            Expect(HistoryGaps(afterReroute).All(g => g.Length == 0),
+                "no gap is shown while the live approvers have not acted");
+
+            var approved = OrderHistory(
+                new HistoryRow { Id = 2, Level = "ITHead", Status = "Approved", CreatedOn = raised, ActionedOn = raised.AddHours(5) },
+                new HistoryRow { Id = 1, Level = "Manager", Status = "Approved", CreatedOn = raised, ActionedOn = raised.AddHours(2) });
+            Expect(string.Join(",", approved.Select(r => r.Id)) == "1,2"
+                && string.Join("|", HistoryGaps(approved)) == "|3 hours",
+                "Manager comes first and the IT Head gap is measured from the Manager's action");
+
+            var restartedOn = raised.AddDays(1);
+            var restarted = OrderHistory(
+                new HistoryRow { Id = 10, Level = "Manager", Status = "Superseded", CreatedOn = raised, ActionedOn = restartedOn },
+                new HistoryRow { Id = 11, Level = "ItHead", Status = "Superseded", CreatedOn = raised, ActionedOn = restartedOn },
+                new HistoryRow { Id = 12, Level = "Manager", Status = "Approved", CreatedOn = restartedOn, ActionedOn = restartedOn.AddHours(1) },
+                new HistoryRow { Id = 13, Level = "ItHead", Status = "Approved", CreatedOn = restartedOn, ActionedOn = restartedOn.AddHours(3) });
+            Expect(string.Join(",", restarted.Select(r => r.Id)) == "10,12,11,13"
+                && string.Join("|", HistoryGaps(restarted)) == "|||2 hours",
+                "after a restart Superseded rows carry no gap and are skipped as the previous approver");
+
+            var pendingBoth = OrderHistory(
+                new HistoryRow { Id = 1, Level = "Manager", Status = "Pending", CreatedOn = raised },
+                new HistoryRow { Id = 2, Level = "ItHead", Status = "Pending", CreatedOn = raised });
+            Expect(string.Join("|", HistoryGaps(pendingBoth)) == "|",
+                "a pending IT Head shows no gap while the Manager is still pending");
         }
 
         private static void Expect(bool condition, string message)

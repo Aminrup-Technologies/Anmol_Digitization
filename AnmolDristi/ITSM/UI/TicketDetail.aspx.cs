@@ -992,8 +992,8 @@ namespace AnmolDristi.ITSM.UI
         }
 
         /// <summary>
-        /// Wait from the previous approver's action (or row create) to this
-        /// step. Manager → IT Head uses ActionedOn when both have acted.
+        /// Wait from the previous live approver's action to this approver's
+        /// action; blank until both have acted. Rows arrive in step order.
         /// </summary>
         private static void ApplyApprovalGaps(List<TicketApprovalDto> approvals)
         {
@@ -1002,39 +1002,14 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            approvals[0].GapText = string.Empty;
-            for (var i = 1; i < approvals.Count; i++)
+            var gaps = ApprovalHistoryDisplay.GapTexts(
+                approvals,
+                a => a.ApprovalStatus,
+                a => a.ActionedOn);
+            for (var i = 0; i < approvals.Count; i++)
             {
-                var previous = ApprovalMoment(approvals[i - 1]);
-                var current = ApprovalMoment(approvals[i]);
-                if (!previous.HasValue || !current.HasValue)
-                {
-                    approvals[i].GapText = string.Empty;
-                    continue;
-                }
-
-                approvals[i].GapText = AuditTrailDisplay.GapLabel(current.Value, previous.Value);
+                approvals[i].GapText = gaps[i];
             }
-        }
-
-        private static DateTime? ApprovalMoment(TicketApprovalDto row)
-        {
-            if (row == null)
-            {
-                return null;
-            }
-
-            if (row.ActionedOn.HasValue)
-            {
-                return row.ActionedOn.Value;
-            }
-
-            if (row.CreatedOn != default(DateTime))
-            {
-                return row.CreatedOn;
-            }
-
-            return null;
         }
 
         private void BindPriorityDropdown()
