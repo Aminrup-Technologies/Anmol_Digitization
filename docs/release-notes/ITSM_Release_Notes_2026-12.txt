@@ -1,0 +1,100 @@
+ITSM RELEASE NOTES - DECEMBER 2026
+Period: 1 Dec 2026 to 25 Dec 2026
+Source: Git commit history of AnmolDristi/ITSM. Dates are commit dates.
+Note: LIVE status was not checked per item. Only the approval re-trigger
+(24 Dec) and CR drafts (25 Dec) are known to be in a LIVE package.
+
+==============================================================
+1. TICKET CREATION AND ROUTING
+==============================================================
+25 Dec  CR Drafts for the IT Team
+        - Company-Wide IT Team members and the Global IT Head can save a
+          Change Request as a private draft and submit only the finalized one.
+        - A draft is not a ticket: no number, status, approvals, SLA clock,
+          queue entry or mail. The CR number is assigned on submit.
+        - Drafts keep attachments and an optional planned submit date;
+          overdue drafts are highlighted on "My CR Drafts".
+        - Submitting runs the normal Change Request checks.
+        - Database objects: itsm.TicketDrafts, itsm.TicketDraftAttachments.
+23 Dec  Global IT Head can raise a Change Request, approved by the
+        Reporting Manager.
+23 Dec  Branch routing layer: branch mappings are checked before company-wide
+        mappings.
+21 Dec  Routing Dry Run: read-only preview of where a ticket would route.
+04 Dec  Company-wide routing (Phase E).
+24 Dec  Lists show only the taxonomy available for the ticket's request type.
+14 Dec  Each request type keeps its own catalog; hidden request types stay
+        off Create Ticket.
+14 Dec  Change Requests gated on Company-Wide IT Team membership.
+
+==============================================================
+2. APPROVALS AND WORKFLOW
+==============================================================
+24 Dec  Admin re-trigger of the ticket approval workflow.
+25 Dec  Approval history ordered by step; gaps measured from live approvers.
+14 Dec  Approval seeding, pending-selection and impersonation rules.
+10 Dec  Automatic closure of Resolved tickets (72 hours).
+24 Dec  72 Hours Closure (Manual) for the ITSM Admin on the ticket list;
+        72h auto-close on view; resolution notes.
+08 Dec  Agent eligibility and queue access rules.
+
+==============================================================
+3. QUEUE AND TICKET DETAIL
+==============================================================
+23 Dec  Ticket queue by lifecycle stage with per-stage counts.
+23 Dec  Refresh button, Sl No column, sort icons on the ticket list.
+15 Dec  Closed work and queue counts shown in the queue.
+14 Dec  Sort the queue; filter by request type.
+24 Dec  Assignee and Requester details open from the ticket cards.
+24 Dec  Fixed-width Detail column with Read more in the audit trail.
+24 Dec  Processing spinner hidden after a file export.
+16 Dec  Assignees can change category, impact and urgency.
+17 Dec  Multiple resolution files and zip until the ticket is closed.
+19 Dec  One ITSM modal replaces native alert, confirm and prompt.
+16 Dec  Processing spinner shared across all ITSM pages.
+16 Dec  Everyone on a ticket can read the conversation.
+15 Dec  Impact and urgency shown on the ticket, the sheet and the notice;
+        ticket details that need attention are highlighted.
+
+==============================================================
+4. SLA / TAT
+==============================================================
+03 Dec  R6/R7 TAT clocks and mobile UAT candidate.
+15 Dec  Closure and resolution TAT shown on the ticket.
+15 Dec  Hours already used shown on each TAT clock.
+15 Dec  Who acted and how long since the previous step.
+
+==============================================================
+5. SHARING AND NOTIFICATIONS
+==============================================================
+15 Dec  Downloadable, shareable ticket sheet with TAT clocks.
+15 Dec  Tabular share audit; share-sheet style card in each notice.
+15 Dec  Blank Live notice queued to the support mailbox.
+14 Dec  Notices go to the Test or Live mailbox.
+14 Dec  Queued mail shown on the ticket.
+16 Dec  Notification on/off matrix per company and request type, with mail
+        status.
+16 Dec  Choose mail resend recipients independently; a notice can be queued
+        again.
+
+==============================================================
+6. OTHER
+==============================================================
+02 Dec  Mobile responsiveness.
+24 Dec  Employee Picker on View Users and Switch User (outside ITSM, same
+        release).
+
+==============================================================
+7. DOCUMENTATION AND TESTING
+==============================================================
+- UAT evidence packs, UAT/LIVE parity assessment, flyer and SOP source,
+  approval baseline.
+- Tests added for approval seeding, CR draft rules and draft file handling.
+
+==============================================================
+8. DATABASE CHANGES TO RUN
+==============================================================
+- Database/Deployments/ITSM_CrDrafts_Schema_20261225.sql (CR Drafts).
+  Rollback: ITSM_CrDrafts_Rollback_20261225.sql (refuses while drafts exist).
+- Database/Deployments/ITSM_WorkflowRetrigger_Permission_20261224.sql
+  (re-trigger permission).
