@@ -24,6 +24,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             FinalApprovalLifecycleStatus();
             WorkflowRetriggerEligibilityAndTargets();
             ApprovalHistoryOrderAndGaps();
+            CrDraftRulesChecks();
 
             if (_failures == 0)
             {
@@ -365,6 +366,72 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 new HistoryRow { Id = 2, Level = "ItHead", Status = "Pending", CreatedOn = raised });
             Expect(string.Join("|", HistoryGaps(pendingBoth)) == "|",
                 "a pending IT Head shows no gap while the Manager is still pending");
+        }
+
+        private static void CrDraftRulesChecks()
+        {
+            // Production: CrDraftRules (Change Request drafts).
+            var today = new DateTime(2026, 12, 25, 14, 30, 0);
+
+            Expect(CrDraftRules.ValidateForSave(true, "CR / Network / Firewall") == null,
+                "a Change Request draft with a title can be saved");
+            Expect(CrDraftRules.ValidateForSave(false, "IR / Network") == CrDraftRules.NotChangeRequest,
+                "only a Change Request can be saved as a draft");
+            Expect(CrDraftRules.ValidateForSave(true, "   ") == CrDraftRules.TitleRequired
+                && CrDraftRules.ValidateForSave(true, null) == CrDraftRules.TitleRequired,
+                "a draft needs a non-blank title");
+            Expect(CrDraftRules.ValidateForSave(true, new string('a', 200)) == null
+                && CrDraftRules.ValidateForSave(true, new string('a', 201)) == CrDraftRules.TitleTooLong,
+                "a draft title is capped at 200 characters");
+            Expect(CrDraftRules.ValidateForSave(true, "  " + new string('a', 200) + "  ") == null,
+                "title length is measured after trimming");
+
+            DateTime? parsed;
+            Expect(CrDraftRules.TryParsePlannedDate("2026-12-31", out parsed)
+                && parsed == new DateTime(2026, 12, 31),
+                "an HTML date value is parsed");
+            Expect(CrDraftRules.TryParsePlannedDate("  ", out parsed) && parsed == null
+                && CrDraftRules.TryParsePlannedDate(null, out parsed) && parsed == null,
+                "a blank planned date means no date");
+            Expect(!CrDraftRules.TryParsePlannedDate("31/12/2026", out parsed)
+                && !CrDraftRules.TryParsePlannedDate("soon", out parsed),
+                "text that is not yyyy-MM-dd is refused");
+
+            Expect(CrDraftRules.PlannedDateError(null, null, today) == null,
+                "no planned date is always acceptable");
+            Expect(CrDraftRules.PlannedDateError(today.Date, null, today) == null
+                && CrDraftRules.PlannedDateError(today.Date.AddDays(10), null, today) == null,
+                "today and later dates are accepted for a new draft");
+            Expect(CrDraftRules.PlannedDateError(today.Date.AddDays(-1), null, today) == CrDraftRules.PlannedDateInPast,
+                "a new past planned date is refused");
+            Expect(CrDraftRules.PlannedDateError(today.Date.AddDays(-3), today.Date.AddDays(-3), today) == null,
+                "an unchanged overdue date does not block editing the draft");
+            Expect(CrDraftRules.PlannedDateError(today.Date.AddDays(-2), today.Date.AddDays(-3), today) == CrDraftRules.PlannedDateInPast,
+                "changing the date to another past date is refused");
+
+            Expect(CrDraftRules.IsOverdue(today.Date.AddDays(-1), today)
+                && !CrDraftRules.IsOverdue(today.Date, today)
+                && !CrDraftRules.IsOverdue(null, today),
+                "a draft is overdue only after its planned date has passed");
+            Expect(CrDraftRules.DueLabel(null, today) == "No date set"
+                && CrDraftRules.DueLabel(today.Date, today) == "Due today"
+                && CrDraftRules.DueLabel(today.Date.AddDays(1), today) == "In 1 day"
+                && CrDraftRules.DueLabel(today.Date.AddDays(5), today) == "In 5 days"
+                && CrDraftRules.DueLabel(today.Date.AddDays(-1), today) == "Overdue by 1 day"
+                && CrDraftRules.DueLabel(today.Date.AddDays(-4), today) == "Overdue by 4 days",
+                "due labels read naturally for none, today, future and overdue");
+
+            var drafts = new List<Tuple<string, DateTime?, DateTime>>
+            {
+                Tuple.Create("undatedOld", (DateTime?)null, today.AddDays(-5)),
+                Tuple.Create("later", (DateTime?)today.Date.AddDays(7), today.AddDays(-1)),
+                Tuple.Create("undatedNew", (DateTime?)null, today),
+                Tuple.Create("overdue", (DateTime?)today.Date.AddDays(-2), today.AddDays(-9)),
+                Tuple.Create("sameDayNew", (DateTime?)today.Date.AddDays(7), today),
+            };
+            drafts.Sort((a, b) => CrDraftRules.Compare(a.Item2, a.Item3, b.Item2, b.Item3));
+            Expect(string.Join(",", drafts.Select(d => d.Item1)) == "overdue,sameDayNew,later,undatedNew,undatedOld",
+                "drafts list dated first by earliest date, then undated, newest save first on a tie");
         }
 
         private static void Expect(bool condition, string message)

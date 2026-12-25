@@ -33,6 +33,16 @@
 //       validates the choice again, so a tampered value is refused.
 // ========================================================================
 
+// ========================================================================
+// When: 2026-12-25 (Change Request drafts)
+// What: Save as Draft for the Company IT Team / Global IT Head, a planned
+//       submit date, and opening a saved draft (?draft=id) on this form.
+//       Create Ticket on a draft submits it through the unchanged
+//       TicketService.CreateTicket and then deletes the draft.
+// Why:  The team keeps CRs unfinished and raises only the finalized ones.
+//       See docs/itsm-cr-drafts-as-is-to-be-20261225.md.
+// ========================================================================
+
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -58,6 +68,12 @@ namespace AnmolDristi.ITSM.UI
         /// </summary>
         private readonly JavaScriptSerializer _serializer =
             new JavaScriptSerializer();
+
+        /// <summary>
+        /// Id of the Change Request type; 0 when drafts are not offered. Emitted to
+        /// the page script so Save as Draft shows only for that type.
+        /// </summary>
+        protected int CrRequestTypeId { get; private set; }
 
         protected void Page_Load(object sender, EventArgs e)
         {
@@ -88,6 +104,8 @@ namespace AnmolDristi.ITSM.UI
             {
                 BindServiceBranches();
             }
+
+            InitDraftSupport();
         }
 
         protected void btnSubmit_Click(object sender, EventArgs e)
@@ -189,6 +207,18 @@ namespace AnmolDristi.ITSM.UI
                 }
                 diag.EndStage();
 
+                // A draft being submitted must still be this user's and still exist.
+                // A second tab that already submitted it must not create a duplicate.
+                var submittedDraftId = ParseDraftId();
+                if (submittedDraftId.HasValue
+                    && new CrDraftService().Get(requesterCode, submittedDraftId.Value) == null)
+                {
+                    diag.FailStage(new InvalidOperationException(CrDraftRules.DraftNotFound));
+                    RestoreSubmitButton();
+                    ShowMessage(CrDraftRules.DraftNotFound, false);
+                    return;
+                }
+
                 // ── TicketService.CreateTicket ────────────────────────────────
                 diag.BeginStage("TicketService.CreateTicket");
                 var ticketService = new TicketService();
@@ -217,6 +247,12 @@ namespace AnmolDristi.ITSM.UI
                     requesterCode,
                     Server.MapPath("~/UploadedFiles/ITSM"),
                     ReadIncomingAttachments());
+                if (submittedDraftId.HasValue)
+                {
+                    attachmentFailures.AddRange(CompleteDraftSubmit(
+                        requesterCode, submittedDraftId.Value, newTicketId));
+                }
+
                 if (attachmentFailures.Count > 0)
                 {
                     Session[ItsmAttachmentFeedback.FailureSessionKey] =
@@ -551,6 +587,257 @@ namespace AnmolDristi.ITSM.UI
             }
 
             return incoming;
+        }
+
+        // ====================================================================
+        // Change Request drafts.
+        // ====================================================================
+
+        /// <summary>
+        /// Offers drafts only to a Company IT Team member or the Global IT Head
+        /// and only once the draft tables exist. Otherwise the form is unchanged.
+        /// </summary>
+        private void InitDraftSupport()
+        {
+            CrRequestTypeId = 0;
+            pnlDraftTools.Visible = false;
+            pnlDraftActions.Visible = false;
+
+            var owner = Convert.ToString(Session["WORKMAN"]);
+            var drafts = new CrDraftService();
+            if (string.IsNullOrWhiteSpace(owner)
+                || !drafts.IsInstalled()
+                || drafts.EligibilityBlock(owner) != null)
+            {
+                hfDraftId.Value = string.Empty;
+                return;
+            }
+
+            CrRequestTypeId = drafts.ChangeRequestTypeId();
+            if (CrRequestTypeId <= 0)
+            {
+                hfDraftId.Value = string.Empty;
+                return;
+            }
+
+            pnlDraftTools.Visible = true;
+            pnlDraftActions.Visible = true;
+            if (!IsPostBack)
+            {
+                var count = drafts.CountFor(owner);
+                // HyperLink.Text is rendered as markup, so the icon stays; only
+                // the count is dynamic (an integer, nothing user-supplied).
+                lnkMyDrafts.Text = "<i class=\"fa fa-pencil-square-o\" aria-hidden=\"true\"></i> "
+                    + (count > 0
+                        ? "My CR Drafts (" + count.ToString(CultureInfo.InvariantCulture) + ")"
+                        : "My CR Drafts");
+                LoadRequestedDraft(drafts, owner);
+            }
+        }
+
+        private void LoadRequestedDraft(CrDraftService drafts, string owner)
+        {
+            int requested;
+            if (!int.TryParse(Request.QueryString["draft"], NumberStyles.None,
+                    CultureInfo.InvariantCulture, out requested) || requested <= 0)
+            {
+                return;
+            }
+
+            var draft = drafts.Get(owner, requested);
+            if (draft == null)
+            {
+                ShowMessage(CrDraftRules.DraftNotFound, false);
+                return;
+            }
+
+            hfDraftId.Value = draft.Id.ToString(CultureInfo.InvariantCulture);
+            hfSelectedRequestTypeId.Value = draft.RequestTypeId.ToString(CultureInfo.InvariantCulture);
+            hfSelectedCategoryId.Value = IdText(draft.CategoryId);
+            hfSelectedSubCategoryId.Value = IdText(draft.SubCategoryId);
+            hfSelectedItemId.Value = IdText(draft.ItemId);
+            hfSelectedImpactId.Value = IdText(draft.ImpactId);
+            hfSelectedUrgencyId.Value = IdText(draft.UrgencyId);
+            txtTitle.Text = draft.Title;
+            txtDescription.Text = draft.Description ?? string.Empty;
+            txtPlannedDate.Text = draft.PlannedSubmitDate.HasValue
+                ? draft.PlannedSubmitDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                : string.Empty;
+
+            if (pnlServiceBranch.Visible && draft.ServiceBranchId.HasValue)
+            {
+                var branch = ddlServiceBranch.Items.FindByValue(
+                    draft.ServiceBranchId.Value.ToString(CultureInfo.InvariantCulture));
+                if (branch != null)
+                {
+                    ddlServiceBranch.ClearSelection();
+                    branch.Selected = true;
+                }
+            }
+
+            rptDraftFiles.DataSource = draft.Files;
+            rptDraftFiles.DataBind();
+            pnlDraftFiles.Visible = draft.Files.Count > 0;
+
+            litDraftBanner.Text = "You are editing a saved draft (last saved "
+                + draft.UpdatedOn.ToString("dd MMM yyyy HH:mm", CultureInfo.InvariantCulture)
+                + "). <strong>Create Ticket</strong> submits it as a Change Request now; "
+                + "<strong>Save as Draft</strong> keeps it for later.";
+            pnlDraftBanner.Visible = true;
+        }
+
+        private static string IdText(int? id)
+        {
+            return id.HasValue ? id.Value.ToString(CultureInfo.InvariantCulture) : string.Empty;
+        }
+
+        private int? ParseDraftId()
+        {
+            int id;
+            if (int.TryParse(hfDraftId.Value, NumberStyles.None, CultureInfo.InvariantCulture, out id)
+                && id > 0)
+            {
+                return id;
+            }
+
+            return null;
+        }
+
+        private static int? ParseOptionalId(string value)
+        {
+            int id;
+            if (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0)
+            {
+                return id;
+            }
+
+            return null;
+        }
+
+        /// <summary>Ids of draft files the owner ticked for removal.</summary>
+        private List<int> RemovedDraftFileIds()
+        {
+            var removed = new List<int>();
+            foreach (RepeaterItem item in rptDraftFiles.Items)
+            {
+                var chk = item.FindControl("chkRemoveFile") as CheckBox;
+                var hf = item.FindControl("hfFileId") as HiddenField;
+                int id;
+                if (chk != null && chk.Checked && hf != null
+                    && int.TryParse(hf.Value, NumberStyles.None, CultureInfo.InvariantCulture, out id))
+                {
+                    removed.Add(id);
+                }
+            }
+
+            return removed;
+        }
+
+        protected void btnSaveDraft_Click(object sender, EventArgs e)
+        {
+            RestoreSubmitButton();
+            ClearMessage();
+
+            var owner = Convert.ToString(Session["WORKMAN"]);
+            if (string.IsNullOrWhiteSpace(owner))
+            {
+                Response.Redirect("~/login.aspx?app=itsm");
+                return;
+            }
+
+            try
+            {
+                int requestTypeId;
+                if (!int.TryParse(hfSelectedRequestTypeId.Value, NumberStyles.None,
+                        CultureInfo.InvariantCulture, out requestTypeId))
+                {
+                    ShowMessage("Select the Change Request type before saving the draft.", false);
+                    return;
+                }
+
+                DateTime? planned;
+                if (!CrDraftRules.TryParsePlannedDate(txtPlannedDate.Text, out planned))
+                {
+                    ShowMessage(CrDraftRules.PlannedDateInvalid, false);
+                    return;
+                }
+
+                var input = new CrDraftInput
+                {
+                    RequestTypeId = requestTypeId,
+                    CategoryId = ParseOptionalId(hfSelectedCategoryId.Value),
+                    SubCategoryId = ParseOptionalId(hfSelectedSubCategoryId.Value),
+                    ItemId = ParseOptionalId(hfSelectedItemId.Value),
+                    ImpactId = ParseOptionalId(hfSelectedImpactId.Value),
+                    UrgencyId = ParseOptionalId(hfSelectedUrgencyId.Value),
+                    ServiceBranchId = SelectedServiceBranchId(),
+                    Title = txtTitle.Text,
+                    Description = txtDescription.Text,
+                    PlannedSubmitDate = planned
+                };
+
+                var drafts = new CrDraftService();
+                var root = Server.MapPath("~/UploadedFiles/ITSM");
+                var draftId = drafts.Save(owner, ParseDraftId(), input, DateTime.Now);
+                drafts.RemoveFiles(owner, draftId, RemovedDraftFileIds(), root);
+                var failures = drafts.AddFiles(owner, draftId, root, ReadIncomingAttachments());
+                if (failures.Count > 0)
+                {
+                    Session[CrDraftNoticeKey] = failures;
+                }
+
+                Response.Redirect(
+                    ResolveUrl("~/ITSM/UI/CrDrafts.aspx?saved="
+                        + draftId.ToString(CultureInfo.InvariantCulture)),
+                    false);
+                Context.ApplicationInstance.CompleteRequest();
+            }
+            catch (InvalidOperationException ex)
+            {
+                ShowMessage(ex.Message, false);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM draft save failed: " + ex.GetType().Name);
+                ShowMessage("The draft could not be saved. Please try again.", false);
+            }
+        }
+
+        /// <summary>Session key for files a draft save could not store.</summary>
+        internal const string CrDraftNoticeKey = "ITSM.CrDraft.FileFailures";
+
+        /// <summary>
+        /// Moves the draft's kept files to the new ticket and deletes the draft.
+        /// A problem here never undoes the ticket; it is reported on the ticket page.
+        /// </summary>
+        private List<AttachmentFailure> CompleteDraftSubmit(
+            string owner,
+            int draftId,
+            int ticketId)
+        {
+            try
+            {
+                return new CrDraftService().CompleteSubmit(
+                    owner,
+                    draftId,
+                    ticketId,
+                    RemovedDraftFileIds(),
+                    Server.MapPath("~/UploadedFiles/ITSM"));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError(
+                    "ITSM draft submit follow-up failed: " + ex.GetType().Name);
+                return new List<AttachmentFailure>
+                {
+                    new AttachmentFailure
+                    {
+                        FileName = "Saved draft",
+                        Reason = "The ticket was created, but the draft could not be closed out. Delete it from My CR Drafts."
+                    }
+                };
+            }
         }
 
         private void ClearMessage()

@@ -42,6 +42,7 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\WorkflowRetriggerRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\AuditTrailDisplay.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalHistoryDisplay.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\CrDraftRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

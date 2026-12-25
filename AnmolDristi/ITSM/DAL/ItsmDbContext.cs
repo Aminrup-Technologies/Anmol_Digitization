@@ -166,6 +166,13 @@ namespace AnmolDristi.ITSM.DAL
         public DbSet<TicketApproval> TicketApprovals { get; set; }
 
         /// <summary>
+        /// Change Request drafts (2026-12-25). Not tickets: no number, status or SLA.
+        /// </summary>
+        public DbSet<TicketDraft> TicketDrafts { get; set; }
+
+        public DbSet<TicketDraftAttachment> TicketDraftAttachments { get; set; }
+
+        /// <summary>
         /// Immutable ITGC audit trail for ticket mutations (what / who / when).
         /// </summary>
         public DbSet<TicketAuditLog> TicketAuditLogs { get; set; }

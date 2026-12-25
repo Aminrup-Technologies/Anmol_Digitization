@@ -47,6 +47,25 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.FileUpload fuAttachments;
 
+        protected global::System.Web.UI.WebControls.Panel pnlDraftBanner;
+
+        protected global::System.Web.UI.WebControls.Literal litDraftBanner;
+
+        protected global::System.Web.UI.WebControls.Panel pnlDraftTools;
+
+        protected global::System.Web.UI.WebControls.Panel pnlDraftFiles;
+
+        protected global::System.Web.UI.WebControls.Repeater rptDraftFiles;
+
+        protected global::System.Web.UI.WebControls.TextBox txtPlannedDate;
+
+        protected global::System.Web.UI.WebControls.Panel pnlDraftActions;
+
+        protected global::System.Web.UI.WebControls.LinkButton btnSaveDraft;
+
+        protected global::System.Web.UI.WebControls.HyperLink lnkMyDrafts;
+
+        protected global::System.Web.UI.WebControls.HiddenField hfDraftId;
         protected global::System.Web.UI.WebControls.Button btnSubmit;
 
         protected global::System.Web.UI.WebControls.Button btnReset;

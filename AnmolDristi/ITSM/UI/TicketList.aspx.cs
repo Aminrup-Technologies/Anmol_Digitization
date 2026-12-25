@@ -50,6 +50,34 @@ namespace AnmolDristi.ITSM.UI
 {
     public partial class TicketList : BasePage
     {
+        private bool? _showCrDraftsLink;
+
+        /// <summary>
+        /// True for a Company IT Team member or the Global IT Head once the CR draft
+        /// tables exist. Never lets a draft lookup problem break the queue.
+        /// </summary>
+        protected bool ShowCrDraftsLink
+        {
+            get
+            {
+                if (!_showCrDraftsLink.HasValue)
+                {
+                    try
+                    {
+                        var drafts = new AnmolDristi.ITSM.BLL.CrDraftService();
+                        _showCrDraftsLink = drafts.IsInstalled()
+                            && drafts.EligibilityBlock(Convert.ToString(Session["WORKMAN"])) == null;
+                    }
+                    catch (Exception)
+                    {
+                        _showCrDraftsLink = false;
+                    }
+                }
+
+                return _showCrDraftsLink.Value;
+            }
+        }
+
         private const string VS_ACTIVE_TAB = "_activeTab";
         private const string VS_ACTIVE_STAGE = "_activeStage";
         private const string VS_SORT = "_queueSort";
