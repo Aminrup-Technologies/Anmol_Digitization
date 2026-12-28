@@ -25,6 +25,9 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             WorkflowRetriggerEligibilityAndTargets();
             ApprovalHistoryOrderAndGaps();
             CrDraftRulesChecks();
+            MasterDataApprovalRoute();
+            MasterDataDelegation();
+            SkuRequestInputRules();
 
             if (_failures == 0)
             {
@@ -432,6 +435,123 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             drafts.Sort((a, b) => CrDraftRules.Compare(a.Item2, a.Item3, b.Item2, b.Item3));
             Expect(string.Join(",", drafts.Select(d => d.Item1)) == "overdue,sameDayNew,later,undatedNew,undatedOld",
                 "drafts list dated first by earliest date, then undated, newest save first on a tie");
+        }
+
+        private static void MasterDataApprovalRoute()
+        {
+            var normal = MasterDataApprovalRules.ResolveSeeds(
+                "REQ1", "MGR1", ReportingManagerValidity.Valid, "QA1", true);
+            Expect(normal.Failure == null && normal.SeedManager && normal.SeedMasterOwner && normal.Note == null,
+                "MD goes to the Reporting Manager and then the QA owner");
+
+            var same = MasterDataApprovalRules.ResolveSeeds(
+                "REQ1", "qa1 ", ReportingManagerValidity.Valid, "QA1", true);
+            Expect(same.Failure == null && !same.SeedManager && same.SeedMasterOwner && same.Note != null,
+                "one approval when the Reporting Manager is the QA owner");
+
+            foreach (var validity in new[]
+            {
+                ReportingManagerValidity.Missing, ReportingManagerValidity.Inactive,
+                ReportingManagerValidity.CrossCompany, ReportingManagerValidity.Self
+            })
+            {
+                var ownerOnly = MasterDataApprovalRules.ResolveSeeds("REQ1", "MGR1", validity, "QA1", true);
+                Expect(ownerOnly.Failure == null && !ownerOnly.SeedManager && ownerOnly.SeedMasterOwner
+                    && ownerOnly.Note.Contains(MasterDataApprovalRules.ValidityText(validity)),
+                    "MD goes to the QA owner only, with the reason, when the manager is " + validity);
+            }
+
+            var ownerRequests = MasterDataApprovalRules.ResolveSeeds(
+                "QA1", "MGR1", ReportingManagerValidity.Valid, "QA1", true);
+            Expect(ownerRequests.Failure == null && ownerRequests.SeedManager && !ownerRequests.SeedMasterOwner,
+                "the QA owner's own request goes to their Reporting Manager alone");
+            Expect(MasterDataApprovalRules.ResolveSeeds(
+                    "QA1", null, ReportingManagerValidity.Missing, "QA1", true).Failure
+                    == MasterDataApprovalRules.OwnerNeedsManagerMessage,
+                "the QA owner's own request is refused without a valid Reporting Manager");
+            Expect(MasterDataApprovalRules.ResolveSeeds(
+                    "REQ1", "MGR1", ReportingManagerValidity.Valid, " ", true).Failure
+                    == MasterDataApprovalRules.OwnerNotSetMessage
+                && MasterDataApprovalRules.ResolveSeeds(
+                    "REQ1", "MGR1", ReportingManagerValidity.Valid, "QA1", false).Failure
+                    == MasterDataApprovalRules.OwnerNotUsableMessage,
+                "MD is refused when no usable QA owner is set");
+
+            Expect(MasterDataApprovalRules.IsMasterData("md") && !MasterDataApprovalRules.IsMasterData("SR")
+                && MasterDataApprovalRules.DisplayLevel("MasterOwner") == "QA Owner"
+                && MasterDataApprovalRules.DisplayLevel("ItHead") == "ItHead",
+                "only MD and the QA owner level are treated as master data");
+            Expect(WorkflowRetriggerRules.EligibilityRefusal(
+                    "Pending Approval", false, new[] { "Approved", "Pending" }, true) == null,
+                "a waiting QA owner step can be re-routed after the manager approved");
+        }
+
+        private static void MasterDataDelegation()
+        {
+            var today = new DateTime(2026, 12, 28);
+            Expect(MasterDataApprovalRules.DelegationIsActive(today, today, null, today.AddHours(23)),
+                "a one-day delegation is active for the whole day");
+            Expect(!MasterDataApprovalRules.DelegationIsActive(today.AddDays(1), today.AddDays(2), null, today)
+                && !MasterDataApprovalRules.DelegationIsActive(today.AddDays(-2), today.AddDays(-1), null, today)
+                && !MasterDataApprovalRules.DelegationIsActive(today, today.AddDays(1), today, today),
+                "a future, past or ended delegation is not active");
+
+            Expect(MasterDataApprovalRules.DelegateMayAct("DEL1", "REQ1", new[] { "MGR1" }),
+                "a delegate may act for the QA owner");
+            Expect(!MasterDataApprovalRules.DelegateMayAct("REQ1", "req1", new string[0])
+                && !MasterDataApprovalRules.DelegateMayAct("MGR1", "REQ1", new[] { "mgr1" })
+                && !MasterDataApprovalRules.DelegateMayAct(null, "REQ1", null),
+                "a delegate cannot decide a request they raised or approved as manager");
+
+            Expect(MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Active", 10, true, 10, today, today, "Leave", today) == null,
+                "a complete delegation is accepted");
+            Expect(MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "qa1", true, "Active", 10, true, 10, today, today, "Leave", today) != null
+                && MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Inactive", 10, true, 10, today, today, "Leave", today) != null
+                && MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Active", 20, true, 10, today, today, "Leave", today) != null
+                && MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Active", 10, false, 10, today, today, "Leave", today) != null
+                && MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Active", 10, true, 10, today, today.AddDays(-1), "Leave", today) != null
+                && MasterDataApprovalRules.DelegationRefusal(
+                    "QA1", "DEL1", true, "Active", 10, true, 10, today, today, " ", today) != null,
+                "self, inactive, other-company, no-email, bad dates and missing reason are refused");
+            Expect(MasterDataApprovalRules.OnBehalfDetail("Approved", "B", "A", " ok ") == "Approved by B on behalf of A. ok",
+                "the trail names both the delegate and the QA owner");
+        }
+
+        private static void SkuRequestInputRules()
+        {
+            decimal value;
+            string name;
+            string error;
+
+            Expect(SkuRequestRules.TryParseSkuWeight(" 036.50 ", out value, out name, out error)
+                && value == 36.5m && name == "36.5" && error == null,
+                "a SKU name is stored as a plain weight");
+            foreach (var bad in new[] { null, "", "0", "-1", "36.5 g", "1,000", "1e3", "1000000", "1.23456" })
+            {
+                Expect(!SkuRequestRules.TryParseSkuWeight(bad, out value, out name, out error) && error != null,
+                    "SKU name refused: " + (bad ?? "null"));
+            }
+
+            Expect(SkuRequestRules.TryParseTare("2.50", out value, out error) && value == 2.5m,
+                "a tare weight with two decimals is accepted");
+            Expect(!SkuRequestRules.TryParseTare("2.505", out value, out error)
+                && !SkuRequestRules.TryParseTare("0.00", out value, out error),
+                "a third decimal and a zero tare weight are refused");
+
+            Expect(SkuRequestRules.ReadMasterWeight(" 2.5 ") == 2.5m
+                && SkuRequestRules.ReadMasterWeight(null) == 0m
+                && SkuRequestRules.ReadMasterWeight("N/A") == 0m
+                && SkuRequestRules.ReadMasterWeight("-3") == 0m,
+                "missing, text and negative master tare weights count as none");
+            Expect(SkuRequestRules.Title(SkuRequestRules.KindNewSku, "36.5", new string('x', 300)).Length
+                    == SkuRequestRules.TitleMax,
+                "a long brand name does not exceed the ticket title");
         }
 
         private static void Expect(bool condition, string message)

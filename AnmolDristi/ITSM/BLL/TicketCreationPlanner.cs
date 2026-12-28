@@ -19,6 +19,10 @@
 //       company's active enrolled branches. Phase 3 routes with the request
 //       type, the Parent Category and the service branch.
 // Why:  docs/itsm_branch_routing_layer_design.md §3.1–§3.3 (O-1, O-8).
+// When: 2026-12-28
+// What: Master Data (MD) requests have their own fixed approval route
+//       (MasterDataApprovalRules) and are raised only by SkuRequestService,
+//       so Create Ticket still refuses them. IR / SR / CR are unchanged.
 // ========================================================================
 
 using System;
@@ -95,6 +99,14 @@ namespace AnmolDristi.ITSM.BLL
         public bool ManagerRowOmitted { get; set; }
 
         public string ItHeadCode { get; set; }
+
+        /// <summary>MD only: a QA owner row is seeded after the Manager row.</summary>
+        public bool SeedMasterOwnerApproval { get; set; }
+
+        public string MasterOwnerCode { get; set; }
+
+        /// <summary>MD only: why the route is not Manager then QA owner; else null.</summary>
+        public string ApprovalNote { get; set; }
 
         public int StatusId { get; set; }
 
@@ -262,7 +274,8 @@ namespace AnmolDristi.ITSM.BLL
             int requestTypeId,
             int categoryId,
             int subCategoryId,
-            int? itemId)
+            int? itemId,
+            bool allowMasterData = false)
         {
             if (plan.IsBlocked)
             {
@@ -305,6 +318,13 @@ namespace AnmolDristi.ITSM.BLL
                     "Creation gate",
                     TicketCreationPlanStep.Pass,
                     "Active Company IT Team member or the Global IT Head: may raise a Change Request.");
+            }
+            else if (allowMasterData && MasterDataApprovalRules.IsMasterData(requestType.Code))
+            {
+                plan.AddStep(
+                    "Creation gate",
+                    TicketCreationPlanStep.Pass,
+                    requestType.Code + " is raised from the SKU request window on the QA forms, not on Create Ticket.");
             }
             else if (!requestType.IsVisibleOnCreate)
             {
@@ -414,6 +434,12 @@ namespace AnmolDristi.ITSM.BLL
             var requester = plan.Requester;
             var requestType = plan.RequestType;
 
+            if (MasterDataApprovalRules.IsMasterData(requestType.Code))
+            {
+                PlanMasterDataApprovals(context, plan);
+                return;
+            }
+
             // WHO-1 flags, then QUEUE-1 / C3.
             bool seedManagerApproval;
             bool seedItHeadApproval;
@@ -501,12 +527,52 @@ namespace AnmolDristi.ITSM.BLL
                     ? "No approval is required."
                     : "Approval required before work starts.");
 
+            PlanInitialStatus(context, plan, seedManagerApproval || seedItHeadApproval);
+        }
+
+        /// <summary>MD route: Reporting Manager, then the company QA owner.</summary>
+        private static void PlanMasterDataApprovals(ItsmDbContext context, TicketCreationPlan plan)
+        {
+            var requester = plan.Requester;
+            var companyId = requester.CompanyId.Value;
+            var ownerCode = MasterDataApprovalAccess.ActiveOwnerCode(context, companyId);
+            var ownerIsUsable = ownerCode != null
+                && context.UserMasters.AsNoTracking().Any(u =>
+                    u.EmployeeCode == ownerCode
+                    && u.EmployeeStatus == "Active"
+                    && u.CompanyId == companyId);
+            plan.ManagerValidity = ClassifyReportingManager(context, requester);
+            var seeds = MasterDataApprovalRules.ResolveSeeds(
+                requester.EmployeeCode,
+                requester.ReportingManagerCode,
+                plan.ManagerValidity,
+                ownerCode,
+                ownerIsUsable);
+            if (seeds.Failure != null)
+            {
+                plan.Block("Approval plan", seeds.Failure);
+                return;
+            }
+
+            plan.SeedManagerApproval = seeds.SeedManager;
+            plan.SeedMasterOwnerApproval = seeds.SeedMasterOwner;
+            plan.MasterOwnerCode = ownerCode;
+            plan.ApprovalNote = seeds.Note;
+            plan.AddStep(
+                "Approval plan",
+                TicketCreationPlanStep.Pass,
+                seeds.Note ?? "Reporting Manager, then the QA owner. The SKU master is updated on the last approval.");
+            PlanInitialStatus(context, plan, true);
+        }
+
+        private static void PlanInitialStatus(
+            ItsmDbContext context, TicketCreationPlan plan, bool requiresApproval)
+        {
             string statusName;
             int statusId;
             try
             {
-                statusId = ResolveInitialStatus(
-                    context, seedManagerApproval || seedItHeadApproval, out statusName);
+                statusId = ResolveInitialStatus(context, requiresApproval, out statusName);
             }
             catch (InvalidOperationException ex)
             {

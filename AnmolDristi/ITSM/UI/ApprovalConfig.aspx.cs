@@ -4,9 +4,13 @@
 //       every mutation handler.
 // Why: Session authentication alone must not grant approval-policy control.
 //      Configuration changes are privileged administrative operations.
+// When: 2026-12-28
+// What: QA owner section for SKU and tare weight requests. The MD request
+//       type is left out of the flags grid: its route is fixed in code.
 // ========================================================================
 
 using System;
+using System.Linq;
 using System.Web.UI;
 using System.Drawing;
 using System.Web.UI.WebControls;
@@ -34,7 +38,66 @@ namespace AnmolDristi.ITSM.UI
             {
                 BindRequestTypes();
                 BindItHeadSection();
+                BindQaOwnerSection();
             }
+        }
+
+        protected void btnSetQaOwner_Click(object sender, EventArgs e)
+        {
+            if (!HasPermission(ManagePermission))
+            {
+                RequirePermission(ManagePermission);
+                return;
+            }
+
+            ClearMessage();
+            var companyId = ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode);
+            if (companyId <= 0)
+            {
+                ShowMessage("Your user has no CompanyId, so the QA owner cannot be set.", false);
+                return;
+            }
+
+            try
+            {
+                var result = new MasterDataApprovalAdminService().SetOwner(
+                    companyId, pickQaOwner.SelectedCode, CurrentEmployeeCode);
+                if (!result.Success)
+                {
+                    ShowMessage(result.Error, false);
+                    return;
+                }
+
+                Cache.Remove(Dristi.QaOwnerCacheKey);
+                pickQaOwner.Clear();
+                ShowMessage("QA owner updated.", true);
+                BindQaOwnerSection();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("ITSM QA owner update failed." + Environment.NewLine + ex);
+                ShowMessage("The QA owner could not be updated.", false);
+            }
+        }
+
+        private void BindQaOwnerSection()
+        {
+            var service = new MasterDataApprovalAdminService();
+            var installed = service.IsInstalled();
+            pnlQaOwner.Visible = installed;
+            pnlQaOwnerNotInstalled.Visible = !installed;
+            if (!installed)
+            {
+                return;
+            }
+
+            var owners = service.ListOwners(ItsmTenantContext.ResolveCompanyId(CurrentEmployeeCode));
+            var current = owners.FirstOrDefault(o => o.IsActive);
+            lblQaOwner.Text = current == null
+                ? "Not set. SKU requests are refused until a QA owner is set."
+                : System.Web.HttpUtility.HtmlEncode(current.OwnerName + " (" + current.OwnerCode + ")");
+            gvQaOwners.DataSource = owners;
+            gvQaOwners.DataBind();
         }
 
         protected void gvRequestTypes_RowCommand(object sender, GridViewCommandEventArgs e)
@@ -120,7 +183,9 @@ namespace AnmolDristi.ITSM.UI
         private void BindRequestTypes()
         {
             var service = new ApprovalConfigurationService();
-            gvRequestTypes.DataSource = service.GetRequestTypes();
+            gvRequestTypes.DataSource = service.GetRequestTypes()
+                .Where(r => !MasterDataApprovalRules.IsMasterData(r.Code))
+                .ToList();
             gvRequestTypes.DataBind();
         }
 

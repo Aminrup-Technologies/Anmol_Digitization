@@ -390,7 +390,9 @@ namespace AnmolDristi.ITSM.BLL
             return context.TicketApprovals.AsNoTracking()
                 .Any(a => a.TicketId == ticketId
                           && a.ApproverCode == actorCode
-                          && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus);
+                          && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus)
+                || HasPendingApproval(context, ticketId, actorCode)
+                || MasterDataApprovalAccess.ActedAsDelegate(context, ticketId, actorCode);
         }
 
         private static bool IsRequesterOrAssignee(
@@ -417,10 +419,12 @@ namespace AnmolDristi.ITSM.BLL
             int ticketId,
             string actorCode)
         {
-            return context.TicketApprovals.AsNoTracking()
-                .Any(a => a.TicketId == ticketId
-                          && a.ApproverCode == actorCode
-                          && a.ApprovalStatus == "Pending");
+            // Own row, or the QA owner's row while a delegation runs (2026-12-28).
+            var companyId = context.Tickets.AsNoTracking()
+                .Where(t => t.Id == ticketId)
+                .Select(t => t.CompanyId)
+                .FirstOrDefault();
+            return MasterDataApprovalAccess.FindActionable(context, ticketId, companyId, actorCode) != null;
         }
     }
 }

@@ -318,7 +318,7 @@ VALUES
                     row => row.Id)
                 .Select(row => new ItsmNoticeApproval
                 {
-                    Level = row.ApprovalLevel,
+                    Level = MasterDataApprovalRules.DisplayLevel(row.ApprovalLevel),
                     ApproverName = Named(names, row.ApproverCode),
                     ApproverCode = row.ApproverCode,
                     Status = row.ApprovalStatus,

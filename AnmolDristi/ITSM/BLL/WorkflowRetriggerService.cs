@@ -16,6 +16,10 @@
 //       The permission (WorkflowRetriggerRules.ManagePermission) is checked
 //       by the page; this layer stays System.Web-agnostic and scopes every
 //       call to the actor's company like TicketUpdateService.
+// When: 2026-12-28
+// What: QA owner steps (Master Data requests). A pending QA owner step can be
+//       re-routed to the current QA owner even after the manager approved.
+// Why:  Otherwise a change of QA owner would leave waiting requests stuck.
 // ========================================================================
 
 using System;
@@ -87,7 +91,8 @@ namespace AnmolDristi.ITSM.BLL
                 preview.Refusal = WorkflowRetriggerRules.EligibilityRefusal(
                     status == null ? null : status.Name,
                     status != null && status.IsTerminal,
-                    approvals.Select(a => a.ApprovalStatus));
+                    approvals.Select(a => a.ApprovalStatus),
+                    approvals.Any(IsPendingOwnerStep));
 
                 var pending = approvals
                     .Where(a => WorkflowRetriggerRules.IsPending(a.ApprovalStatus))
@@ -101,6 +106,16 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 if (preview.Refusal != null)
+                {
+                    return preview;
+                }
+
+                // A granted approval still rules out a restart, not a re-route.
+                preview.RestartRefusal = WorkflowRetriggerRules.EligibilityRefusal(
+                    status == null ? null : status.Name,
+                    status != null && status.IsTerminal,
+                    approvals.Select(a => a.ApprovalStatus));
+                if (preview.RestartRefusal != null)
                 {
                     return preview;
                 }
@@ -272,6 +287,17 @@ namespace AnmolDristi.ITSM.BLL
                     var note = "An ITSM administrator restarted the approval workflow. Reason: " + reasonText;
                     for (var i = 0; i < planned.Count; i++)
                     {
+                        if (MasterDataApprovalRules.IsMasterOwnerLevel(planned[i].Key))
+                        {
+                            // Mailed on manager approval when there is a Manager step.
+                            if (!plan.SeedManagerApproval)
+                            {
+                                MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, planned[i].Value, note);
+                            }
+
+                            continue;
+                        }
+
                         ItsmNotification.EnqueueForEmployee(
                             context,
                             ticket.Id,
@@ -341,7 +367,8 @@ namespace AnmolDristi.ITSM.BLL
                     var refusal = WorkflowRetriggerRules.EligibilityRefusal(
                         currentStatus == null ? null : currentStatus.Name,
                         currentStatus != null && currentStatus.IsTerminal,
-                        approvals.Select(a => a.ApprovalStatus));
+                        approvals.Select(a => a.ApprovalStatus),
+                        approvals.Any(a => a.Id == approvalId && IsPendingOwnerStep(a)));
                     if (refusal != null)
                     {
                         return TicketUpdateResult.Fail(refusal);
@@ -353,6 +380,21 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         return TicketUpdateResult.Fail(
                             "This approval step is no longer pending. Refresh the ticket and try again.");
+                    }
+
+                    var isOwnerStep = IsPendingOwnerStep(row);
+                    if (isOwnerStep && targetCode.Length > 0)
+                    {
+                        var ownerCode = MasterDataApprovalAccess.ActiveOwnerCode(context, ticket.CompanyId.Value);
+                        if (!TicketActionPolicy.SameCode(ownerCode, targetCode))
+                        {
+                            return TicketUpdateResult.Fail(
+                                "The QA Owner step can only go to the current QA owner"
+                                + (ownerCode == null
+                                    ? ", and none is set"
+                                    : ", " + MasterDataApprovalAccess.PersonText(context, ownerCode))
+                                + ". Change the QA owner on Approval Config first, or use a delegation.");
+                        }
                     }
 
                     var targets = targetCode.Length == 0
@@ -423,15 +465,25 @@ namespace AnmolDristi.ITSM.BLL
                     }
 
                     context.SaveChanges();
-                    ItsmNotification.EnqueueForEmployee(
-                        context,
-                        ticket.Id,
-                        target.EmployeeCode,
-                        "ITSM Approval Requested: " + ticket.TicketNumber,
-                        ApprovalRequestIntro,
-                        ItsmNotificationAudience.Executor,
-                        "An ITSM administrator assigned this approval step to you. Reason: " + reasonText,
-                        ItsmNotificationEventKeys.ApprovalRequested);
+                    var note = "An ITSM administrator assigned this approval step to you. Reason: " + reasonText;
+                    if (!isOwnerStep)
+                    {
+                        ItsmNotification.EnqueueForEmployee(
+                            context,
+                            ticket.Id,
+                            target.EmployeeCode,
+                            "ITSM Approval Requested: " + ticket.TicketNumber,
+                            ApprovalRequestIntro,
+                            ItsmNotificationAudience.Executor,
+                            note,
+                            ItsmNotificationEventKeys.ApprovalRequested);
+                    }
+                    else if (!approvals.Any(a =>
+                        WorkflowRetriggerRules.IsPending(a.ApprovalStatus)
+                        && string.Equals(a.ApprovalLevel, WorkflowRetriggerRules.ManagerLevel, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, target.EmployeeCode, note);
+                    }
 
                     transaction.Commit();
                     return TicketUpdateResult.Ok();
@@ -525,7 +577,20 @@ namespace AnmolDristi.ITSM.BLL
                     plan.ItHeadCode.Trim()));
             }
 
+            if (plan.SeedMasterOwnerApproval)
+            {
+                rows.Add(new KeyValuePair<string, string>(
+                    MasterDataApprovalRules.MasterOwnerLevel,
+                    plan.MasterOwnerCode.Trim()));
+            }
+
             return rows;
+        }
+
+        private static bool IsPendingOwnerStep(TicketApproval row)
+        {
+            return WorkflowRetriggerRules.IsPending(row.ApprovalStatus)
+                && MasterDataApprovalRules.IsMasterOwnerLevel(row.ApprovalLevel);
         }
 
         private static string RestartDetail(string reason, TicketCreationPlan plan)
@@ -539,6 +604,10 @@ namespace AnmolDristi.ITSM.BLL
             else if (plan.SkipDuplicateItHead)
             {
                 detail += " | IT Head step skipped: the reporting manager is the IT Head.";
+            }
+            else if (plan.ApprovalNote != null)
+            {
+                detail += " | " + plan.ApprovalNote;
             }
 
             return detail.Length <= ResolutionAttachmentRules.AuditDetailMax
@@ -559,6 +628,11 @@ namespace AnmolDristi.ITSM.BLL
             if (plan.SkipDuplicateItHead)
             {
                 preview.Notes.Add("The reporting manager is also the IT Head, so only one approval step is seeded.");
+            }
+
+            if (plan.ApprovalNote != null)
+            {
+                preview.Notes.Add(plan.ApprovalNote);
             }
 
             for (var i = 0; i < preview.Planned.Count; i++)

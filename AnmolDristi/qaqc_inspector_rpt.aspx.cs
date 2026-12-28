@@ -594,8 +594,8 @@ namespace AnmolDristi.qaqc
 
             if (!recordsBound)
             {
-                DatabaseHelper.BindWithDefaultNoRecords(DDL_PlantLine);
-                ShowErrorNotification("An error occurred while loading SKUs!");
+                DatabaseHelper.BindWithDefaultNoRecords(DDL_BrandSKU);
+                ShowErrorNotification("No SKU is set up for this brand. Use the request link below the SKU list.");
             }
         }
 

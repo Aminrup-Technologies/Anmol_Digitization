@@ -1,4 +1,5 @@
 ﻿<%@ Page Title="QC | Pre-Dispatch Clearance Report Form" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="qaqc_pre_dispatch_QI_Report.aspx.cs" Inherits="AnmolDristi.qaqc_pre_dispatch_QI_Report" %>
+<%@ Register Src="~/Controls/SkuRequestPopup.ascx" TagPrefix="uc" TagName="SkuRequestPopup" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
 
@@ -393,6 +394,7 @@
                                     <div class="input-group-sm">
                                         <asp:DropDownList ID="DDL_BrandSKU" runat="server" CssClass="form-control form-control-sm rounded"></asp:DropDownList>
                                     </div>
+                                    <uc:SkuRequestPopup ID="skuRequest" runat="server" />
                                 </div>
                             </div>
 

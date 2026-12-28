@@ -8,6 +8,7 @@ using System.Web.UI;
 using System.Web.UI.WebControls;
 using System.Configuration;
 using AnmolDristi.DAL;
+using AnmolDristi.ITSM.BLL;
 using static AnmolDristi.DAL.ShiftManager;
 
 namespace AnmolDristi
@@ -242,36 +243,40 @@ namespace AnmolDristi
 
         private void LoadSKUMetadata(string skuId)
         {
+            decimal standardWeight, tareWeight;
+            ReadSkuWeights(skuId, out standardWeight, out tareWeight);
+
+            // Always set, so nothing is left over from the SKU selected before.
+            // The hidden fields only feed the browser preview; saving reads the master again.
+            hdnStdWeight.Value = standardWeight.ToString("0.00");
+            lblStandardWeightDisplay.Text = standardWeight.ToString("0.00");
+            hdnTareWeight.Value = tareWeight.ToString("0.00");
+            lblTareDisplay.Text = tareWeight.ToString("0.00");
+
+            // A missing tare weight is requested through ITSM (SkuRequestPopup).
+            pnlTareMissing.Visible = tareWeight == 0;
+        }
+
+        /// <summary>
+        /// 2026-12-28: standard and tare weight from the SKU master, the only source used when saving.
+        /// Missing or non-numeric values are 0.
+        /// </summary>
+        private void ReadSkuWeights(string skuId, out decimal standardWeight, out decimal tareWeight)
+        {
             using (SqlConnection con = new SqlConnection(connectionString))
-            using (SqlCommand cmd = new SqlCommand("SELECT SKU_name, ISNULL(SKU_details1, '0') AS TareWeight FROM MST_Brand_SKU WHERE SKUId = @SKUId", con))
+            using (SqlCommand cmd = new SqlCommand("SELECT SKU_name, SKU_details1 FROM MST_Brand_SKU WHERE SKUId = @SKUId", con))
             {
                 cmd.Parameters.Add("@SKUId", SqlDbType.VarChar, 50).Value = skuId;
                 con.Open();
                 using (SqlDataReader dr = cmd.ExecuteReader())
                 {
-                    if (dr.Read())
+                    if (!dr.Read())
                     {
-                        decimal standardWeight, tareWeight;
-
-                        if (decimal.TryParse(dr["SKU_name"].ToString(), out standardWeight))
-                        {
-                            hdnStdWeight.Value = standardWeight.ToString("0.00");
-                            lblStandardWeightDisplay.Text = standardWeight.ToString("0.00");
-                        }
-
-                        if (decimal.TryParse(dr["TareWeight"].ToString(), out tareWeight))
-                        {
-                            hdnTareWeight.Value = tareWeight.ToString("0.00");
-                            hdnOldTareWeight.Value = tareWeight.ToString("0.00"); // NEW: Track the old weight for the log
-                            lblTareDisplay.Text = tareWeight.ToString("0.00");
-
-                            // Trigger the popup if the value is 0
-                            if (tareWeight == 0)
-                            {
-                                ScriptManager.RegisterStartupScript(this, this.GetType(), "ShowTareModal", "setTimeout(function() { showTareWeightModal(); }, 200);", true);
-                            }
-                        }
+                        throw new InvalidOperationException("The selected SKU was not found in the SKU master. Please select it again.");
                     }
+
+                    decimal.TryParse(dr["SKU_name"].ToString(), out standardWeight);
+                    tareWeight = SkuRequestRules.ReadMasterWeight(dr["SKU_details1"].ToString());
                 }
             }
         }
@@ -334,8 +339,12 @@ namespace AnmolDristi
                     return;
                 }
 
-                CalculateSummary(packetDetails);
-                InsertPacketWeight(packetDetails);
+                // Read from the master, not from the page's hidden fields.
+                decimal stdWeight, tareWeight;
+                ReadSkuWeights(DDL_BrandSKU.SelectedValue, out stdWeight, out tareWeight);
+
+                CalculateSummary(packetDetails, stdWeight, tareWeight);
+                InsertPacketWeight(packetDetails, stdWeight, tareWeight);
 
                 pnlPacketEntry.Visible = false;
                 divMetadata.Visible = false;
@@ -430,15 +439,10 @@ namespace AnmolDristi
             }
         }
 
-        private void InsertPacketWeight(DataTable packetDetails)
+        private void InsertPacketWeight(DataTable packetDetails, decimal stdWeight, decimal tareWeight)
         {
             // 1. Calculate the values needed for the database
             var weights = packetDetails.AsEnumerable().Select(r => r.Field<decimal>("PacketWeight")).ToList();
-
-            decimal stdWeight = 0;
-            decimal tareWeight = 0;
-            decimal.TryParse(hdnStdWeight.Value, out stdWeight);
-            decimal.TryParse(hdnTareWeight.Value, out tareWeight);
 
             // Gross Calculations
             decimal grossMin = weights.Min();
@@ -531,15 +535,10 @@ namespace AnmolDristi
             lblGiveAway.Text = giveAwayPercent.ToString("0.00") + " %";
         }
 
-        private void CalculateSummary(DataTable packetDetails)
+        private void CalculateSummary(DataTable packetDetails, decimal stdWeight, decimal tareWeight)
         {
             var weights = packetDetails.AsEnumerable().Select(r => r.Field<decimal>("PacketWeight")).ToList();
-            if (weights.Count == 0) return;
-
-            decimal stdWeight, tareWeight;
-            if (!decimal.TryParse(hdnStdWeight.Value, out stdWeight) || stdWeight <= 0) return;
-
-            decimal.TryParse(hdnTareWeight.Value, out tareWeight);
+            if (weights.Count == 0 || stdWeight <= 0) return;
 
             decimal grossMin = weights.Min();
             decimal grossMax = weights.Max();
@@ -577,44 +576,6 @@ namespace AnmolDristi
                 lblGiveAway.Text = giveAwayPercent.ToString("0.00") + " %";
                 lblGiveAway.ForeColor = System.Drawing.Color.Black;
                 lblNetAvgDisplay.ForeColor = System.Drawing.Color.Green;
-            }
-        }
-
-        protected void btnApplyTare_Click(object sender, EventArgs e)
-        {
-            decimal oldWeight = 0;
-            decimal.TryParse(hdnOldTareWeight.Value, out oldWeight);
-
-            decimal newWeight = 0;
-            if (decimal.TryParse(txtModalTareWeight.Text, out newWeight))
-            {
-                // 1. Update the Database and Log the Revision
-                UpdateTareWeightInDatabase(DDL_BrandSKU.SelectedValue, oldWeight, newWeight);
-
-                // 2. Update the UI and Hidden Fields with the new confirmed weight
-                hdnTareWeight.Value = newWeight.ToString("0.00");
-                hdnOldTareWeight.Value = newWeight.ToString("0.00"); // Reset old to new for future edits
-                lblTareDisplay.Text = newWeight.ToString("0.00");
-
-                // 3. Clear the textbox, hide the modal, and recalculate the Net preview
-                txtModalTareWeight.Text = "";
-                ScriptManager.RegisterStartupScript(this, this.GetType(), "HideTareModal", "$('#tareWeightModal').modal('hide'); recalculatePreview();", true);
-            }
-        }
-
-        private void UpdateTareWeightInDatabase(string skuId, decimal oldWeight, decimal newWeight)
-        {
-            using (SqlConnection con = new SqlConnection(connectionString))
-            using (SqlCommand cmd = new SqlCommand("dbo.UpdateTareWeightAndLog", con))
-            {
-                cmd.CommandType = CommandType.StoredProcedure;
-                cmd.Parameters.AddWithValue("@SKUId", skuId);
-                cmd.Parameters.AddWithValue("@OldWeight", oldWeight);
-                cmd.Parameters.AddWithValue("@NewWeight", newWeight);
-                cmd.Parameters.AddWithValue("@UserId", CurrentUserId);
-
-                con.Open();
-                cmd.ExecuteNonQuery();
             }
         }
     }

@@ -1,4 +1,5 @@
 ﻿<%@ Page Title="AIL | QAQC-Add Packet Weight Report" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="qaqc_packet_weight.aspx.cs" Inherits="AnmolDristi.qaqc_packet_weight" %>
+<%@ Register Src="~/Controls/SkuRequestPopup.ascx" TagPrefix="uc" TagName="SkuRequestPopup" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
     <style>
@@ -132,62 +133,6 @@
             document.getElementById('<%= lblGiveAway.ClientID %>').innerText = "-";
         }
 
-        function showTareWeightModal() {
-            // Open the Bootstrap modal
-            $('#tareWeightModal').modal('show');
-            // Clear previous inputs/errors
-            document.getElementById('txtModalTareWeight').value = '';
-            document.getElementById('tareError').style.display = 'none';
-        }
-
-        function applyTareWeight() {
-            const val = document.getElementById('txtModalTareWeight').value.trim();
-            const num = parseFloat(val);
-
-            // Validate input
-            if (isNaN(num) || num <= 0) {
-                document.getElementById('tareError').style.display = 'block';
-                return;
-            }
-
-            // 1. Update the hidden field so the server gets the value on submit
-            document.getElementById('<%= hdnTareWeight.ClientID %>').value = num.toFixed(2);
-
-            // 2. Update the visual label in the System Calculations area
-            document.getElementById('<%= lblTareDisplay.ClientID %>').innerText = num.toFixed(2);
-
-            // 3. Hide the modal
-            $('#tareWeightModal').modal('hide');
-
-            // 4. Recalculate the preview in case they already typed some packet weights
-            recalculatePreview();
-        }
-
-        function validateTareInput() {
-            const val = document.getElementById('<%= txtModalTareWeight.ClientID %>').value.trim();
-            const num = parseFloat(val);
-    
-            if (isNaN(num) || num <= 0) {
-                document.getElementById('tareError').style.display = 'block';
-                return false; // Stop the postback to the server
-            }
-            document.getElementById('tareError').style.display = 'none';
-            return true; // Allow the postback to the server
-        }
-
-        function skipTareWeight() {
-            // 1. Explicitly set the hidden field to 0
-            document.getElementById('<%= hdnTareWeight.ClientID %>').value = "0.00";
-
-            // 2. Update the visual label in the System Calculations area
-            document.getElementById('<%= lblTareDisplay.ClientID %>').innerText = "0.00";
-
-            // 3. Hide the modal
-            $('#tareWeightModal').modal('hide');
-
-            // 4. Recalculate the preview using the 0 value
-            recalculatePreview();
-        }
     </script>
 
     <div class="right_col" role="main">
@@ -260,6 +205,7 @@
                                         <div class="input-group-sm">
                                             <asp:DropDownList ID="DDL_BrandSKU" runat="server" CssClass="form-control form-control-sm rounded" AutoPostBack="true" OnSelectedIndexChanged="DDL_BrandSKU_SelectedIndexChanged"></asp:DropDownList>
                                         </div>
+                                        <uc:SkuRequestPopup ID="skuRequest" runat="server" />
                                     </div>
                                 </div>
                             </div>
@@ -280,6 +226,13 @@
                                     <b style="color: #555;">Shift:</b><br />
                                     <asp:Label ID="lblShift" runat="server" Font-Bold="true" />
                                 </div>
+                                <asp:Panel ID="pnlTareMissing" runat="server" Visible="false" CssClass="col-md-12">
+                                    <div class="alert alert-warning" style="margin: 10px 0 0 0; padding: 10px;">
+                                        <i class="fa fa-balance-scale" aria-hidden="true"></i>
+                                        No packet tare weight is set for this SKU, so net weight will equal gross weight.
+                                        <a href="#" class="alert-link" data-sku-request="TareCorrection">Request the tare weight</a>
+                                    </div>
+                                </asp:Panel>
                             </div>
                         </div>
                     </div>
@@ -371,11 +324,9 @@
                                         <strong>Gross Avg (g):</strong><br />
                                         <asp:Label ID="lblAverage" runat="server" Text="-" />
                                     </div>
-                                    <asp:HiddenField ID="hdnOldTareWeight" runat="server" />
-
                                     <div class="col-md-2 col-sm-4">
                                         <strong>Tare Wgt (g):</strong>
-                                        <a href="javascript:void(0);" onclick="showTareWeightModal();" title="Revise Tare Weight" style="margin-left: 5px;">
+                                        <a href="#" data-sku-request="TareCorrection" title="Request a tare weight change" aria-label="Request a tare weight change" style="margin-left: 5px;">
                                             <i class="fa fa-pencil-square-o text-primary"></i>
                                         </a>
                                         <br />
@@ -419,31 +370,4 @@
         </div>
     </div>
 
-    <div id="tareWeightModal" class="modal fade" role="dialog" data-backdrop="static" data-keyboard="false">
-        <div class="modal-dialog modal-sm" style="margin-top: 15vh;">
-            <div class="modal-content" style="border-top: 4px solid #E74C3C;">
-                <div class="modal-header">
-                    <h4 class="modal-title" style="color: #2A3F54; font-weight: bold;">
-                        <i class="fa fa-balance-scale" style="color: #337ab7;"></i>Tare Weight Setup
-                    </h4>
-                </div>
-                <div class="modal-body">
-                    <div class="form-group">
-                        <label>Please enter the correct Tare Weight (g) for this SKU:</label>
-                        <asp:TextBox ID="txtModalTareWeight" runat="server" CssClass="form-control" placeholder="e.g. 2.50" onkeypress="return allowNumericOnly(event)"></asp:TextBox>
-                        <span id="tareError" class="text-danger" style="display: none; margin-top: 5px; font-size: 12px;">Please enter a valid weight greater than 0.</span>
-                    </div>
-                </div>
-                <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid #e5e5e5; padding: 10px;">
-                    <div style="font-size: 11px; color: #E74C3C; text-align: left; line-height: 1.2; max-width: 55%;">
-                        <strong>Note:</strong> Revisions are logged in the system for audit purposes.
-                    </div>
-                    <div style="white-space: nowrap;">
-                        <button type="button" class="btn btn-default btn-sm" onclick="skipTareWeight()">Skip/Close</button>
-                        <asp:Button ID="btnApplyTare" runat="server" Text="Save Change" CssClass="btn btn-primary btn-sm" OnClientClick="return validateTareInput();" OnClick="btnApplyTare_Click" />
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
 </asp:Content>

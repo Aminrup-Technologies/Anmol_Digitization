@@ -372,13 +372,10 @@ namespace AnmolDristi.ITSM.BLL
                     return null;
                 }
 
-                var pendingLevel = context.TicketApprovals
-                    .AsNoTracking()
-                    .Where(a => a.TicketId == ticketId
-                                && a.ApproverCode == actorCode
-                                && a.ApprovalStatus == "Pending")
-                    .Select(a => a.ApprovalLevel)
-                    .FirstOrDefault();
+                // 2026-12-28: also the QA owner's row while a delegation runs.
+                var actionable = MasterDataApprovalAccess.FindActionable(
+                    context, ticketId, dto.CompanyId, actorCode);
+                var pendingLevel = actionable == null ? null : actionable.Row.ApprovalLevel;
                 var managerStillPending = context.TicketApprovals
                     .AsNoTracking()
                     .Any(a => a.TicketId == ticketId
@@ -389,8 +386,7 @@ namespace AnmolDristi.ITSM.BLL
                     && !actorIsRequester
                     && dto.StatusName == "Pending Approval";
                 dto.CanApprove = dto.CanReject
-                    && !(string.Equals(pendingLevel, "ITHead", StringComparison.OrdinalIgnoreCase)
-                         && managerStillPending);
+                    && ApprovalPendingSelectionRules.CanApproveSelectedLevel(pendingLevel, managerStillPending);
                 dto.CanProcess = ItsmTicketAccess.CanProcessTicket(actorCode, dto.AssigneeCode)
                     && !dto.IsTerminal
                     && dto.StatusName != "Pending Approval";
@@ -446,7 +442,9 @@ namespace AnmolDristi.ITSM.BLL
                     .AsNoTracking()
                     .Any(a => a.TicketId == ticketId
                               && a.ApproverCode == actorCode
-                              && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus);
+                              && a.ApprovalStatus != WorkflowRetriggerRules.SupersededStatus)
+                    || actionable != null
+                    || MasterDataApprovalAccess.ActedAsDelegate(context, ticketId, actorCode);
                 var willAct = isMappedAgent || isActiveGroupMember;
                 var seesInternalNotes = !actorIsRequester
                     && (isAssignee || isApprover || willAct);
@@ -487,6 +485,7 @@ namespace AnmolDristi.ITSM.BLL
                         CreatedOn = a.CreatedOn
                     })
                     .ToList();
+                MarkDelegatedApproval(context, ticketId, approvalRows);
                 dto.Approvals = ApprovalHistoryDisplay.Order(
                     approvalRows,
                     a => a.ApprovalLevel,
@@ -693,6 +692,35 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return visible;
+        }
+
+        /// <summary>
+        /// The approval row keeps the QA owner as approver. When a delegate
+        /// decided it, the card names both people.
+        /// </summary>
+        private static void MarkDelegatedApproval(
+            ItsmDbContext context, int ticketId, List<TicketApprovalDto> rows)
+        {
+            if (!rows.Any(r => MasterDataApprovalRules.IsMasterOwnerLevel(r.ApprovalLevel)))
+            {
+                return;
+            }
+
+            var request = SkuRequestService.Find(context, ticketId);
+            if (request == null || string.IsNullOrWhiteSpace(request.OnBehalfOfCode))
+            {
+                return;
+            }
+
+            var row = rows.FirstOrDefault(r =>
+                MasterDataApprovalRules.IsMasterOwnerLevel(r.ApprovalLevel)
+                && TicketActionPolicy.SameCode(r.ApproverCode, request.OnBehalfOfCode)
+                && string.Equals(r.ApprovalStatus, request.FinalAction, StringComparison.OrdinalIgnoreCase));
+            if (row != null)
+            {
+                row.ApproverName = MasterDataApprovalAccess.PersonText(context, request.FinalActionByCode)
+                    + " on behalf of " + row.ApproverName;
+            }
         }
 
         private static void ApplyResolutionFlags(TicketDetailDto dto)

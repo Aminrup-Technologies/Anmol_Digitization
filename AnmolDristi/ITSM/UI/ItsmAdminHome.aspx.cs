@@ -171,6 +171,10 @@ namespace AnmolDristi.ITSM.UI
                         ? s.ItHeadApproverCode
                         : s.ItHeadApproverName + " (" + s.ItHeadApproverCode + ")"))),
                 ApprovalManage));
+            approvals.Add(Tile("QA Owner (SKU Requests)", "fa-user-circle", "~/ITSM/UI/ApprovalConfig.aspx#itsm-qa-owner",
+                null, ApprovalManage));
+            approvals.Add(Tile("QA Owner Delegation", "fa-exchange", "~/ITSM/UI/ApprovalDelegation.aspx",
+                null, ApprovalManage));
             sections.Add(approvals);
 
             var notifications = new AdminSection(6, "Notifications", "fa-envelope",

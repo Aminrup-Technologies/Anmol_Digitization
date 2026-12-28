@@ -53,6 +53,10 @@ namespace AnmolDristi.ITSM.BLL
     ///       dispatch routes with it. BranchId stays the home branch.
     /// Why: Branch routing layer (docs/itsm_branch_routing_layer_design.md §3.1).
     ///      With no enrolled branch the value is null and routing is unchanged.
+    /// When: 2026-12-28
+    /// What: CreateMasterDataTicket raises MD tickets through the same code and
+    ///       saves the SKU request details in the same transaction.
+    /// Why: SKU and tare weight requests from the QA forms.
     /// </summary>
     public class TicketService
     {
@@ -89,6 +93,53 @@ namespace AnmolDristi.ITSM.BLL
             Action<string> onStageBegin = null,
             Action<string, long> onStageEnd = null,
             int? serviceBranchId = null)
+        {
+            return CreateTicketCore(
+                requesterCode, requestTypeId, title, description, categoryId, subCategoryId, itemId,
+                impactId, urgencyId, onStageBegin, onStageEnd, serviceBranchId, null);
+        }
+
+        /// <summary>
+        /// Raises a Master Data ticket. <paramref name="saveDetails"/> runs in
+        /// the ticket transaction once the ticket has its Id; an exception
+        /// from it rolls the ticket back.
+        /// </summary>
+        internal int CreateMasterDataTicket(
+            string requesterCode,
+            int requestTypeId,
+            string title,
+            string description,
+            int categoryId,
+            int subCategoryId,
+            int impactId,
+            int urgencyId,
+            int? serviceBranchId,
+            Action<ItsmDbContext, Ticket> saveDetails)
+        {
+            if (saveDetails == null)
+            {
+                throw new ArgumentNullException("saveDetails");
+            }
+
+            return CreateTicketCore(
+                requesterCode, requestTypeId, title, description, categoryId, subCategoryId, null,
+                impactId, urgencyId, null, null, serviceBranchId, saveDetails);
+        }
+
+        private int CreateTicketCore(
+            string requesterCode,
+            int requestTypeId,
+            string title,
+            string description,
+            int categoryId,
+            int subCategoryId,
+            int? itemId,
+            int impactId,
+            int urgencyId,
+            Action<string> onStageBegin,
+            Action<string, long> onStageEnd,
+            int? serviceBranchId,
+            Action<ItsmDbContext, Ticket> saveDetails)
         {
             if (string.IsNullOrWhiteSpace(requesterCode))
             {
@@ -132,7 +183,7 @@ namespace AnmolDristi.ITSM.BLL
                         // ── Request type / priority / SLA / dispatch ──────────
                         OnBegin(onStageBegin, "Priority/SLA/dispatch");
                         TicketCreationPlanner.PlanRequestType(
-                            context, plan, requestTypeId, categoryId, subCategoryId, itemId);
+                            context, plan, requestTypeId, categoryId, subCategoryId, itemId, saveDetails != null);
                         ThrowIfBlocked(plan);
                         var requestType = plan.RequestType;
 
@@ -208,6 +259,10 @@ namespace AnmolDristi.ITSM.BLL
                         OnBegin(onStageBegin, "Ticket persist (SaveChanges)");
                         context.SaveChanges();
                         OnEnd(onStageEnd, "Ticket persist (SaveChanges)");
+                        if (saveDetails != null)
+                        {
+                            saveDetails(context, ticket);
+                        }
 
                         // ── Audit log ────────────────────────────────────────
                         var createDetail = ticket.TicketNumber;
@@ -221,6 +276,10 @@ namespace AnmolDristi.ITSM.BLL
                             createDetail = ticket.TicketNumber
                                 + "; Manager row omitted because the reporting manager is not an active employee of the requester company.";
                         }
+                        else if (plan.ApprovalNote != null)
+                        {
+                            createDetail = ticket.TicketNumber + "; " + plan.ApprovalNote;
+                        }
 
                         context.TicketAuditLogs.Add(new TicketAuditLog
                         {
@@ -228,7 +287,7 @@ namespace AnmolDristi.ITSM.BLL
                             CompanyId = ticket.CompanyId.Value,
                             ActionType = "Created",
                             OldValue = null,
-                            NewValue = (seedManagerApproval || seedItHeadApproval)
+                            NewValue = (seedManagerApproval || seedItHeadApproval || plan.SeedMasterOwnerApproval)
                                 ? "Pending Approval" : "New",
                             Detail = createDetail,
                             ActorCode = requester.EmployeeCode,
@@ -302,6 +361,27 @@ namespace AnmolDristi.ITSM.BLL
                                 ItsmNotificationAudience.Executor,
                                 ItsmNotificationEventKeys.ApprovalRequested);
                             OnEnd(onStageEnd, "IT Head approval");
+                        }
+
+                        // ── QA owner approval row (MD) ───────────────────────
+                        // The owner is mailed when their turn comes: now when
+                        // there is no Manager step, else on manager approval.
+                        if (plan.SeedMasterOwnerApproval)
+                        {
+                            context.TicketApprovals.Add(new TicketApproval
+                            {
+                                TicketId = ticket.Id,
+                                ApprovalLevel = MasterDataApprovalRules.MasterOwnerLevel,
+                                ApproverCode = plan.MasterOwnerCode,
+                                ApprovalStatus = "Pending",
+                                CreatedOn = createdOn
+                            });
+                            context.SaveChanges();
+                            if (!seedManagerApproval)
+                            {
+                                MasterDataApprovalAccess.NotifyOwnerStep(
+                                    context, ticket, plan.MasterOwnerCode, plan.ApprovalNote);
+                            }
                         }
 
                         // ── R7 SLA clocks (Response + Resolution) ────────────

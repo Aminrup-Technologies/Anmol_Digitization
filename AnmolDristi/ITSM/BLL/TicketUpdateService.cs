@@ -1088,16 +1088,17 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Ticket is not awaiting approval.");
                     }
 
-                    var approval = context.TicketApprovals.FirstOrDefault(a =>
-                        a.TicketId == ticketId
-                        && a.ApproverCode == approverCode
-                        && a.ApprovalStatus == "Pending");
-                    if (approval == null)
+                    // 2026-12-28: the approver's own row, or the QA owner's row
+                    // while a delegation to this employee runs.
+                    var actionable = MasterDataApprovalAccess.FindActionable(
+                        context, ticketId, ticket.CompanyId, approverCode);
+                    if (actionable == null)
                     {
                         return TicketUpdateResult.Fail(
                             "No pending approval found for this approver on this ticket.");
                     }
 
+                    var approval = actionable.Row;
                     if (string.Equals(approval.ApprovalLevel, "ITHead", StringComparison.OrdinalIgnoreCase)
                         && context.TicketApprovals.Any(a =>
                             a.TicketId == ticketId
@@ -1106,6 +1107,28 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         return TicketUpdateResult.Fail(
                             "Manager approval must be completed before IT Head can approve.");
+                    }
+
+                    if (MasterDataApprovalRules.IsMasterOwnerLevel(approval.ApprovalLevel)
+                        && context.TicketApprovals.Any(a =>
+                            a.TicketId == ticketId
+                            && a.ApprovalLevel == "Manager"
+                            && a.ApprovalStatus == "Pending"))
+                    {
+                        return TicketUpdateResult.Fail(
+                            "Manager approval must be completed before the QA owner can approve.");
+                    }
+
+                    var requestTypeCode = context.RequestTypes.AsNoTracking()
+                        .Where(r => r.Id == ticket.RequestTypeId)
+                        .Select(r => r.Code)
+                        .FirstOrDefault();
+                    var isMasterData = MasterDataApprovalRules.IsMasterData(requestTypeCode);
+                    var skuRequest = isMasterData ? SkuRequestService.Find(context, ticketId) : null;
+                    if (isMasterData && skuRequest == null)
+                    {
+                        return TicketUpdateResult.Fail(
+                            "The SKU request details of this ticket were not found. The approval was not saved.");
                     }
 
                     var now = DateTime.Now;
@@ -1119,6 +1142,7 @@ namespace AnmolDristi.ITSM.BLL
                         && a.ApprovalStatus == "Pending");
 
                     string appliedStatusName = null;
+                    string masterChange = null;
                     var previousStatusName = currentStatus.Name;
 
                     // Final approval only: assigned → In Progress; unassigned → New.
@@ -1126,8 +1150,12 @@ namespace AnmolDristi.ITSM.BLL
                     // Partial approval leaves status at Pending Approval (no StatusChange).
                     if (FinalApprovalStatusRules.ShouldApplyFinalLifecycleStatus(stillPending))
                     {
-                        var targetStatusName = FinalApprovalStatusRules
-                            .ResolvePostApprovalStatusName(ticket.AssigneeCode);
+                        // Master Data: the change is made here, so nothing is left
+                        // to work on and the ticket is Resolved.
+                        var targetStatusName = isMasterData
+                            ? "Resolved"
+                            : FinalApprovalStatusRules
+                                .ResolvePostApprovalStatusName(ticket.AssigneeCode);
                         var targetStatus = context.TicketStatuses
                             .FirstOrDefault(s => s.Name == targetStatusName && s.IsActive);
                         if (targetStatus == null)
@@ -1144,18 +1172,70 @@ namespace AnmolDristi.ITSM.BLL
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = approverCode;
 
+                    if (isMasterData && appliedStatusName != null)
+                    {
+                        skuRequest.FinalAction = SkuRequestRules.FinalApproved;
+                        skuRequest.FinalActionByCode = approverCode;
+                        skuRequest.OnBehalfOfCode = actionable.OnBehalfOfCode;
+                        skuRequest.FinalActionOn = now;
+
+                        // Saved first: the procedure reads the approval rows. From
+                        // here on every failure must roll back.
+                        context.SaveChanges();
+                        var applyError = SkuRequestService.Apply(
+                            context, skuRequest, approverCode, out masterChange);
+                        if (applyError != null)
+                        {
+                            RollbackPreservingOriginal(transaction);
+                            return TicketUpdateResult.Fail(applyError);
+                        }
+
+                        ticket.ResolutionText = masterChange;
+                        ticket.ResolvedOn = now;
+                    }
+
                     var auditError = AddAudit(
                         context,
                         ticket,
                         "Approval",
                         "Pending",
                         stillPending ? "Approved (partial)" : "Approved",
-                        comments,
+                        ApprovalDetail(context, "Approved", approverCode, actionable.OnBehalfOfCode, comments),
                         approverCode,
                         now);
+                    if (auditError == null && masterChange != null)
+                    {
+                        auditError = AddAudit(
+                            context,
+                            ticket,
+                            SkuRequestRules.AppliedAuditAction,
+                            skuRequest.OldTareWeight.HasValue
+                                ? SkuRequestRules.Grams(skuRequest.OldTareWeight)
+                                : null,
+                            SkuRequestRules.Grams(skuRequest.NewTareWeight),
+                            masterChange,
+                            approverCode,
+                            now);
+                    }
+
                     if (auditError != null)
                     {
+                        RollbackPreservingOriginal(transaction);
                         return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    if (stillPending)
+                    {
+                        // The QA owner is mailed when their turn comes.
+                        var ownerStep = context.TicketApprovals.FirstOrDefault(a =>
+                            a.TicketId == ticketId
+                            && a.Id != approval.Id
+                            && a.ApprovalLevel == MasterDataApprovalRules.MasterOwnerLevel
+                            && a.ApprovalStatus == "Pending");
+                        if (ownerStep != null)
+                        {
+                            MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, ownerStep.ApproverCode, null);
+                        }
                     }
 
                     if (appliedStatusName != null)
@@ -1168,11 +1248,12 @@ namespace AnmolDristi.ITSM.BLL
                             "StatusChange",
                             previousStatusName,
                             appliedStatusName,
-                            comments,
+                            masterChange ?? comments,
                             approverCode,
                             now);
                         if (statusAuditError != null)
                         {
+                            RollbackPreservingOriginal(transaction);
                             return TicketUpdateResult.Fail(statusAuditError);
                         }
 
@@ -1183,17 +1264,37 @@ namespace AnmolDristi.ITSM.BLL
                         // paused clock with stale dues.
                         try
                         {
-                            new SlaClockService().OnApprovalCompleted(
-                                context,
-                                ticket,
-                                previousStatusName,
-                                appliedStatusName,
-                                now);
+                            var sla = new SlaClockService();
+                            if (isMasterData)
+                            {
+                                // The approval is also the response and the
+                                // resolution. OnStatusChanged stops Response on In
+                                // Progress and Resolution on Resolved.
+                                sla.OnStatusChanged(
+                                    context, ticket, previousStatusName, "In Progress", approverCode, now);
+                                sla.OnStatusChanged(
+                                    context, ticket, "In Progress", appliedStatusName, approverCode, now);
+                            }
+                            else
+                            {
+                                sla.OnApprovalCompleted(
+                                    context,
+                                    ticket,
+                                    previousStatusName,
+                                    appliedStatusName,
+                                    now);
+                            }
                         }
                         catch (InvalidOperationException ex)
                         {
                             RollbackPreservingOriginal(transaction);
                             return TicketUpdateResult.Fail(ex.Message);
+                        }
+
+                        if (isMasterData)
+                        {
+                            NotifyStatus(context, ticket, previousStatusName, appliedStatusName, null);
+                            return Commit(context, transaction);
                         }
 
                         ItsmNotification.EnqueueForEmployee(
@@ -1275,15 +1376,15 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail("Ticket is not awaiting approval.");
                     }
 
-                    var approval = context.TicketApprovals.FirstOrDefault(a =>
-                        a.TicketId == ticketId
-                        && a.ApproverCode == approverCode
-                        && a.ApprovalStatus == "Pending");
-                    if (approval == null)
+                    var actionable = MasterDataApprovalAccess.FindActionable(
+                        context, ticketId, ticket.CompanyId, approverCode);
+                    if (actionable == null)
                     {
                         return TicketUpdateResult.Fail(
                             "No pending approval found for this approver on this ticket.");
                     }
+
+                    var approval = actionable.Row;
 
                     // Resolve the terminal lifecycle status before mutating
                     // approval rows so a missing Rejected/Cancelled catalog
@@ -1327,6 +1428,15 @@ namespace AnmolDristi.ITSM.BLL
                             "Closed because the ticket was rejected at another approval level.";
                     }
 
+                    var skuRequest = SkuRequestService.Find(context, ticketId);
+                    if (skuRequest != null)
+                    {
+                        skuRequest.FinalAction = SkuRequestRules.FinalRejected;
+                        skuRequest.FinalActionByCode = approverCode;
+                        skuRequest.OnBehalfOfCode = actionable.OnBehalfOfCode;
+                        skuRequest.FinalActionOn = now;
+                    }
+
                     ticket.StatusId = rejectedStatus.Id;
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = approverCode;
@@ -1337,7 +1447,7 @@ namespace AnmolDristi.ITSM.BLL
                         "Rejection",
                         "Pending Approval",
                         rejectedStatus.Name,
-                        rejectionReason,
+                        ApprovalDetail(context, "Rejected", approverCode, actionable.OnBehalfOfCode, rejectionReason),
                         approverCode,
                         now);
                     if (auditError != null)
@@ -1828,6 +1938,19 @@ namespace AnmolDristi.ITSM.BLL
                 detail,
                 actorCode,
                 actionedOn);
+        }
+
+        /// <summary>The comment, or who acted for whom followed by the comment.</summary>
+        private static string ApprovalDetail(
+            ItsmDbContext context, string verb, string actorCode, string onBehalfOfCode, string comments)
+        {
+            return onBehalfOfCode == null
+                ? comments
+                : MasterDataApprovalRules.OnBehalfDetail(
+                    verb,
+                    MasterDataApprovalAccess.PersonText(context, actorCode),
+                    MasterDataApprovalAccess.PersonText(context, onBehalfOfCode),
+                    comments);
         }
 
         private static TicketUpdateResult Commit(

@@ -445,10 +445,9 @@ namespace AnmolDristi.ITSM.BLL
                 };
             }
 
-            return context.TicketApprovals
+            // 2026-12-28: also QA owner rows delegated to this employee today.
+            return MasterDataApprovalAccess.PendingRowsFor(context, approverCode, companyId)
                 .AsNoTracking()
-                .Where(a => a.ApproverCode == approverCode
-                            && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
                 .Join(
                     BuildQueueQuery(context, approvalFilter, companyId),
                     approval => approval.TicketId,
@@ -497,10 +496,8 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return context.TicketApprovals
+                return MasterDataApprovalAccess.PendingRowsFor(context, approverCode, companyId)
                     .AsNoTracking()
-                    .Where(a => a.ApproverCode == approverCode
-                                && a.ApprovalStatus == ApprovalQueueVisibilityRules.PendingStatus)
                     .Join(
                         context.Tickets.AsNoTracking()
                             .Where(t => t.CompanyId == companyId),

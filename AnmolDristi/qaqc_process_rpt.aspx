@@ -1,4 +1,5 @@
 ﻿<%@ Page Title="AIL | QaQc - Process Checking Format" Language="C#" MasterPageFile="~/Dristi.Master" AutoEventWireup="true" CodeBehind="qaqc_process_rpt.aspx.cs" Inherits="AnmolDristi.qaqc_ProcessChecking_rpt" %>
+<%@ Register Src="~/Controls/SkuRequestPopup.ascx" TagPrefix="uc" TagName="SkuRequestPopup" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
 
@@ -1514,6 +1515,7 @@
                                                                     <div class="input-group-sm">
                                                                         <asp:DropDownList ID="DDL_BrandSKU" runat="server" CssClass="form-control form-control-sm rounded"></asp:DropDownList>
                                                                     </div>
+                                                                    <uc:SkuRequestPopup ID="skuRequest" runat="server" />
                                                                 </div>
                                                             </div>
 

@@ -100,5 +100,40 @@ namespace AnmolDristi.ITSM.UI {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.GridView gvItHeadHistory;
+
+        /// <summary>
+        /// pnlQaOwnerNotInstalled control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Panel pnlQaOwnerNotInstalled;
+
+        /// <summary>
+        /// pnlQaOwner control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Panel pnlQaOwner;
+
+        /// <summary>
+        /// lblQaOwner control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Label lblQaOwner;
+
+        /// <summary>
+        /// pickQaOwner control.
+        /// </summary>
+        protected global::AnmolDristi.Controls.EmployeePicker pickQaOwner;
+
+        /// <summary>
+        /// btnSetQaOwner control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.Button btnSetQaOwner;
+
+        /// <summary>
+        /// lnkQaDelegation control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.HyperLink lnkQaDelegation;
+
+        /// <summary>
+        /// gvQaOwners control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.GridView gvQaOwners;
     }
 }

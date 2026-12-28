@@ -95,6 +95,13 @@ namespace AnmolDristi.ITSM.BLL
                             "Request type not found: " + requestTypeId);
                     }
 
+                    // 2026-12-28: the MD route is fixed (MasterDataApprovalRules).
+                    if (MasterDataApprovalRules.IsMasterData(requestType.Code))
+                    {
+                        throw new InvalidOperationException(
+                            "The approval route of Master Data requests cannot be changed here.");
+                    }
+
                     // WHO-1: CR Manager Approval is coerced to IT Head/HOD only.
                     var who1Normalized = ApprovalAuthorityRules.NormalizeConfigFlags(
                         requestType.Code,

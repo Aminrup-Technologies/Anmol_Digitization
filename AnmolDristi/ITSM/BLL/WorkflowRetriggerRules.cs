@@ -65,12 +65,15 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// Null when the ticket may be re-triggered; otherwise the refusal shown
-        /// to the administrator.
+        /// to the administrator. <paramref name="allowGranted"/> is for
+        /// re-routing a pending QA owner step (2026-12-28): the Reporting Manager
+        /// has normally approved by then, and the owner may have changed.
         /// </summary>
         public static string EligibilityRefusal(
             string statusName,
             bool statusIsTerminal,
-            IEnumerable<string> approvalStatuses)
+            IEnumerable<string> approvalStatuses,
+            bool allowGranted = false)
         {
             if (statusIsTerminal)
             {
@@ -90,7 +93,7 @@ namespace AnmolDristi.ITSM.BLL
                     s == null ? null : s.Trim(),
                     ApprovedStatus,
                     StringComparison.OrdinalIgnoreCase));
-            if (granted)
+            if (granted && !allowGranted)
             {
                 return "An approval has already been granted on this ticket, so its workflow cannot be re-triggered.";
             }
@@ -196,7 +199,11 @@ namespace AnmolDristi.ITSM.BLL
 
         public static string LevelLabel(string approvalLevel)
         {
-            return IsItHeadLevel(approvalLevel) ? "IT Head" : "Manager";
+            return IsItHeadLevel(approvalLevel)
+                ? "IT Head"
+                : MasterDataApprovalRules.IsMasterOwnerLevel(approvalLevel)
+                    ? MasterDataApprovalRules.MasterOwnerLabel
+                    : "Manager";
         }
 
         private static bool SameCode(string left, string right)

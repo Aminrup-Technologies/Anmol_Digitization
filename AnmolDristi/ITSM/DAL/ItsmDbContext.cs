@@ -173,6 +173,16 @@ namespace AnmolDristi.ITSM.DAL
         public DbSet<TicketDraftAttachment> TicketDraftAttachments { get; set; }
 
         /// <summary>
+        /// SKU and tare weight requests (2026-12-28). Query these three sets only
+        /// after MasterDataApprovalAccess.IsInstalled; the tables may not exist yet.
+        /// </summary>
+        public DbSet<SkuMasterRequest> SkuMasterRequests { get; set; }
+
+        public DbSet<MasterDataOwner> MasterDataOwners { get; set; }
+
+        public DbSet<ApprovalDelegation> ApprovalDelegations { get; set; }
+
+        /// <summary>
         /// Immutable ITGC audit trail for ticket mutations (what / who / when).
         /// </summary>
         public DbSet<TicketAuditLog> TicketAuditLogs { get; set; }
@@ -184,6 +194,8 @@ namespace AnmolDristi.ITSM.DAL
             modelBuilder.Conventions.Remove<System.Data.Entity.ModelConfiguration.Conventions.OneToManyCascadeDeleteConvention>();
             // Ticket.CompanyId is an integer snapshot of MST_Company.Company_ID, not an FK to Company.Id.
             // No navigation is mapped; do not invent a relationship.
+            // EF6 sends decimals with scale 2 unless told otherwise; this column is decimal(18,4).
+            modelBuilder.Entity<SkuMasterRequest>().Property(r => r.SkuWeight).HasPrecision(18, 4);
             base.OnModelCreating(modelBuilder);
         }
 

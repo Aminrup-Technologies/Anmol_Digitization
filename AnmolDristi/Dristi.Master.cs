@@ -338,6 +338,15 @@ namespace AnmolDristi
                     "ITSM.ApprovalConfig.Manage");
             }
 
+            // 2026-12-28: QA Owner Delegation is for the QA owner themselves, who
+            // needs no ITSM admin key, and for ITSM admins.
+            if (ITSM_ApprovalDelegation != null)
+            {
+                ITSM_ApprovalDelegation.Visible =
+                    PermissionHelper.CurrentUserHasPermission("ITSM.ApprovalConfig.Manage")
+                    || IsQaOwner(Convert.ToString(Session["WORKMAN"]));
+            }
+
             // ITSM Admin Home lists every admin page; shown when the user holds
             // any of the Manage keys those pages demand (same list the page checks).
             var isItsmAdmin = AnmolDristi.ITSM.UI.ItsmAdminHome.AdminKeys
@@ -356,6 +365,37 @@ namespace AnmolDristi
                     Request.QueryString[AnmolDristi.ITSM.UI.ItsmAdminHome.FromQueryKey],
                     AnmolDristi.ITSM.UI.ItsmAdminHome.FromQueryValue,
                     StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal const string QaOwnerCacheKey = "ITSM_QaOwnerCodes";
+
+        /// <summary>
+        /// True for a current QA owner. The short list is cached for five
+        /// minutes because this runs on every page. A failure only hides the link.
+        /// </summary>
+        private bool IsQaOwner(string employeeCode)
+        {
+            if (string.IsNullOrWhiteSpace(employeeCode))
+                return false;
+
+            try
+            {
+                var codes = System.Web.HttpRuntime.Cache[QaOwnerCacheKey] as System.Collections.Generic.List<string>;
+                if (codes == null)
+                {
+                    codes = new AnmolDristi.ITSM.BLL.MasterDataApprovalAdminService().ListActiveOwnerCodes();
+                    System.Web.HttpRuntime.Cache.Insert(
+                        QaOwnerCacheKey, codes, null,
+                        DateTime.UtcNow.AddMinutes(5), System.Web.Caching.Cache.NoSlidingExpiration);
+                }
+
+                return codes.Any(c => string.Equals(c, employeeCode.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceError("QA owner menu check failed: " + ex);
+                return false;
             }
         }
 

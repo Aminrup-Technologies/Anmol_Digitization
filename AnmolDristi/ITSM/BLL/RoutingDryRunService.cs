@@ -283,7 +283,7 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 TicketCreationPlanner.PlanRequestType(
-                    context, plan, requestTypeId, categoryId, subCategoryId, itemId);
+                    context, plan, requestTypeId, categoryId, subCategoryId, itemId, true);
 
                 // diagnostic: also load inactive / ineligible rows so the trace
                 // can explain why they were skipped. The outcome is unaffected.
@@ -451,6 +451,16 @@ namespace AnmolDristi.ITSM.BLL
                     Note = note
                 });
             }
+
+            if (plan.SeedMasterOwnerApproval)
+            {
+                result.Approvers.Add(new RoutingDryRunApproverDto
+                {
+                    Level = MasterDataApprovalRules.MasterOwnerLabel,
+                    Approver = EmployeeTextByCode(context, plan.MasterOwnerCode),
+                    Note = plan.ApprovalNote ?? "The QA owner set in Approval Config, after the Reporting Manager."
+                });
+            }
         }
 
         private static void FillNotifications(
@@ -481,13 +491,19 @@ namespace AnmolDristi.ITSM.BLL
                     result.Notifications.Add(
                         "Approval requested: emailed to " + approver.Level + " " + approver.Approver + ".");
                 }
+                else if (approver.Level == MasterDataApprovalRules.MasterOwnerLabel)
+                {
+                    result.Notifications.Add(
+                        "Approval requested: emailed to QA Owner " + approver.Approver
+                        + (plan.SeedManagerApproval ? " after the Manager approves." : "."));
+                }
             }
         }
 
         private static void FillNextSteps(RoutingDryRunResult result, TicketCreationPlan plan)
         {
             var outcome = plan.Dispatch.Outcome;
-            var needsApproval = plan.SeedManagerApproval || plan.SeedItHeadApproval;
+            var needsApproval = plan.SeedManagerApproval || plan.SeedItHeadApproval || plan.SeedMasterOwnerApproval;
             var group = result.GroupText;
 
             if (needsApproval)
@@ -504,9 +520,11 @@ namespace AnmolDristi.ITSM.BLL
                     result.NextSteps.Add("While waiting, the assigned ticket cannot be reassigned.");
                 }
 
-                result.NextSteps.Add("After the last approval: status becomes "
-                    + FinalApprovalStatusRules.ResolvePostApprovalStatusName(outcome.AssigneeCode)
-                    + ". The assignee and support group are left as routed.");
+                result.NextSteps.Add(MasterDataApprovalRules.IsMasterData(plan.RequestType.Code)
+                    ? "After the last approval: the SKU master is updated and the status becomes Resolved."
+                    : "After the last approval: status becomes "
+                        + FinalApprovalStatusRules.ResolvePostApprovalStatusName(outcome.AssigneeCode)
+                        + ". The assignee and support group are left as routed.");
                 result.NextSteps.Add(
                     "If any approver rejects: the ticket is closed as rejected, other pending approvals are closed and SLA clocks stop.");
                 return;

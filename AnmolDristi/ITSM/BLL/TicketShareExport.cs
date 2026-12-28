@@ -506,7 +506,7 @@ namespace AnmolDristi.ITSM.BLL
                         _g.FillEllipse(dot, box.X + 20, y + 6, 10, 10);
                     }
 
-                    var line = Shown(approval.ApprovalLevel, "Approval")
+                    var line = Shown(MasterDataApprovalRules.DisplayLevel(approval.ApprovalLevel), "Approval")
                         + "  ·  " + Shown(approval.ApproverName, "—")
                         + "  ·  " + Shown(approval.ApprovalStatus, "—")
                         + "  ·  " + When(approval.ActionedOn);

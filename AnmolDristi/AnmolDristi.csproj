@@ -263,6 +263,7 @@
     <Content Include="ITSM\UI\DownloadAttachment.ashx" />
     <Content Include="UploadedFiles\ITSM\web.config" />
     <Content Include="ITSM\UI\ApprovalConfig.aspx" />
+    <Content Include="ITSM\UI\ApprovalDelegation.aspx" />
     <Content Include="ITSM\UI\CategoryConfig.aspx" />
     <Content Include="ITSM\UI\SupportGroupConfig.aspx" />
     <Content Include="ITSM\UI\RoutingDryRun.aspx" />
@@ -381,8 +382,10 @@
     <Content Include="css\login.css" />
     <Content Include="Controls\HrmsSyncInfoPanel.ascx" />
     <Content Include="Controls\EmployeePicker.ascx" />
+    <Content Include="Controls\SkuRequestPopup.ascx" />
     <Content Include="Controls\VmsProcessingOverlay.ascx" />
     <Content Include="Scripts\employee-picker.js" />
+    <Content Include="Scripts\sku-request.js" />
     <Content Include="SubmitClaim.aspx" />
     <Content Include="UiControlMapper.aspx" />
     <Content Include="UserRoleAudit.aspx" />
@@ -468,6 +471,7 @@
     </Content>
     <Content Include="PermDump.ashx" />
     <Content Include="EmployeeLookup.ashx" />
+    <Content Include="SkuRequest.ashx" />
     <None Include="Properties\PublishProfiles\ailqaqc.aminruptechnologies.co.in - Web Deploy.pubxml" />
     <None Include="Properties\PublishProfiles\LIVE.pubxml" />
     <None Include="Properties\PublishProfiles\LocalDeploy.pubxml" />
@@ -909,6 +913,13 @@
     <Compile Include="Controls\EmployeePicker.ascx.designer.cs">
       <DependentUpon>EmployeePicker.ascx</DependentUpon>
     </Compile>
+    <Compile Include="Controls\SkuRequestPopup.ascx.cs">
+      <DependentUpon>SkuRequestPopup.ascx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="Controls\SkuRequestPopup.ascx.designer.cs">
+      <DependentUpon>SkuRequestPopup.ascx</DependentUpon>
+    </Compile>
     <Compile Include="HrmsBatchManager.aspx.cs">
       <DependentUpon>HrmsBatchManager.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -1069,6 +1080,9 @@
     </Compile>
     <Compile Include="EmployeeLookup.ashx.cs">
       <DependentUpon>EmployeeLookup.ashx</DependentUpon>
+    </Compile>
+    <Compile Include="SkuRequest.ashx.cs">
+      <DependentUpon>SkuRequest.ashx</DependentUpon>
     </Compile>
     <Compile Include="PermissionCache.cs" />
     <Compile Include="PermissionHelper.cs" />
@@ -1775,6 +1789,13 @@
     <Compile Include="ITSM\BLL\CompanyItTeamAccess.cs" />
     <Compile Include="ITSM\BLL\CompanyItTeamAdminService.cs" />
     <Compile Include="ITSM\DAL\Entities\CompanyItTeamMember.cs" />
+    <Compile Include="ITSM\DAL\Entities\MasterDataOwner.cs" />
+    <Compile Include="ITSM\DAL\Entities\SkuMasterRequest.cs" />
+    <Compile Include="ITSM\BLL\MasterDataApprovalRules.cs" />
+    <Compile Include="ITSM\BLL\MasterDataApprovalAccess.cs" />
+    <Compile Include="ITSM\BLL\MasterDataApprovalAdminService.cs" />
+    <Compile Include="ITSM\BLL\SkuRequestRules.cs" />
+    <Compile Include="ITSM\BLL\SkuRequestService.cs" />
     <Compile Include="ITSM\BLL\ApprovalSeedingRules.cs" />
     <Compile Include="ITSM\BLL\ApprovalPendingSelectionRules.cs" />
     <Compile Include="ITSM\BLL\ImpersonationAuditRules.cs" />
@@ -1854,6 +1875,13 @@
     </Compile>
     <Compile Include="ITSM\UI\CompanyItTeamConfig.aspx.designer.cs">
       <DependentUpon>CompanyItTeamConfig.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\ApprovalDelegation.aspx.cs">
+      <DependentUpon>ApprovalDelegation.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\ApprovalDelegation.aspx.designer.cs">
+      <DependentUpon>ApprovalDelegation.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\CompanyBranchConfig.aspx.cs">
       <DependentUpon>CompanyBranchConfig.aspx</DependentUpon>

@@ -80,10 +80,11 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
-            if (string.Equals(
+            if ((string.Equals(
                     selectedPendingLevel,
                     "ITHead",
                     StringComparison.OrdinalIgnoreCase)
+                    || MasterDataApprovalRules.IsMasterOwnerLevel(selectedPendingLevel))
                 && managerStillPendingOnTicket)
             {
                 return false;

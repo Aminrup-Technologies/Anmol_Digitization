@@ -1192,7 +1192,7 @@ Loaded controls for: PlantID={plantId}, LineID={lineId}, CategoryID={categoryId}
         }
         private void BrandSKUBinder(string selectedProductBrandValue)
         {
-            string query = "SELECT SKUId, SKU_name FROM MST_Brand_SKU WHERE brand_id = @SelectedPlantValue";
+            string query = "SELECT SKUId, SKU_name FROM MST_Brand_SKU WHERE brand_id = @SelectedPlantValue and ViewMode=1 order by SKUId";
             string textField = "SKU_name";
             string valueField = "SKUId";
 
@@ -1201,13 +1201,13 @@ Loaded controls for: PlantID={plantId}, LineID={lineId}, CategoryID={categoryId}
 
             if (!recordsBound)
             {
-                DatabaseHelper.BindWithDefaultNoRecords(DDL_PlantLine);
+                DatabaseHelper.BindWithDefaultNoRecords(DDL_BrandSKU);
 
                 string BrandSKUBinder_Error_script = @"<script type='text/javascript'>
                             new PNotify({
-                                title: 'Error',
-                                text: 'An error occurred!',
-                                type: 'error',
+                                title: 'SKU not listed',
+                                text: 'No SKU is set up for this brand. Use the request link below the SKU list.',
+                                type: 'info',
                                 styling: 'bootstrap3'
                             });
                         </script>";

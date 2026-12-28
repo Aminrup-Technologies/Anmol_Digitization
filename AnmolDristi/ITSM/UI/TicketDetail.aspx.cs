@@ -923,7 +923,8 @@ namespace AnmolDristi.ITSM.UI
                 && string.Equals(row.ApprovalLevel, "Manager", StringComparison.OrdinalIgnoreCase));
             var next = manager ?? rows.FirstOrDefault(row =>
                 string.Equals(row.ApprovalStatus, "Pending", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(row.ApprovalLevel, "ItHead", StringComparison.OrdinalIgnoreCase));
+                && (string.Equals(row.ApprovalLevel, "ItHead", StringComparison.OrdinalIgnoreCase)
+                    || MasterDataApprovalRules.IsMasterOwnerLevel(row.ApprovalLevel)));
             if (next == null)
             {
                 return "This ticket is waiting for approval.";
@@ -931,7 +932,9 @@ namespace AnmolDristi.ITSM.UI
 
             var role = string.Equals(next.ApprovalLevel, "ItHead", StringComparison.OrdinalIgnoreCase)
                 ? "the IT Head"
-                : "the reporting manager";
+                : MasterDataApprovalRules.IsMasterOwnerLevel(next.ApprovalLevel)
+                    ? "the QA owner"
+                    : "the reporting manager";
             var name = (next.ApproverName ?? string.Empty).Trim();
             if (name.Length == 0)
             {
@@ -2049,6 +2052,11 @@ namespace AnmolDristi.ITSM.UI
                 || string.Equals(text, "ITHead", StringComparison.OrdinalIgnoreCase))
             {
                 return "IT Head";
+            }
+
+            if (MasterDataApprovalRules.IsMasterOwnerLevel(text))
+            {
+                return MasterDataApprovalRules.MasterOwnerLabel;
             }
 
             if (string.Equals(text, "Manager", StringComparison.OrdinalIgnoreCase))
