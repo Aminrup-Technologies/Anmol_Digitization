@@ -69,7 +69,8 @@ BEGIN TRY
     SET s.IsActive = 0
     FROM itsm.MST_SubCategory s
     INNER JOIN itsm.MST_Category c ON c.Id = s.CategoryId
-    WHERE c.Name = N'Non-SAP Apps' AND s.Name = N'SKU Master Data' AND s.IsActive = 1;
+    WHERE c.Name IN (N'Non-SAP Apps', N'Non-SAP Applications')
+      AND s.Name = N'SKU Master Data' AND s.IsActive = 1;
 
     IF @RestoreGetBrandSkus = 1
     BEGIN

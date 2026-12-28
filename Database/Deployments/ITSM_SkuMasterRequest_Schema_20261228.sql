@@ -5,7 +5,8 @@
 --       2. itsm.ApprovalDelegation    QA owner delegation periods.
 --       3. itsm.SkuMasterRequest      one row per SKU / tare request ticket.
 --       4. Request type MD (Master Data Request), hidden on Create Ticket.
---       5. Category "SKU Master Data" under Parent Category "Non-SAP Apps".
+--       5. Category "SKU Master Data" under Parent Category "Non-SAP Apps"
+--          (UAT) or "Non-SAP Applications" (LIVE), whichever is active.
 --       6. An MD availability row for that parent, only when the availability
 --          catalog is already enforced (it has active rows).
 --       7. dbo.usp_ApplyApprovedSkuRequest, the only path by which ITSM
@@ -61,12 +62,18 @@ BEGIN
     RETURN;
 END;
 
-IF (SELECT COUNT(*) FROM itsm.MST_Category WHERE Name = N'Non-SAP Apps' AND IsActive = 1) <> 1
+-- UAT names this Parent Category "Non-SAP Apps", LIVE "Non-SAP Applications".
+IF (SELECT COUNT(*) FROM itsm.MST_Category
+    WHERE Name IN (N'Non-SAP Apps', N'Non-SAP Applications') AND IsActive = 1) <> 1
 BEGIN
     SELECT Id, Name, IsActive FROM itsm.MST_Category ORDER BY Name;
-    RAISERROR(N'Refusing to run: expected exactly one active Parent Category named "Non-SAP Apps" (list above).', 16, 1);
+    RAISERROR(N'Refusing to run: expected exactly one active Parent Category named "Non-SAP Apps" or "Non-SAP Applications" (list above).', 16, 1);
     RETURN;
 END;
+
+DECLARE @parentName nvarchar(200) =
+    (SELECT Name FROM itsm.MST_Category
+     WHERE Name IN (N'Non-SAP Apps', N'Non-SAP Applications') AND IsActive = 1);
 
 IF EXISTS (SELECT 1 FROM itsm.MST_RequestType
            WHERE Code <> N'MD' AND LTRIM(RTRIM(Prefix)) = 'MD')
@@ -228,9 +235,9 @@ BEGIN TRY
 
     DECLARE @requestTypeId int = (SELECT Id FROM itsm.MST_RequestType WHERE Code = N'MD');
 
-    -- 5. Category under Non-SAP Apps -------------------------------------------
+    -- 5. Category under the Non-SAP Parent Category ----------------------------
     DECLARE @parentId int =
-        (SELECT Id FROM itsm.MST_Category WHERE Name = N'Non-SAP Apps' AND IsActive = 1);
+        (SELECT Id FROM itsm.MST_Category WHERE Name = @parentName AND IsActive = 1);
 
     IF NOT EXISTS (SELECT 1 FROM itsm.MST_SubCategory
                    WHERE CategoryId = @parentId AND Name = N'SKU Master Data')
@@ -239,7 +246,7 @@ BEGIN TRY
         SELECT @parentId, N'SKU Master Data', ISNULL(MAX(SortOrder), 0) + 1, 1
         FROM itsm.MST_SubCategory
         WHERE CategoryId = @parentId;
-        PRINT N'Added category "SKU Master Data" under "Non-SAP Apps".';
+        PRINT N'Added category "SKU Master Data" under "' + @parentName + N'".';
     END
     ELSE
     BEGIN
@@ -259,7 +266,7 @@ BEGIN TRY
         INSERT INTO itsm.MST_RequestTypeTaxonomyAvailability
             (RequestTypeId, CategoryId, SubCategoryId, ItemId, IsActive, CreatedOn)
         VALUES (@requestTypeId, @parentId, NULL, NULL, 1, GETDATE());
-        PRINT N'Added the MD availability row for "Non-SAP Apps".';
+        PRINT N'Added the MD availability row for "' + @parentName + N'".';
     END;
 
     -- 7. dbo.usp_ApplyApprovedSkuRequest ---------------------------------------
