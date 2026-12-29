@@ -46,6 +46,12 @@ namespace AnmolDristi.ITSM.DAL.Entities
         public int? DepartmentId { get; set; }
 
         /// <summary>
+        /// dbo.MST_UserMaster.RegionId — INT NULL. Live region display join is
+        /// MST_Region.Region_ID = CONVERT(varchar, RegionId); no EF FK.
+        /// </summary>
+        public int? RegionId { get; set; }
+
+        /// <summary>
         /// Company tenant key from dbo.MST_UserMaster — ITGC isolation boundary.
         /// </summary>
         public int? CompanyId { get; set; }

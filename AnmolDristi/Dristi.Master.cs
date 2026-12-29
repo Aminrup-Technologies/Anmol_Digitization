@@ -267,6 +267,30 @@ namespace AnmolDristi
             if (ITSM_CreateTicket != null)
                 ITSM_CreateTicket.Visible = true;
 
+            // Dashboard uses the same page-open rule as TicketDashboardService:
+            // ITSM.Dashboard.View OR ITSM.Queue.View OR a same-company reportee.
+            // Apply after the ITSM module force-show so a manager without
+            // Dashboard.View still sees the menu when they have reportees.
+            if (ITSM_Dashboard != null)
+            {
+                var dashboardVisible = false;
+                try
+                {
+                    var actor = Convert.ToString(Session["WORKMAN"]);
+                    var service = new AnmolDristi.ITSM.BLL.TicketDashboardService();
+                    dashboardVisible = service.CanOpenPage(
+                        actor,
+                        PermissionHelper.CurrentUserHasPermission("ITSM.Dashboard.View"),
+                        PermissionHelper.CurrentUserHasPermission("ITSM.Queue.View"));
+                }
+                catch (Exception)
+                {
+                    dashboardVisible = false;
+                }
+
+                ITSM_Dashboard.Visible = dashboardVisible;
+            }
+
             // VMS "My Visitors" is the host's own approval list: every query and action on the
             // page is scoped to the logged-in employee's HostEmployeeCode, so it is shown to
             // every authenticated employee. The other VMS items (Org Details, Gate Scanner,

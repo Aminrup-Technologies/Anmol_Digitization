@@ -257,6 +257,7 @@
     <Content Include="ITSM\UI\CreateTicket.aspx" />
     <Content Include="ITSM\UI\CrDrafts.aspx" />
     <Content Include="ITSM\UI\TicketList.aspx" />
+    <Content Include="ITSM\UI\ItsmDashboard.aspx" />
     <Content Include="ITSM\UI\TicketDetail.aspx" />
     <Content Include="ITSM\UI\ItsmProcessingOverlay.ascx" />
     <Content Include="ITSM\UI\ItsmDialog.ascx" />
@@ -1699,6 +1700,7 @@
     <Compile Include="ITSM\DAL\Entities\Plant.cs" />
     <Compile Include="ITSM\DAL\Entities\Branch.cs" />
     <Compile Include="ITSM\DAL\Entities\Department.cs" />
+    <Compile Include="ITSM\DAL\Entities\Region.cs" />
     <Compile Include="ITSM\DAL\Entities\Calendar.cs" />
     <Compile Include="ITSM\DAL\Entities\PlantTimings.cs" />
     <Compile Include="ITSM\DAL\Entities\Company.cs" />
@@ -1773,6 +1775,13 @@
     <Compile Include="ITSM\BLL\AuditTrailDisplay.cs" />
     <Compile Include="ITSM\BLL\TatMilestoneRail.cs" />
     <Compile Include="ITSM\BLL\TicketTatService.cs" />
+    <Compile Include="ITSM\BLL\DashboardAccessRules.cs" />
+    <Compile Include="ITSM\BLL\DashboardScopeRules.cs" />
+    <Compile Include="ITSM\BLL\DashboardMetricRules.cs" />
+    <Compile Include="ITSM\BLL\TicketDashboardService.cs" />
+    <Compile Include="ITSM\BLL\DashboardModels.cs" />
+    <Compile Include="ITSM\BLL\DashboardExportRules.cs" />
+    <Compile Include="ITSM\BLL\DashboardExportWorkbook.cs" />
     <Compile Include="ITSM\BLL\TicketAuditWriter.cs" />
     <Compile Include="ITSM\BLL\ReopenWindowRules.cs" />
     <Compile Include="ITSM\BLL\AutoCloseRules.cs" />
@@ -1823,6 +1832,13 @@
     </Compile>
     <Compile Include="ITSM\UI\TicketList.aspx.designer.cs">
       <DependentUpon>TicketList.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ITSM\UI\ItsmDashboard.aspx.cs">
+      <DependentUpon>ItsmDashboard.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ITSM\UI\ItsmDashboard.aspx.designer.cs">
+      <DependentUpon>ItsmDashboard.aspx</DependentUpon>
     </Compile>
     <Compile Include="ITSM\UI\TicketDetail.aspx.cs">
       <DependentUpon>TicketDetail.aspx</DependentUpon>

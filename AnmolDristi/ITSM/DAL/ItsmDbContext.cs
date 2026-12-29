@@ -57,6 +57,12 @@ namespace AnmolDristi.ITSM.DAL
 
         public DbSet<Department> Departments { get; set; }
 
+        /// <summary>
+        /// Read-only dbo.MST_Region. Join Region_ID to CONVERT(varchar, UserMaster.RegionId).
+        /// No EF FK: Region_ID is varchar and RegionId is INT.
+        /// </summary>
+        public DbSet<Region> Regions { get; set; }
+
         public DbSet<Calendar> Calendars { get; set; }
 
         public DbSet<PlantTimings> PlantTimings { get; set; }
@@ -231,6 +237,7 @@ namespace AnmolDristi.ITSM.DAL
                 || entity is Plant
                 || entity is Branch
                 || entity is Department
+                || entity is Region
                 || entity is Calendar
                 || entity is PlantTimings
                 || entity is Company;

@@ -436,6 +436,15 @@ namespace AnmolDristi {
         protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_TicketList;
         
         /// <summary>
+        /// ITSM_Dashboard control.
+        /// </summary>
+        /// <remarks>
+        /// Auto-generated field.
+        /// To modify move field declaration from designer file to code-behind file.
+        /// </remarks>
+        protected global::System.Web.UI.HtmlControls.HtmlGenericControl ITSM_Dashboard;
+        
+        /// <summary>
         /// ITSM_CreateTicket control.
         /// </summary>
         /// <remarks>
