@@ -65,6 +65,7 @@ namespace AnmolDristi.ITSM.BLL
         public SkuRequestInfo()
         {
             OpenRequests = new List<OpenSkuRequest>();
+            ExistingSkus = new List<ExistingSku>();
         }
 
         /// <summary>Null when a request can be raised for this selection.</summary>
@@ -77,6 +78,16 @@ namespace AnmolDristi.ITSM.BLL
         public string SkuName { get; set; }
         public decimal? CurrentTare { get; set; }
         public List<OpenSkuRequest> OpenRequests { get; private set; }
+
+        /// <summary>Active SKUs already on this brand record.</summary>
+        public List<ExistingSku> ExistingSkus { get; private set; }
+    }
+
+    public sealed class ExistingSku
+    {
+        public string SkuId { get; set; }
+        public string SkuName { get; set; }
+        public string Tare { get; set; }
     }
 
     public sealed class SkuRequestResult
@@ -124,6 +135,10 @@ namespace AnmolDristi.ITSM.BLL
                 info.ProductCategoryName = selection.CategoryName;
                 info.BrandName = selection.BrandName;
                 info.OpenRequests.AddRange(LoadOpenRequests(context, input.BrandId));
+                if (input.Kind == SkuRequestRules.KindNewSku)
+                {
+                    info.ExistingSkus.AddRange(LoadExistingSkus(context, input.BrandId));
+                }
 
                 if (input.Kind == SkuRequestRules.KindTareCorrection)
                 {
@@ -184,6 +199,7 @@ namespace AnmolDristi.ITSM.BLL
             };
 
             TicketFields fields;
+            string nearMatchNote = null;
             using (var context = new ItsmDbContext())
             {
                 if (!MasterDataApprovalAccess.IsInstalled(context))
@@ -211,6 +227,11 @@ namespace AnmolDristi.ITSM.BLL
                     return SkuRequestResult.Fail(error);
                 }
 
+                if (details.RequestKind == SkuRequestRules.KindNewSku && details.SkuWeight.HasValue)
+                {
+                    nearMatchNote = NearMatchNote(context, details.BrandId, details.SkuWeight.Value);
+                }
+
                 fields = LoadTicketFields(context, code);
                 if (fields == null)
                 {
@@ -224,7 +245,7 @@ namespace AnmolDristi.ITSM.BLL
                     code,
                     fields.RequestTypeId,
                     SkuRequestRules.Title(details.RequestKind, details.SkuName, details.BrandName),
-                    Description(details),
+                    Description(details, nearMatchNote),
                     fields.CategoryId,
                     fields.SubCategoryId,
                     fields.ImpactId,
@@ -308,7 +329,7 @@ namespace AnmolDristi.ITSM.BLL
             details.SkuName = skuName;
             details.SkuWeight = weight;
             details.SkuOrientation = Clip(input.Orientation, SkuRequestRules.OrientationMax);
-            return null;
+            return SkuRequestRules.TareLighterThanPackError(details.NewTareWeight, weight);
         }
 
         private static string FillTareCorrection(
@@ -325,9 +346,18 @@ namespace AnmolDristi.ITSM.BLL
             // Rounded as SQL Server rounds it, because the procedure compares the two on approval.
             details.OldTareWeight = decimal.Round(
                 SkuRequestRules.ReadMasterWeight(sku.SKU_details1), 2, MidpointRounding.AwayFromZero);
-            return details.OldTareWeight == details.NewTareWeight
-                ? "The SKU master already has a tare weight of " + SkuRequestRules.Grams(details.NewTareWeight) + "."
-                : null;
+            if (details.OldTareWeight == details.NewTareWeight)
+            {
+                return "The SKU master already has a tare weight of " + SkuRequestRules.Grams(details.NewTareWeight) + ".";
+            }
+
+            decimal packWeight;
+            if (!SkuRequestRules.TryReadPackWeight(sku.SKU_name, out packWeight))
+            {
+                return "The SKU weight could not be read, so the tare weight cannot be checked.";
+            }
+
+            return SkuRequestRules.TareLighterThanPackError(details.NewTareWeight, packWeight);
         }
 
         /// <summary>
@@ -400,6 +430,56 @@ namespace AnmolDristi.ITSM.BLL
                             && r.AppliedOn == null
                             && r.FinalActionOn == null
                             && !r.Ticket.Status.IsTerminal);
+        }
+
+        private static List<ExistingSku> LoadExistingSkus(ItsmDbContext context, int brandId)
+        {
+            var rows = context.Database.SqlQuery<SkuRow>(
+                "SELECT SKUId, SKU_name, SKU_details1 FROM dbo.MST_Brand_SKU "
+                + "WHERE brand_id = @brand AND ViewMode = 1 ORDER BY SKU_name, SKUId",
+                new SqlParameter("@brand", SqlDbType.Int) { Value = brandId })
+                .ToList();
+            var list = new List<ExistingSku>();
+            foreach (var row in rows)
+            {
+                list.Add(new ExistingSku
+                {
+                    SkuId = row.SKUId,
+                    SkuName = row.SKU_name,
+                    Tare = SkuRequestRules.Grams(SkuRequestRules.ReadMasterWeight(row.SKU_details1))
+                });
+            }
+
+            return list;
+        }
+
+        /// <summary>
+        /// Warning text for the ticket when the new weight is close to an
+        /// active SKU on the same brand. Null when there is no near match.
+        /// </summary>
+        private static string NearMatchNote(ItsmDbContext context, int brandId, decimal requestedWeight)
+        {
+            var matches = new List<string>();
+            foreach (var sku in LoadExistingSkus(context, brandId))
+            {
+                decimal existingWeight;
+                if (SkuRequestRules.TryReadPackWeight(sku.SkuName, out existingWeight)
+                    && SkuRequestRules.IsNearMatch(requestedWeight, existingWeight))
+                {
+                    matches.Add(sku.SkuId + ", " + sku.SkuName + " g, tare " + sku.Tare);
+                }
+            }
+
+            if (matches.Count == 0)
+            {
+                return null;
+            }
+
+            return "Near match on this plant, line, category and brand: "
+                + string.Join("; ", matches.ToArray())
+                + ". The requested weight is within "
+                + SkuRequestRules.NearMatchGrams.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                + " g of that SKU. The request was raised so the approvers can decide.";
         }
 
         private static List<OpenSkuRequest> LoadOpenRequests(ItsmDbContext context, int brandId)
@@ -572,7 +652,7 @@ namespace AnmolDristi.ITSM.BLL
                 ?? enrolled.OrderBy(id => id).Select(id => (int?)id).FirstOrDefault();
         }
 
-        private static string Description(SkuMasterRequest d)
+        private static string Description(SkuMasterRequest d, string nearMatchNote)
         {
             var text = new StringBuilder();
             text.AppendLine(d.RequestKind == SkuRequestRules.KindNewSku
@@ -602,6 +682,11 @@ namespace AnmolDristi.ITSM.BLL
 
             text.AppendLine();
             text.AppendLine("Requested from: " + d.SourcePage);
+            if (!string.IsNullOrEmpty(nearMatchNote))
+            {
+                text.AppendLine(nearMatchNote);
+            }
+
             text.Append("The SKU master is per brand, so the change applies to every plant that uses this brand. "
                 + "It is made automatically on final approval.");
             return text.ToString();

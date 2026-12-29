@@ -62,10 +62,13 @@
         d.message.setAttribute('role', 'status');
         d.selection = el('div');
         d.open = el('div');
+        d.near = el('div');
         d.form = el('div');
         d.sku = field('SKU name (weight in g)', 'skuReqName', 'e.g. 36.5', 20,
             'Numbers only, without the unit.');
-        d.tare = field('Packet tare weight (g)', 'skuReqTare', 'e.g. 2.50', 20, 'Up to 2 decimals.');
+        d.sku.input.oninput = showNearMatch;
+        d.tare = field('Packet tare weight (g)', 'skuReqTare', 'e.g. 2.50', 20,
+            'Up to 2 decimals. Must be less than the SKU weight.');
         d.orientation = field('Orientation (optional)', 'skuReqOrientation', '', 50);
         d.reason = field('Reason (optional)', 'skuReqReason', '', 500);
         d.form.appendChild(d.sku.group);
@@ -78,6 +81,7 @@
         body.appendChild(d.message);
         body.appendChild(d.selection);
         body.appendChild(d.open);
+        body.appendChild(d.near);
         body.appendChild(d.form);
 
         var footer = el('div', 'modal-footer');
@@ -154,8 +158,22 @@
         }
 
         clear(dialog.open);
-        var shown = [];
+        clear(dialog.near);
+        current.existingSkus = info.existingSkus || [];
         var i;
+        if (current.kind !== TARE && current.existingSkus.length > 0) {
+            var existing = el('div', 'well well-sm');
+            existing.appendChild(el('strong', null, 'SKUs already on this plant, line, category and brand:'));
+            var existingList = el('ul');
+            for (i = 0; i < current.existingSkus.length; i++) {
+                existingList.appendChild(el('li', null,
+                    current.existingSkus[i].sku + ': ' + current.existingSkus[i].skuName
+                    + ' g, tare ' + current.existingSkus[i].tare));
+            }
+            existing.appendChild(existingList);
+            dialog.selection.appendChild(existing);
+        }
+        var shown = [];
         for (i = 0; i < info.openRequests.length; i++) {
             var r = info.openRequests[i];
             if (current.kind !== TARE || r.sku === current.data.sku) { shown.push(r); }
@@ -182,6 +200,35 @@
         visible(dialog.form, canSend);
         visible(dialog.send, canSend);
         if (canSend) { (current.kind === TARE ? dialog.tare : dialog.sku).input.focus(); }
+        showNearMatch();
+    }
+
+    function showNearMatch() {
+        if (!dialog) { return; }
+        clear(dialog.near);
+        if (!current || current.kind === TARE || !current.existingSkus) { return; }
+        var typed = parseFloat(dialog.sku.input.value);
+        if (!isFinite(typed)) { return; }
+        var matches = [];
+        var i;
+        for (i = 0; i < current.existingSkus.length; i++) {
+            var existing = parseFloat(current.existingSkus[i].skuName);
+            if (!isFinite(existing)) { continue; }
+            var difference = Math.abs(typed - existing);
+            if (difference > 0 && difference <= 0.10) {
+                matches.push(current.existingSkus[i]);
+            }
+        }
+        if (matches.length === 0) { return; }
+        var panel = el('div', 'alert alert-warning');
+        panel.appendChild(el('strong', null, 'A close SKU is already on this plant, line, category and brand. You can still raise the request.'));
+        var list = el('ul');
+        for (i = 0; i < matches.length; i++) {
+            list.appendChild(el('li', null,
+                matches[i].sku + ': ' + matches[i].skuName + ' g, tare ' + matches[i].tare));
+        }
+        panel.appendChild(list);
+        dialog.near.appendChild(panel);
     }
 
     function open(kind) {
@@ -206,6 +253,7 @@
             kind === TARE ? 'Request a tare weight' : 'Request a new SKU'));
         clear(dialog.selection);
         clear(dialog.open);
+        clear(dialog.near);
         dialog.sku.input.value = '';
         dialog.tare.input.value = '';
         dialog.orientation.input.value = '';

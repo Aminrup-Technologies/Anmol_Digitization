@@ -10,7 +10,7 @@ namespace AnmolDristi
 {
     /// <summary>
     /// When: 2026-12-28. JSON endpoint of the SKU request window (Scripts/sku-request.js).
-    /// GET  describes the selection: names, current tare weight, open requests, and why a request cannot be raised.
+    /// GET  describes the selection: names, current tare weight, SKUs already on this brand, open requests, and why a request cannot be raised.
     /// POST raises the ITSM request.
     /// The requester is always the signed-in employee, never a posted value.
     /// </summary>
@@ -99,6 +99,12 @@ namespace AnmolDristi
                 brand = info.BrandName,
                 skuName = info.SkuName,
                 currentTare = info.CurrentTare.HasValue ? SkuRequestRules.Grams(info.CurrentTare) : null,
+                existingSkus = info.ExistingSkus.Select(s => new
+                {
+                    sku = s.SkuId,
+                    skuName = s.SkuName,
+                    tare = s.Tare
+                }).ToList(),
                 openRequests = info.OpenRequests.Select(r => new
                 {
                     ticketNumber = r.TicketNumber,

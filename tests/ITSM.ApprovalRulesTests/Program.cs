@@ -543,6 +543,22 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Expect(!SkuRequestRules.TryParseTare("2.505", out value, out error)
                 && !SkuRequestRules.TryParseTare("0.00", out value, out error),
                 "a third decimal and a zero tare weight are refused");
+            Expect(SkuRequestRules.TareLighterThanPackError(1.90m, 47m) == null
+                && SkuRequestRules.TareLighterThanPackError(2.20m, 30m) == null,
+                "a tare lighter than the pack is accepted");
+            Expect(SkuRequestRules.TareLighterThanPackError(50.00m, 47m) != null
+                && SkuRequestRules.TareLighterThanPackError(47m, 47m) != null
+                && SkuRequestRules.TareLighterThanPackError(1.00m, 0m) != null,
+                "a tare equal to or heavier than the pack, or a missing pack weight, is refused");
+            decimal pack;
+            Expect(SkuRequestRules.TryReadPackWeight("47", out pack) && pack == 47m
+                && !SkuRequestRules.TryReadPackWeight("000", out pack),
+                "the pack weight is read from the SKU name, and 000 is not a pack weight");
+            Expect(SkuRequestRules.IsNearMatch(29.25m, 29.2m)
+                && SkuRequestRules.IsNearMatch(29.2m, 29.25m)
+                && !SkuRequestRules.IsNearMatch(29.25m, 29.25m)
+                && !SkuRequestRules.IsNearMatch(29.25m, 29.0m),
+                "a different weight within 0.10 g is a near match, and an exact or wider gap is not");
 
             Expect(SkuRequestRules.ReadMasterWeight(" 2.5 ") == 2.5m
                 && SkuRequestRules.ReadMasterWeight(null) == 0m

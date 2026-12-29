@@ -33,6 +33,13 @@ namespace AnmolDristi.ITSM.BLL
         public const int ReasonMax = 500;
         public const int TitleMax = 200;
 
+        /// <summary>
+        /// A new SKU within this many grams of an active SKU on the same brand
+        /// is a near match. The request is still allowed. Same brand name on
+        /// another plant, line or category is a different brand record.
+        /// </summary>
+        public const decimal NearMatchGrams = 0.10m;
+
         private const decimal LargestWeight = 1000000m;
 
         public static bool IsKnownKind(string kind)
@@ -58,6 +65,45 @@ namespace AnmolDristi.ITSM.BLL
         public static bool TryParseTare(string text, out decimal tare, out string error)
         {
             return TryParse(text, 2, "Packet tare weight", out tare, out error);
+        }
+
+        /// <summary>
+        /// The tare is the empty packet. It must be lighter than the pack,
+        /// otherwise the net weight cannot be the product weight.
+        /// Returns null when the tare is allowed.
+        /// </summary>
+        public static string TareLighterThanPackError(decimal tare, decimal packWeight)
+        {
+            if (packWeight <= 0m)
+            {
+                return "The SKU weight could not be read, so the tare weight cannot be checked.";
+            }
+
+            if (tare >= packWeight)
+            {
+                return "Packet tare weight must be less than the SKU weight of "
+                    + packWeight.ToString("0.####", CultureInfo.InvariantCulture) + " g.";
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// True when the two pack weights are different, and no more than
+        /// NearMatchGrams apart. An exact match is a duplicate, not a near match.
+        /// </summary>
+        public static bool IsNearMatch(decimal requestedWeight, decimal existingWeight)
+        {
+            var difference = Math.Abs(requestedWeight - existingWeight);
+            return difference > 0m && difference <= NearMatchGrams;
+        }
+
+        /// <summary>Reads the pack weight stored as the SKU name.</summary>
+        public static bool TryReadPackWeight(string skuName, out decimal packWeight)
+        {
+            string name;
+            string error;
+            return TryParseSkuWeight(skuName, out packWeight, out name, out error);
         }
 
         /// <summary>

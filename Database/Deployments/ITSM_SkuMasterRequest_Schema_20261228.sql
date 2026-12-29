@@ -278,7 +278,8 @@ ALTER PROCEDURE dbo.usp_ApplyApprovedSkuRequest
     @TicketId     int,
     @ApproverCode varchar(50)
 AS
-/* 2026-12-28. Applies one fully approved SKU / tare request to the SKU master.
+/* 2026-12-29. Applies one fully approved SKU / tare request to the SKU master.
+   The packet tare must be lighter than the SKU weight.
    Called by TicketUpdateService.ApproveTicket inside its transaction. Returns
    one row; ResultCode 0 = applied, otherwise the caller rolls back and shows
    Message. Safe to run twice: an applied request returns its stored result. */
@@ -337,6 +338,8 @@ BEGIN
                      AND TRY_CONVERT(decimal(18,4), SKU_name) = @weight)
             SELECT @code = 4, @message = N''An active SKU of '' + @skuName
                 + N'' g already exists for this brand. Reject this request, or remove the existing SKU first.'';
+        ELSE IF @weight IS NULL OR @weight <= 0 OR @newTare >= @weight
+            SELECT @code = 9, @message = N''The packet tare weight must be less than the SKU weight. Reject this request and raise a new one.'';
         ELSE
         BEGIN
             SELECT @next = ISNULL(MAX(TRY_CONVERT(int, SUBSTRING(SKUId, 4, LEN(SKUId)))), 0) + 1
@@ -372,6 +375,10 @@ BEGIN
                 SELECT @code = 6, @message = N''The tare weight in the SKU master is now ''
                     + CONVERT(nvarchar(30), @currentTare) + N'' g. It was '' + CONVERT(nvarchar(30), ISNULL(@oldTare, 0))
                     + N'' g when this request was raised. Reject this request and raise a new one if it is still needed.'';
+            ELSE IF NOT EXISTS (SELECT 1 FROM dbo.MST_Brand_SKU
+                                WHERE SKUId = @targetSkuId
+                                  AND TRY_CONVERT(decimal(18,4), SKU_name) > @newTare)
+                SELECT @code = 9, @message = N''The packet tare weight must be less than the SKU weight. Reject this request and raise a new one.'';
             ELSE IF @userId IS NULL
                 SELECT @code = 7, @message = N''The approver was not found in the employee master, so the tare log cannot be written.'';
             ELSE
