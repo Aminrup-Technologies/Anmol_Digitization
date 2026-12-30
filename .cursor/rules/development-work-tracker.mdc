@@ -1,0 +1,62 @@
+---
+description: Record each development work item on the local module tracker
+alwaysApply: true
+---
+
+# Development Work Tracker
+
+From now on, each completed development work item is added to the local
+tracker for the ERP module it belongs to.
+
+Tracker root: `pvt-evidence/DevelopmentWorkTracker/` (Git-ignored).
+
+## Modules
+
+Use a code from `Modules.csv`:
+
+- `DRISTI` — Anmol Dristi (Quality Reporting Portal)
+- `VMS` — Anmol VMS
+- `TADA` — SO-TA/DA
+- `ITSM` — ITSM
+- `VAULT` — Digital Vault
+- `HRMS` — HRMS Import
+- `PORTAL` — Portal / Admin Control
+
+If one change spans modules, add a row on each affected module.
+
+## When to add a row
+
+Add a row when a feature, fix, config change, or other module work is
+implemented. Do not add a row for questions, reviews, or planning with
+no implementation.
+
+## How to add the row
+
+1. Open `<Module>/WorkItems.csv`.
+2. Add one row. Keep `ItemId` unique, next number for that module
+   (`ITSM-046`, `VMS-052`, `TADA-047`).
+3. Set `Module` to the folder code.
+4. Classify the work as `IR`, `SR`, or `CR` using
+   `.cursor/rules/itsm-work-type.mdc`. Set `WorkType` to that code.
+   Put the one-line classification reason in `Notes`.
+5. Columns: `ItemId,Module,Area,WorkType,Feature,ImplementationDate,DateKind,Commit,Status,LiveStatus,Notes`
+6. Update `<Module>/<Module>.md` so the readable list matches the CSV,
+   including Type.
+7. Update the item count and last-load date on `DevelopmentWorkTracker.md`.
+8. Read the files back and confirm the row is present.
+
+## Date and LIVE rules
+
+- After a commit, `ImplementationDate` is the Git commit date on
+  `Q3_Oct26_Dec26_AILWorks_AminrupSupport`, unless a later note says otherwise.
+- Before a commit, use the local implementation date and
+  `DateKind` = `Local implementation date`. Update the row after commit.
+- These dates are not LIVE go-live dates.
+- Set `LiveStatus` to `Not checked per item` unless LIVE was observed
+  or quoted from a named record.
+- Do not record a PASS, signature, or LIVE date that was not observed.
+
+## If the tracker is missing
+
+If `pvt-evidence/DevelopmentWorkTracker/` is absent, report that and do
+not invent another tracker location.

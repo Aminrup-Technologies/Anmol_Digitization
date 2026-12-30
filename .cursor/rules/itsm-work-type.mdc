@@ -1,0 +1,53 @@
+---
+description: Classify each implemented development work item as IR, SR, or CR
+alwaysApply: true
+---
+
+# ITSM work-type classification
+
+Classify each implemented development work item as `IR`, `SR`, or `CR`
+using Anmol ITSM standards in
+`docs/itsm-flyer-and-sop-source-20261215.md`.
+
+## Types
+
+- **IR — Incident Request.** A service is down, a device has failed,
+  people cannot work, or something that used to work has stopped.
+  Use this for a repair that restores previous behaviour.
+- **SR — Service Request.** Asking IT to provide a service: access, a
+  setup, a password task, equipment, or other operational work that
+  uses existing capability. Use this for config or setup on screens
+  and settings that already exist.
+- **CR — Change Request.** A change to a system. Use this for a new
+  feature, schema change, workflow change, UI behaviour change, or
+  integration.
+
+## How to classify
+
+1. If the work restores something that stopped or was broken, classify
+   it as `IR`.
+2. Else if the work provides a service or setting without changing the
+   system, classify it as `SR`.
+3. Else classify it as `CR`.
+4. If one item mixes types, classify by the primary intent. A repair
+   that also changes the system is `CR`.
+5. Write the chosen type and a one-line reason.
+
+## Tracker
+
+When adding a tracker row, set `WorkType` to `IR`, `SR`, or `CR`.
+Follow `.cursor/rules/development-work-tracker.mdc`.
+
+## Out of scope for this type code
+
+This application also has Master Data Request (`MD`). `MD` is not a
+tracker `WorkType`. Development of that capability is a system change
+(`CR`).
+
+Who may raise a Change Request, including whether the Global IT Head
+may raise one, remains conflict C-12 in `docs/INDEX.md`. This rule
+classifies the work. It does not decide who may raise the ticket.
+
+Examples: login that stopped working → `IR`. Corporate East hours set
+on an existing calendar → `SR`. Branch-level SLA calendars added as a
+new capability → `CR`.
