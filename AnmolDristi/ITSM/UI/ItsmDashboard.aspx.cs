@@ -120,11 +120,11 @@ namespace AnmolDristi.ITSM.UI
                 RequestedScope = ddlScope.SelectedValue,
                 PeriodFrom = firstLoad ? (DateTime?)null : fromValue,
                 PeriodTo = firstLoad ? (DateTime?)null : toValue,
-                RequestTypeId = ParseOptionalId(ddlRequestType.SelectedValue),
-                PriorityId = ParseOptionalId(ddlPriority.SelectedValue),
-                BranchId = ParseOptionalId(ddlBranch.SelectedValue),
-                CategoryId = ParseOptionalId(ddlCategory.SelectedValue),
-                SupportGroupId = ParseOptionalId(ddlSupportGroup.SelectedValue),
+                RequestTypeIds = SelectedIds(ddlRequestType),
+                PriorityIds = SelectedIds(ddlPriority),
+                BranchIds = SelectedIds(ddlBranch),
+                CategoryIds = SelectedIds(ddlCategory),
+                SupportGroupIds = SelectedIds(ddlSupportGroup),
                 HasDashboardView = hasDashboardView,
                 HasQueueView = hasQueueView,
                 HasTicketView = HasPermission("ITSM.Ticket.View"),
@@ -213,9 +213,14 @@ namespace AnmolDristi.ITSM.UI
             });
         }
 
-        private DropDownList[] FilterLists()
+        private ListControl[] FilterLists()
         {
-            return new[] { ddlScope, ddlRequestType, ddlPriority, ddlBranch, ddlCategory, ddlSupportGroup };
+            return new ListControl[] { ddlScope, ddlRequestType, ddlPriority, ddlBranch, ddlCategory, ddlSupportGroup };
+        }
+
+        private ListBox[] MultiFilterLists()
+        {
+            return new[] { ddlRequestType, ddlPriority, ddlBranch, ddlCategory, ddlSupportGroup };
         }
 
         // Card, paging, and drill postbacks keep the filters behind the figures on screen.
@@ -229,13 +234,15 @@ namespace AnmolDristi.ITSM.UI
 
             txtPeriodFrom.Text = applied[0];
             txtPeriodTo.Text = applied[1];
-            var lists = FilterLists();
+            if (ddlScope.Items.FindByValue(applied[2]) != null)
+            {
+                ddlScope.SelectedValue = applied[2];
+            }
+
+            var lists = MultiFilterLists();
             for (var i = 0; i < lists.Length; i++)
             {
-                if (lists[i].Items.FindByValue(applied[i + 2]) != null)
-                {
-                    lists[i].SelectedValue = applied[i + 2];
-                }
+                SelectIds(lists[i], ParseIds(applied[i + 3]));
             }
         }
 
@@ -306,13 +313,12 @@ namespace AnmolDristi.ITSM.UI
             }
             else
             {
-                var branch = ddlBranch.SelectedValue;
-                BindLookup(ddlBranch, page.Branches, "All branches");
-                if (ddlBranch.Items.FindByValue(branch) != null)
-                {
-                    ddlBranch.SelectedValue = branch;
-                }
+                var branchIds = SelectedIds(ddlBranch);
+                BindLookup(ddlBranch, page.Branches);
+                SelectIds(ddlBranch, branchIds);
             }
+
+            SelectIds(ddlBranch, query.BranchIds);
 
             if (page.RequestedScopeRefused)
             {
@@ -320,7 +326,11 @@ namespace AnmolDristi.ITSM.UI
             }
             else if (page.RequestedBranchRefused)
             {
-                ShowMessage("That branch is not an active enrolled branch for your company. Showing all branches.", false);
+                ShowMessage(
+                    query.BranchIds != null && query.BranchIds.Count > 0
+                        ? "A selected branch is not an active enrolled branch for your company and was ignored."
+                        : "That branch is not an active enrolled branch for your company. Showing all branches.",
+                    false);
             }
             else if (page.EmptyOrgScope)
             {
@@ -356,8 +366,8 @@ namespace AnmolDristi.ITSM.UI
                 hfScopedVolumeByCategory.Value = string.Empty;
             }
 
-            ViewState["AppliedFilters"] = new[] { txtPeriodFrom.Text, txtPeriodTo.Text }
-                .Concat(FilterLists().Select(l => l.SelectedValue))
+            ViewState["AppliedFilters"] = new[] { txtPeriodFrom.Text, txtPeriodTo.Text, ddlScope.SelectedValue }
+                .Concat(MultiFilterLists().Select(JoinSelectedIds))
                 .ToArray();
 
             var reviewQueue = page.ReviewQueue ?? new List<DashboardReviewTicketDto>();
@@ -532,31 +542,91 @@ namespace AnmolDristi.ITSM.UI
 
         private void BindLookups(DashboardPageDto page)
         {
-            BindLookup(ddlRequestType, page.RequestTypes, "All request types");
-            BindLookup(ddlPriority, page.Priorities, "All priorities");
-            BindLookup(ddlBranch, page.Branches, "All branches");
-            BindLookup(ddlCategory, page.Categories, "All parent categories");
-            BindLookup(ddlSupportGroup, page.SupportGroups, "All support groups");
+            BindLookup(ddlRequestType, page.RequestTypes);
+            BindLookup(ddlPriority, page.Priorities);
+            BindLookup(ddlBranch, page.Branches);
+            BindLookup(ddlCategory, page.Categories);
+            BindLookup(ddlSupportGroup, page.SupportGroups);
         }
 
-        private static void BindLookup(DropDownList list, System.Collections.Generic.List<LookupItemDto> items, string allText)
+        private static void BindLookup(ListBox list, System.Collections.Generic.List<LookupItemDto> items)
         {
+            var selected = SelectedIds(list);
             list.Items.Clear();
-            list.Items.Add(new ListItem(allText, string.Empty));
-            if (items == null)
+            if (items != null)
             {
-                return;
+                foreach (var item in items)
+                {
+                    if (item == null || !DashboardMetricRules.HasNamedLookupLabel(item.Name))
+                    {
+                        continue;
+                    }
+
+                    list.Items.Add(new ListItem(item.Name.Trim(), item.Id.ToString(CultureInfo.InvariantCulture)));
+                }
             }
 
-            foreach (var item in items)
+            SelectIds(list, selected);
+        }
+
+        private static List<int> SelectedIds(ListBox list)
+        {
+            var ids = new List<int>();
+            if (list == null)
             {
-                if (item == null || !DashboardMetricRules.HasNamedLookupLabel(item.Name))
+                return ids;
+            }
+
+            foreach (ListItem item in list.Items)
+            {
+                if (item == null || !item.Selected)
                 {
                     continue;
                 }
 
-                list.Items.Add(new ListItem(item.Name.Trim(), item.Id.ToString(CultureInfo.InvariantCulture)));
+                var id = ParseOptionalId(item.Value);
+                if (id.HasValue)
+                {
+                    ids.Add(id.Value);
+                }
             }
+
+            return DashboardMetricRules.NormalizeFilterIds(ids);
+        }
+
+        private static void SelectIds(ListBox list, IEnumerable<int> ids)
+        {
+            var wanted = new HashSet<int>(DashboardMetricRules.NormalizeFilterIds(ids));
+            foreach (ListItem item in list.Items)
+            {
+                var id = ParseOptionalId(item.Value);
+                item.Selected = id.HasValue && wanted.Contains(id.Value);
+            }
+        }
+
+        private static List<int> ParseIds(string text)
+        {
+            var ids = new List<int>();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return ids;
+            }
+
+            foreach (var part in text.Split(','))
+            {
+                var id = ParseOptionalId(part);
+                if (id.HasValue)
+                {
+                    ids.Add(id.Value);
+                }
+            }
+
+            return DashboardMetricRules.NormalizeFilterIds(ids);
+        }
+
+        private static string JoinSelectedIds(ListBox list)
+        {
+            return string.Join(",", SelectedIds(list).Select(id => id.ToString(CultureInfo.InvariantCulture)));
         }
 
         private void BindOps(DashboardPageDto page)

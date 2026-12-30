@@ -15,15 +15,24 @@ namespace AnmolDristi.ITSM.BLL
 
         public DateTime? PeriodTo { get; set; }
 
-        public int? RequestTypeId { get; set; }
+        public IList<int> RequestTypeIds { get; set; }
 
-        public int? PriorityId { get; set; }
+        public IList<int> PriorityIds { get; set; }
 
-        public int? BranchId { get; set; }
+        public IList<int> BranchIds { get; set; }
 
-        public int? CategoryId { get; set; }
+        public IList<int> CategoryIds { get; set; }
 
-        public int? SupportGroupId { get; set; }
+        public IList<int> SupportGroupIds { get; set; }
+
+        public DashboardQuery()
+        {
+            RequestTypeIds = new List<int>();
+            PriorityIds = new List<int>();
+            BranchIds = new List<int>();
+            CategoryIds = new List<int>();
+            SupportGroupIds = new List<int>();
+        }
 
         public bool HasDashboardView { get; set; }
 

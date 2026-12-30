@@ -139,15 +139,28 @@ namespace AnmolDristi.ITSM.BLL
 
         public static string FilterLabel(int? id, IEnumerable<LookupItemDto> items, string allText)
         {
-            if (!id.HasValue || id.Value <= 0)
+            return FilterLabel(id.HasValue ? new[] { id.Value } : null, items, allText);
+        }
+
+        public static string FilterLabel(IEnumerable<int> ids, IEnumerable<LookupItemDto> items, string allText)
+        {
+            var selected = DashboardMetricRules.NormalizeFilterIds(ids);
+            if (selected.Count == 0)
             {
                 return allText;
             }
 
-            var item = (items ?? Enumerable.Empty<LookupItemDto>()).FirstOrDefault(i => i != null && i.Id == id.Value);
-            return item != null && DashboardMetricRules.HasNamedLookupLabel(item.Name)
-                ? item.Name.Trim()
-                : "Unknown (" + id.Value.ToString(CultureInfo.InvariantCulture) + ")";
+            var lookups = items ?? Enumerable.Empty<LookupItemDto>();
+            var labels = new List<string>();
+            foreach (var id in selected)
+            {
+                var item = lookups.FirstOrDefault(i => i != null && i.Id == id);
+                labels.Add(item != null && DashboardMetricRules.HasNamedLookupLabel(item.Name)
+                    ? item.Name.Trim()
+                    : "Unknown (" + id.ToString(CultureInfo.InvariantCulture) + ")");
+            }
+
+            return string.Join(", ", labels);
         }
 
         /// <summary>Returns no sheets when access was refused.</summary>
@@ -174,11 +187,11 @@ namespace AnmolDristi.ITSM.BLL
             summary.Add("Period to", page.PeriodTo.Date);
             summary.Add("Scope", DashboardMetricRules.NamedOrFallback(page.ScopeHeader, page.EffectiveScope));
             summary.Add("Coverage", company ? "Company-wide and selected scope" : "Selected scope only");
-            summary.Add("Request type", FilterLabel(query.RequestTypeId, page.RequestTypes, "All request types"));
-            summary.Add("Priority", FilterLabel(query.PriorityId, page.Priorities, "All priorities"));
-            summary.Add("Home branch", FilterLabel(query.BranchId, page.Branches, "All branches"));
-            summary.Add("Parent category", FilterLabel(query.CategoryId, page.Categories, "All parent categories"));
-            summary.Add("Support group", FilterLabel(query.SupportGroupId, page.SupportGroups, "All support groups"));
+            summary.Add("Request type", FilterLabel(query.RequestTypeIds, page.RequestTypes, "All request types"));
+            summary.Add("Priority", FilterLabel(query.PriorityIds, page.Priorities, "All priorities"));
+            summary.Add("Home branch", FilterLabel(query.BranchIds, page.Branches, "All branches"));
+            summary.Add("Parent category", FilterLabel(query.CategoryIds, page.Categories, "All parent categories"));
+            summary.Add("Support group", FilterLabel(query.SupportGroupIds, page.SupportGroups, "All support groups"));
             if (drill != null)
             {
                 summary.Add("Selected card", DashboardSnapshotRules.Heading(drill.Metric, drill.TotalCount, drill.DistinctTicketCount));

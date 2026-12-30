@@ -381,3 +381,39 @@ The earlier sections stay as written. A later chat request asked to skip the pri
 **Verify on this slice.** Signed-in browser verification: NOT RUN, because the session had expired. PDFs for all four tabs were generated and inspected from an offline copy of the page filled with synthetic data.
 
 This note does not authorize a commit, a SQL run, or a deployment.
+
+### 7.17 Multi-select dashboard filters — additive note (2026-12-30)
+
+The earlier sections stay as written, including the single-value filter
+sentences. A later chat request asked for Select All and Clear on each
+dashboard dropdown. In chat the requester chose to convert Request type,
+Priority, Home branch, Parent category, and Support group to multi-select
+lists, each with Select All and Clear, and to keep Scope single-select.
+Empty or Clear means All. That request is **not** a signed owner decision.
+
+**Filters.** Each of those five lists posts zero or more ids. An empty
+list is All. Select All checks every listed item. A Home branch id that
+is not an active enrolled branch is refused; remaining enrolled ids stay
+selected, or the filter falls back to All branches when none remain.
+
+**Verify on this slice.** Solution rebuild succeeded. `tests/ITSM.DashboardTests`
+printed `All ITSM dashboard tests passed.` A browser open of
+`http://localhost:53713/ITSM/UI/ItsmDashboard.aspx` failed with connection
+refused because IIS Express was not listening. Signed-in Select All, Clear,
+Apply, and multi-value filter checks are **NOT RUN**.
+
+### 7.18 Signed-in multi-select observation — additive note (2026-12-30, later the same day)
+
+The §7.17 sentences stay, including the earlier **NOT RUN** line from
+when IIS Express was not listening. Later the same day IIS Express was
+listening on port 53713. Signed in as Kaushik Kumar Majhi on
+`ItsmDashboard.aspx` with From 2026-11-30, To 2026-12-30, Scope Self:
+
+- Request type Select All showed **4 selected**. Clear restored **All request types**.
+- IR and SR then Apply kept **2 selected**. Open changed from 11 to 4. Pending approval changed from 4 to 0. Created in period changed from 38 to 26. Attention tickets shown were IR and SR.
+- Reset filters restored Open 11 and the earlier attention list, including MD and CR tickets.
+- Priority Select All showed **4 selected**. Clear restored **All priorities**.
+- Home branch, Parent category, and Support group each opened with Select All and Clear.
+- After a later layout fix, the second filter row lined up with Apply. After a later stacking fix, the open Parent category list showed IT Helpdesk above the dashboard tabs.
+
+This note does not authorize a commit, a SQL run, a deployment, or acceptance.

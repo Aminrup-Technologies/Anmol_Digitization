@@ -649,25 +649,78 @@ namespace AnmolDristi.ITSM.BLL
         }
 
         /// <summary>
+        /// Distinct positive ids. An empty result means the filter is All.
+        /// </summary>
+        public static List<int> NormalizeFilterIds(IEnumerable<int> ids)
+        {
+            if (ids == null)
+            {
+                return new List<int>();
+            }
+
+            return ids.Where(id => id > 0).Distinct().ToList();
+        }
+
+        /// <summary>
+        /// Empty selected ids match every ticket. Otherwise the ticket id must
+        /// be one of the selected ids.
+        /// </summary>
+        public static bool MatchesIdFilter(int ticketId, IList<int> selectedIds)
+        {
+            var ids = NormalizeFilterIds(selectedIds);
+            return ids.Count == 0 || ids.Contains(ticketId);
+        }
+
+        public static bool MatchesIdFilter(int? ticketId, IList<int> selectedIds)
+        {
+            var ids = NormalizeFilterIds(selectedIds);
+            return ids.Count == 0 || (ticketId.HasValue && ids.Contains(ticketId.Value));
+        }
+
+        /// <summary>
         /// Accepts a Home branch filter only when it is one of the company's
         /// active enrolled branches (MST_Branch.Id). Anything else is refused
         /// and the filter falls back to All branches.
         /// </summary>
         public static int? ResolveBranchFilter(int? requested, ICollection<int> enrolledBranchIds, out bool refused)
         {
+            var resolved = ResolveBranchFilters(
+                requested.HasValue ? new[] { requested.Value } : null,
+                enrolledBranchIds,
+                out refused);
+            return resolved.Count == 0 ? (int?)null : resolved[0];
+        }
+
+        /// <summary>
+        /// Keeps only enrolled branch ids. Any refused id sets refused. If
+        /// nothing valid remains, the filter falls back to All branches.
+        /// </summary>
+        public static List<int> ResolveBranchFilters(
+            IEnumerable<int> requested,
+            ICollection<int> enrolledBranchIds,
+            out bool refused)
+        {
             refused = false;
-            if (!requested.HasValue || requested.Value <= 0)
+            var ids = NormalizeFilterIds(requested);
+            if (ids.Count == 0)
             {
-                return null;
+                return ids;
             }
 
-            if (enrolledBranchIds != null && enrolledBranchIds.Contains(requested.Value))
+            var kept = new List<int>();
+            foreach (var id in ids)
             {
-                return requested;
+                if (enrolledBranchIds != null && enrolledBranchIds.Contains(id))
+                {
+                    kept.Add(id);
+                }
+                else
+                {
+                    refused = true;
+                }
             }
 
-            refused = true;
-            return null;
+            return kept;
         }
 
         public static string NamedOrFallback(string name, string fallback)

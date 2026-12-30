@@ -102,8 +102,8 @@ namespace AnmolDristi.ITSM.BLL
 
                 BindLookups(context, result, companyId);
                 bool branchRefused;
-                query.BranchId = DashboardMetricRules.ResolveBranchFilter(
-                    query.BranchId, result.Branches.Select(b => b.Id).ToList(), out branchRefused);
+                query.BranchIds = DashboardMetricRules.ResolveBranchFilters(
+                    query.BranchIds, result.Branches.Select(b => b.Id).ToList(), out branchRefused);
                 result.RequestedBranchRefused = branchRefused;
 
                 if (companyId <= 0)
@@ -358,34 +358,34 @@ namespace AnmolDristi.ITSM.BLL
                         || (t.ResolvedOn.HasValue && t.ResolvedOn.Value >= periodFrom && t.ResolvedOn.Value < periodToExclusive)
                         || (t.ClosedOn.HasValue && t.ClosedOn.Value >= periodFrom && t.ClosedOn.Value < periodToExclusive)
                         || (t.Status != null && !t.Status.IsTerminal)));
-            if (query.RequestTypeId.HasValue && query.RequestTypeId.Value > 0)
+            var requestTypeIds = DashboardMetricRules.NormalizeFilterIds(query.RequestTypeIds);
+            if (requestTypeIds.Count > 0)
             {
-                var requestTypeId = query.RequestTypeId.Value;
-                q = q.Where(t => t.RequestTypeId == requestTypeId);
+                q = q.Where(t => requestTypeIds.Contains(t.RequestTypeId));
             }
 
-            if (query.PriorityId.HasValue && query.PriorityId.Value > 0)
+            var priorityIds = DashboardMetricRules.NormalizeFilterIds(query.PriorityIds);
+            if (priorityIds.Count > 0)
             {
-                var priorityId = query.PriorityId.Value;
-                q = q.Where(t => t.PriorityId == priorityId);
+                q = q.Where(t => priorityIds.Contains(t.PriorityId));
             }
 
-            if (query.BranchId.HasValue && query.BranchId.Value > 0)
+            var branchIds = DashboardMetricRules.NormalizeFilterIds(query.BranchIds);
+            if (branchIds.Count > 0)
             {
-                var branchId = query.BranchId.Value;
-                q = q.Where(t => t.BranchId == branchId);
+                q = q.Where(t => branchIds.Contains(t.BranchId));
             }
 
-            if (query.CategoryId.HasValue && query.CategoryId.Value > 0)
+            var categoryIds = DashboardMetricRules.NormalizeFilterIds(query.CategoryIds);
+            if (categoryIds.Count > 0)
             {
-                var categoryId = query.CategoryId.Value;
-                q = q.Where(t => t.CategoryId == categoryId);
+                q = q.Where(t => categoryIds.Contains(t.CategoryId));
             }
 
-            if (query.SupportGroupId.HasValue && query.SupportGroupId.Value > 0)
+            var supportGroupIds = DashboardMetricRules.NormalizeFilterIds(query.SupportGroupIds);
+            if (supportGroupIds.Count > 0)
             {
-                var supportGroupId = query.SupportGroupId.Value;
-                q = q.Where(t => t.SupportGroupId == supportGroupId);
+                q = q.Where(t => t.SupportGroupId.HasValue && supportGroupIds.Contains(t.SupportGroupId.Value));
             }
 
             var rows = q.Select(t => new DashTicketRow

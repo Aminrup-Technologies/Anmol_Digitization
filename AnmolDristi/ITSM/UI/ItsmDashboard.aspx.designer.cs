@@ -37,15 +37,15 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.DropDownList ddlScope;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlRequestType;
+        protected global::System.Web.UI.WebControls.ListBox ddlRequestType;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlPriority;
+        protected global::System.Web.UI.WebControls.ListBox ddlPriority;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlBranch;
+        protected global::System.Web.UI.WebControls.ListBox ddlBranch;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlCategory;
+        protected global::System.Web.UI.WebControls.ListBox ddlCategory;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlSupportGroup;
+        protected global::System.Web.UI.WebControls.ListBox ddlSupportGroup;
 
         protected global::System.Web.UI.WebControls.Button btnApply;
 

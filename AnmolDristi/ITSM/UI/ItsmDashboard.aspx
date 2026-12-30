@@ -11,6 +11,8 @@
               Dashboard open-work excludes Resolved. Tables have highlighted
               headers and light vertical separators. Company snapshot cards
               filter the grid below them. Sections are grouped into tabs.
+              Request type, Priority, Home branch, Parent category, and
+              Support group are multi-select lists with Select All and Clear.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Dashboard" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="ItsmDashboard.aspx.cs"
@@ -83,7 +85,87 @@
             box-shadow: none;
             width: 100%;
         }
-        .dash-apply-wrap { padding-bottom: 1px; }
+        .dash-ms { position: relative; }
+        .dash-ms-toggle {
+            position: relative;
+            text-align: left;
+            background: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding-right: 22px;
+            margin: 0;
+        }
+        .dash-ms-toggle:after {
+            content: "";
+            position: absolute;
+            right: 10px;
+            top: 14px;
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 5px solid #64748b;
+        }
+        .dash-ms-panel {
+            position: absolute;
+            z-index: 30;
+            left: 0;
+            right: 0;
+            top: calc(100% + 4px);
+            background: #fff;
+            border: 1px solid #d7dee8;
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+            padding: 8px;
+        }
+        .dash-ms-actions {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+        .dash-ms-actions button {
+            border: 0;
+            background: transparent;
+            color: #1d4ed8;
+            font-size: 12px;
+            font-weight: 650;
+            padding: 0;
+        }
+        .dash-ms-options {
+            max-height: 180px;
+            overflow: auto;
+        }
+        .dash-ms-options label {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            font-weight: 400;
+            font-size: 13px;
+            color: #1f2937;
+            margin: 0 0 4px;
+        }
+        .dash-ms-list {
+            position: absolute;
+            left: -9999px;
+            width: 1px;
+            height: 1px;
+            min-height: 0;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            border: 0;
+        }
+        .dash-ms-native .dash-ms-list {
+            position: static;
+            left: auto;
+            width: 100%;
+            height: auto;
+            min-height: 88px;
+            padding: 6px 12px;
+            border: 1px solid #d7dee8;
+        }
+        .dash-ms-native .dash-ms-toggle,
+        .dash-ms-native .dash-ms-panel { display: none; }
+        .dash-apply-wrap { padding-bottom: 0; }
         .dash-apply {
             min-width: 96px;
             min-height: 34px;
@@ -572,6 +654,7 @@
             .dash-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
             .dash-filters label { margin-bottom: 0; }
             .dash-filters .form-control { -webkit-appearance: none; appearance: none; border: 0; padding: 0; height: auto; min-height: 0; background: transparent; font-weight: 600; color: #0f172a; }
+            .dash-ms-toggle:after, .dash-ms-panel, .dash-ms-list { display: none !important; }
             .dash-filters input::-webkit-calendar-picker-indicator { display: none; }
             .dash-page .dash-chart-wrap, #legendVolumeByType + .dash-chart-wrap { height: auto; }
             .dash-chart-wrap canvas { width: 100% !important; height: auto !important; max-height: 300px; object-fit: contain; }
@@ -644,23 +727,73 @@
                                 </div>
                                 <div class="form-group">
                                     <label for="<%= ddlRequestType.ClientID %>">Request type</label>
-                                    <asp:DropDownList ID="ddlRequestType" runat="server" CssClass="form-control"></asp:DropDownList>
+                                    <div class="dash-ms dash-ms-native" data-all="All request types">
+                                        <button type="button" class="dash-ms-toggle form-control" aria-haspopup="listbox" aria-expanded="false">All request types</button>
+                                        <div class="dash-ms-panel" hidden>
+                                            <div class="dash-ms-actions">
+                                                <button type="button" class="dash-ms-all">Select All</button>
+                                                <button type="button" class="dash-ms-clear">Clear</button>
+                                            </div>
+                                            <div class="dash-ms-options"></div>
+                                        </div>
+                                        <asp:ListBox ID="ddlRequestType" runat="server" SelectionMode="Multiple" CssClass="form-control dash-ms-list"></asp:ListBox>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label for="<%= ddlPriority.ClientID %>">Priority</label>
-                                    <asp:DropDownList ID="ddlPriority" runat="server" CssClass="form-control"></asp:DropDownList>
+                                    <div class="dash-ms dash-ms-native" data-all="All priorities">
+                                        <button type="button" class="dash-ms-toggle form-control" aria-haspopup="listbox" aria-expanded="false">All priorities</button>
+                                        <div class="dash-ms-panel" hidden>
+                                            <div class="dash-ms-actions">
+                                                <button type="button" class="dash-ms-all">Select All</button>
+                                                <button type="button" class="dash-ms-clear">Clear</button>
+                                            </div>
+                                            <div class="dash-ms-options"></div>
+                                        </div>
+                                        <asp:ListBox ID="ddlPriority" runat="server" SelectionMode="Multiple" CssClass="form-control dash-ms-list"></asp:ListBox>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label for="<%= ddlBranch.ClientID %>">Home branch</label>
-                                    <asp:DropDownList ID="ddlBranch" runat="server" CssClass="form-control"></asp:DropDownList>
+                                    <div class="dash-ms dash-ms-native" data-all="All branches">
+                                        <button type="button" class="dash-ms-toggle form-control" aria-haspopup="listbox" aria-expanded="false">All branches</button>
+                                        <div class="dash-ms-panel" hidden>
+                                            <div class="dash-ms-actions">
+                                                <button type="button" class="dash-ms-all">Select All</button>
+                                                <button type="button" class="dash-ms-clear">Clear</button>
+                                            </div>
+                                            <div class="dash-ms-options"></div>
+                                        </div>
+                                        <asp:ListBox ID="ddlBranch" runat="server" SelectionMode="Multiple" CssClass="form-control dash-ms-list"></asp:ListBox>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label for="<%= ddlCategory.ClientID %>">Parent category</label>
-                                    <asp:DropDownList ID="ddlCategory" runat="server" CssClass="form-control"></asp:DropDownList>
+                                    <div class="dash-ms dash-ms-native" data-all="All parent categories">
+                                        <button type="button" class="dash-ms-toggle form-control" aria-haspopup="listbox" aria-expanded="false">All parent categories</button>
+                                        <div class="dash-ms-panel" hidden>
+                                            <div class="dash-ms-actions">
+                                                <button type="button" class="dash-ms-all">Select All</button>
+                                                <button type="button" class="dash-ms-clear">Clear</button>
+                                            </div>
+                                            <div class="dash-ms-options"></div>
+                                        </div>
+                                        <asp:ListBox ID="ddlCategory" runat="server" SelectionMode="Multiple" CssClass="form-control dash-ms-list"></asp:ListBox>
+                                    </div>
                                 </div>
                                 <div class="form-group">
                                     <label for="<%= ddlSupportGroup.ClientID %>">Support group</label>
-                                    <asp:DropDownList ID="ddlSupportGroup" runat="server" CssClass="form-control"></asp:DropDownList>
+                                    <div class="dash-ms dash-ms-native" data-all="All support groups">
+                                        <button type="button" class="dash-ms-toggle form-control" aria-haspopup="listbox" aria-expanded="false">All support groups</button>
+                                        <div class="dash-ms-panel" hidden>
+                                            <div class="dash-ms-actions">
+                                                <button type="button" class="dash-ms-all">Select All</button>
+                                                <button type="button" class="dash-ms-clear">Clear</button>
+                                            </div>
+                                            <div class="dash-ms-options"></div>
+                                        </div>
+                                        <asp:ListBox ID="ddlSupportGroup" runat="server" SelectionMode="Multiple" CssClass="form-control dash-ms-list"></asp:ListBox>
+                                    </div>
                                 </div>
                                 <div class="form-group dash-apply-wrap">
                                     <asp:Button ID="btnApply" runat="server" Text="Apply" CssClass="btn btn-primary dash-apply"
@@ -1655,7 +1788,7 @@
                     ["From and To", "Both dates are included. The default starts 30 days ago and the longest range is 366 days. These dates limit period figures only. Current figures such as Open and aging ignore them."],
                     ["Scope", "Self is you. Reportee is you and your reporting tree. Region and Department are people in your company who currently share your region or department. You see only the scopes available to you."],
                     ["Coverage", "Scope changes the scoped panels and Agent performance. Company panels stay company-wide."],
-                    ["Other filters", "Request type, Priority, Home branch, Parent category, and Support group narrow the tickets in every panel."],
+                    ["Other filters", "Request type, Priority, Home branch, Parent category, and Support group narrow the tickets in every panel. Each of those lists can take more than one value. Select All checks every item. Clear leaves the list empty, which means All. Apply after changing a list."],
                     ["Home branch", "Lists only branches that are enrolled and active for your company in Company Branches. All branches still includes tickets from every branch."],
                     ["Apply and Reset filters", "Both keep you on the current tab. Reset filters restores the default dates and scope, clears every filter, and closes any open selection."],
                     ["Export to Excel", "Downloads one workbook with a sheet for each section on every tab, using the filters you last applied. It includes the full Needs attention list and every row of any open selection. Changes you have not applied are ignored."],
@@ -2183,8 +2316,18 @@
                 return controls.map(function (id, i) {
                     var v = applied[i] || "";
                     if (i < 2) { return niceDate(v); }
-                    var opt = list(document.getElementById(id).options).filter(function (o) { return o.value === v; })[0];
-                    return opt ? text(opt) : (v || "-");
+                    var el = document.getElementById(id);
+                    if (i === 2) {
+                        var opt = list(el.options).filter(function (o) { return o.value === v; })[0];
+                        return opt ? text(opt) : (v || "-");
+                    }
+                    if (!v) {
+                        var wrap = el.closest ? el.closest(".dash-ms") : null;
+                        return wrap && wrap.getAttribute("data-all") ? wrap.getAttribute("data-all") : "All";
+                    }
+                    var wanted = v.split(",");
+                    var labels = list(el.options).filter(function (o) { return wanted.indexOf(o.value) >= 0; }).map(function (o) { return text(o); });
+                    return labels.length ? labels.join(", ") : v;
                 });
             }
 
@@ -2384,6 +2527,85 @@
                         } catch (e) { finish(e); }
                     });
                 }).catch(function (e) { finish(e || new Error("PDF export failed")); });
+            });
+        })();
+    </script>
+    <script type="text/javascript">
+        (function () {
+            function list(nodes) { return Array.prototype.slice.call(nodes); }
+            function closeAll(except) {
+                list(document.querySelectorAll(".dash-ms")).forEach(function (wrap) {
+                    if (wrap === except) { return; }
+                    var panel = wrap.querySelector(".dash-ms-panel");
+                    var toggle = wrap.querySelector(".dash-ms-toggle");
+                    if (panel) { panel.hidden = true; }
+                    if (toggle) { toggle.setAttribute("aria-expanded", "false"); }
+                });
+            }
+            function selectedLabels(select) {
+                return list(select.options).filter(function (o) { return o.selected; }).map(function (o) { return o.text; });
+            }
+            function refresh(wrap) {
+                var select = wrap.querySelector("select");
+                var toggle = wrap.querySelector(".dash-ms-toggle");
+                var allText = wrap.getAttribute("data-all") || "All";
+                var labels = selectedLabels(select);
+                toggle.textContent = labels.length === 0 ? allText : (labels.length === 1 ? labels[0] : labels.length + " selected");
+                toggle.title = labels.length ? labels.join(", ") : allText;
+                list(wrap.querySelectorAll(".dash-ms-options input")).forEach(function (box) {
+                    var match = list(select.options).filter(function (o) { return o.value === box.value; })[0];
+                    box.checked = !!(match && match.selected);
+                });
+            }
+            function build(wrap) {
+                var select = wrap.querySelector("select");
+                var options = wrap.querySelector(".dash-ms-options");
+                if (!select || !options) { return; }
+                options.innerHTML = "";
+                list(select.options).forEach(function (opt) {
+                    var label = document.createElement("label");
+                    var box = document.createElement("input");
+                    box.type = "checkbox";
+                    box.value = opt.value;
+                    box.checked = opt.selected;
+                    box.addEventListener("change", function () {
+                        opt.selected = box.checked;
+                        refresh(wrap);
+                    });
+                    label.appendChild(box);
+                    label.appendChild(document.createTextNode(opt.text));
+                    options.appendChild(label);
+                });
+                wrap.classList.remove("dash-ms-native");
+                refresh(wrap);
+            }
+            list(document.querySelectorAll(".dash-ms")).forEach(function (wrap) {
+                var toggle = wrap.querySelector(".dash-ms-toggle");
+                var panel = wrap.querySelector(".dash-ms-panel");
+                build(wrap);
+                if (!toggle || !panel) { return; }
+                toggle.addEventListener("click", function () {
+                    var open = panel.hidden;
+                    closeAll(wrap);
+                    panel.hidden = !open;
+                    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+                });
+                wrap.querySelector(".dash-ms-all").addEventListener("click", function () {
+                    list(wrap.querySelector("select").options).forEach(function (o) { o.selected = true; });
+                    refresh(wrap);
+                });
+                wrap.querySelector(".dash-ms-clear").addEventListener("click", function () {
+                    list(wrap.querySelector("select").options).forEach(function (o) { o.selected = false; });
+                    refresh(wrap);
+                });
+            });
+            document.addEventListener("click", function (e) {
+                var node = e.target;
+                while (node && node !== document) {
+                    if (node.classList && node.classList.contains("dash-ms")) { return; }
+                    node = node.parentNode;
+                }
+                closeAll();
             });
         })();
     </script>
