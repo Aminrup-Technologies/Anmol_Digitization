@@ -40,6 +40,24 @@ namespace AnmolDristi.ITSM.BLL
 
     public class CompanyItTeamAdminService
     {
+        /// <summary>
+        /// True when this employee is an active, same-company Company IT Team
+        /// member eligible to raise a Change Request.
+        /// </summary>
+        public bool IsActiveMember(int companyId, string employeeCode)
+        {
+            if (companyId <= 0)
+            {
+                return false;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                return CompanyItTeamAccess.IsActiveCompanyItTeamMember(
+                    context, employeeCode, companyId);
+            }
+        }
+
         public List<CompanyItTeamMemberDto> ListMembers(int companyId)
         {
             if (companyId <= 0)

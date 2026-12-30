@@ -8,6 +8,7 @@
 
 using System;
 using System.Drawing;
+using System.Web;
 using System.Web.UI.WebControls;
 using AnmolDristi.ITSM.BLL;
 
@@ -26,6 +27,8 @@ namespace AnmolDristi.ITSM.UI
             }
 
             RequirePermission(ManagePermission);
+
+            BindRoleHint();
 
             if (!IsPostBack)
             {
@@ -59,7 +62,7 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            ShowMessage("Member saved.", true);
+            ShowMessage(CompanyItTeamDashboardHint.AfterMemberSaved, true);
             BindMembers();
         }
 
@@ -99,9 +102,16 @@ namespace AnmolDristi.ITSM.UI
             ShowMessage(
                 string.Equals(e.CommandName, "Deactivate", StringComparison.OrdinalIgnoreCase)
                     ? "Member deactivated."
-                    : "Member activated.",
+                    : CompanyItTeamDashboardHint.AfterMemberActivated,
                 true);
             BindMembers();
+        }
+
+        private void BindRoleHint()
+        {
+            litRoleHint.Text = "<div class='alert alert-info'>"
+                + HttpUtility.HtmlEncode(CompanyItTeamDashboardHint.AdminPageHint)
+                + "</div>";
         }
 
         private void BindEmployees()

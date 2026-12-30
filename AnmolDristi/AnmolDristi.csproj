@@ -1795,6 +1795,7 @@
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityRules.cs" />
     <Compile Include="ITSM\BLL\TaxonomyAvailabilityAdminService.cs" />
     <Compile Include="ITSM\BLL\CompanyItTeamRules.cs" />
+    <Compile Include="ITSM\BLL\CompanyItTeamDashboardHint.cs" />
     <Compile Include="ITSM\BLL\CompanyItTeamAccess.cs" />
     <Compile Include="ITSM\BLL\CompanyItTeamAdminService.cs" />
     <Compile Include="ITSM\DAL\Entities\CompanyItTeamMember.cs" />

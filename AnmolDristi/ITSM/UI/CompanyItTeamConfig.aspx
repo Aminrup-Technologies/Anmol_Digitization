@@ -29,6 +29,7 @@
                             The Global IT Head still cannot. Change Request also needs
                             at least one parent category on Category Config.
                         </p>
+                        <asp:Literal ID="litRoleHint" runat="server"></asp:Literal>
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <div class="form-inline" style="margin-bottom: 12px;">
@@ -45,6 +46,10 @@
                                 <asp:BoundField DataField="EmployeeCode" HeaderText="Employee" />
                                 <asp:BoundField DataField="EmployeeName" HeaderText="Name" />
                                 <asp:CheckBoxField DataField="IsActive" HeaderText="Active" ReadOnly="true" />
+                                <asp:HyperLinkField Text="Edit employee"
+                                    DataNavigateUrlFields="EmployeeCode"
+                                    DataNavigateUrlFormatString="~/EditEmployee.aspx?EmployeeCode={0}"
+                                    HeaderText="Roles" />
                                 <asp:TemplateField>
                                     <ItemTemplate>
                                         <asp:LinkButton ID="lnkToggle" runat="server"

@@ -18,6 +18,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
         {
             ExistingApprovalAuthorityPolicy();
             CompanyItTeamChangeRequestGate();
+            CompanyItTeamDashboardHintCopy();
             GlobalItHeadSelfServiceSeeding();
             RejectionTerminalStatusResolution();
             Auth1ApprovalsTabDiscovery();
@@ -81,6 +82,28 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 && !CompanyItTeamRules.IsEligibleCrCreator(false, "Active", 10, 10)
                 && CompanyItTeamRules.IsEligibleCrCreator(true, "Active", 10, 10),
                 "only an active same-company membership row is eligible");
+        }
+
+        private static void CompanyItTeamDashboardHintCopy()
+        {
+            Expect(
+                CompanyItTeamDashboardHint.UseWarning(false, false)
+                && !CompanyItTeamDashboardHint.UseWarning(true, false)
+                && !CompanyItTeamDashboardHint.UseWarning(false, true),
+                "the warning hint is only for a mapped member who cannot open the dashboard");
+            Expect(
+                CompanyItTeamDashboardHint.ForMappedEmployee(false, false)
+                    .IndexOf("ITSM Agent", StringComparison.Ordinal) >= 0
+                && CompanyItTeamDashboardHint.ForMappedEmployee(true, true)
+                    .IndexOf("already holds ITSM Agent", StringComparison.Ordinal) >= 0
+                && CompanyItTeamDashboardHint.ForMappedEmployee(false, true)
+                    .IndexOf("already opens the ITSM Dashboard", StringComparison.Ordinal) >= 0,
+                "mapped-member hints point the admin at ITSM Agent or confirm an existing role");
+            Expect(
+                CompanyItTeamDashboardHint.HoldsDashboardOpenPermission("ITSM.Dashboard.View")
+                && CompanyItTeamDashboardHint.HoldsDashboardOpenPermission("ITSM.Queue.View")
+                && !CompanyItTeamDashboardHint.HoldsDashboardOpenPermission("ITSM.Ticket.View"),
+                "dashboard open permission is Dashboard.View or Queue.View");
         }
 
         private static void GlobalItHeadSelfServiceSeeding()

@@ -10,6 +10,7 @@ using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 using AnmolDristi.DAL;
+using AnmolDristi.ITSM.BLL;
 
 namespace AnmolDristi
 {
@@ -50,6 +51,8 @@ namespace AnmolDristi
                 pnlEditor.Visible = false;
                 return;
             }
+
+            BindCompanyItTeamHint();
 
             if (!IsPostBack)
             {
@@ -728,7 +731,59 @@ namespace AnmolDristi
 
             BindRoles();
             BindPermissions();
+            BindCompanyItTeamHint();
             BindAudit();
+        }
+
+        private void BindCompanyItTeamHint()
+        {
+            lit_CompanyItTeamHint.Text = string.Empty;
+
+            if (_target == null || _target["CompanyId"] == DBNull.Value)
+            {
+                return;
+            }
+
+            int companyId;
+            if (!int.TryParse(Convert.ToString(_target["CompanyId"]), out companyId) || companyId <= 0)
+            {
+                return;
+            }
+
+            if (!new CompanyItTeamAdminService().IsActiveMember(companyId, _targetCode))
+            {
+                return;
+            }
+
+            bool holdsAgentRole = UserAdminRepository.UserHasRoleKey(
+                _targetUserId, ItsmAgentEligibilityRules.AgentRoleKey);
+            bool dashboardAlreadyOpens = HoldsDashboardOpenPermission(_targetUserId);
+            string hint = CompanyItTeamDashboardHint.ForMappedEmployee(
+                holdsAgentRole, dashboardAlreadyOpens);
+            if (string.IsNullOrEmpty(hint))
+            {
+                return;
+            }
+
+            string css = CompanyItTeamDashboardHint.UseWarning(holdsAgentRole, dashboardAlreadyOpens)
+                ? "alert alert-warning py-2 mb-3"
+                : "alert alert-info py-2 mb-3";
+            lit_CompanyItTeamHint.Text = "<div class='" + css + "'>"
+                + HttpUtility.HtmlEncode(hint)
+                + "</div>";
+        }
+
+        private static bool HoldsDashboardOpenPermission(int userId)
+        {
+            foreach (var permission in UserAdminRepository.GetEffectivePermissions(userId))
+            {
+                if (CompanyItTeamDashboardHint.HoldsDashboardOpenPermission(permission.PermissionKey))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static string DescribeRoleChanges(UserRoleChangeResult result)

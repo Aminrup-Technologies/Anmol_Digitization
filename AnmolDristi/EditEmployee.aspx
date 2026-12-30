@@ -218,6 +218,8 @@
                     </div>
                 </div>
 
+                <asp:Literal ID="lit_CompanyItTeamHint" runat="server"></asp:Literal>
+
                 <div class="row">
                     <div class="col-md-12 col-sm-12">
                         <div class="x_panel">
