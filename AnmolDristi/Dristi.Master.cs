@@ -258,8 +258,7 @@ namespace AnmolDristi
 
             // ITSM module is visible to every authenticated employee.
             // Ticket Queue and Create Ticket are shown in the ITSM menu.
-            // Category Config and Approval Config stay hidden until their
-            // UI.*.View keys are granted (ApplyUiPermissions above).
+            // Admin config pages are reached from Admin Home, not the sidebar.
             if (ITSM_Module != null)
                 ITSM_Module.Visible = true;
             if (ITSM_TicketList != null)
@@ -301,74 +300,18 @@ namespace AnmolDristi
             if (VMS_MyVisitors != null)
                 VMS_MyVisitors.Visible = true;
 
-            // SLA Config has no read-only View mode: the page requires
-            // ITSM.SlaConfig.Manage on load. Gate the menu on Manage after
-            // ITSM_Module is forced visible — Control.Visible is false while
-            // any parent is hidden, so checking Visible before the force-show
-            // would skip the Manage gate for View-only users (always-403 link).
-            if (ITSM_SlaConfig != null)
-            {
-                ITSM_SlaConfig.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.SlaConfig.Manage");
-            }
+            // Admin config pages stay in markup (so UI.*.View ControlIds still
+            // resolve) but are hidden from the sidebar after ApplyUiPermissions
+            // and the ITSM_Module force-show. Admins open them from Admin Home.
+            // Page-level Manage checks on those URLs are unchanged.
+            HideItsmAdminConfigMenuItems();
 
-            // Support Group Config has no dedicated UI.*.View key. The page
-            // requires ITSM.ApprovalConfig.Manage (existing admin key). Gate
-            // the menu on that same Manage permission after the module force-show.
-            if (ITSM_SupportGroupConfig != null)
-            {
-                ITSM_SupportGroupConfig.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.ApprovalConfig.Manage");
-            }
-
-            // Routing Dry Run (read-only) uses the same admin permission as
-            // Support Group Config and Approval Config.
-            if (ITSM_RoutingDryRun != null)
-            {
-                ITSM_RoutingDryRun.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.ApprovalConfig.Manage");
-            }
-
-            // Notification Config has no read-only View mode: the page requires
-            // ITSM.NotificationConfig.Manage on load. Gate the menu on Manage
-            // after the module force-show (same pattern as SLA Config).
-            if (ITSM_NotificationConfig != null)
-            {
-                ITSM_NotificationConfig.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.NotificationConfig.Manage");
-            }
-
-            // Company IT Team has no dedicated UI.*.View key. The page requires
-            // ITSM.CategoryConfig.Manage. Gate the menu on that key after the
-            // module force-show, same pattern as Support Group Config.
-            if (ITSM_CompanyItTeam != null)
-            {
-                ITSM_CompanyItTeam.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.CategoryConfig.Manage");
-            }
-
-            // Branch routing layer (O-5): Company Branches reuses
-            // ITSM.CategoryConfig.Manage, Routing Policy reuses
-            // ITSM.ApprovalConfig.Manage. Same gate pattern as above.
-            if (ITSM_CompanyBranches != null)
-            {
-                ITSM_CompanyBranches.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.CategoryConfig.Manage");
-            }
-
-            if (ITSM_RoutingPolicy != null)
-            {
-                ITSM_RoutingPolicy.Visible = PermissionHelper.CurrentUserHasPermission(
-                    "ITSM.ApprovalConfig.Manage");
-            }
-
-            // 2026-12-28: QA Owner Delegation is for the QA owner themselves, who
-            // needs no ITSM admin key, and for ITSM admins.
+            // QA Owner Delegation stays on the sidebar only for the current QA
+            // owner, who often has no ITSM admin key. ITSM admins open the same
+            // page from the Admin Home tile. The page itself still allows both.
             if (ITSM_ApprovalDelegation != null)
             {
-                ITSM_ApprovalDelegation.Visible =
-                    PermissionHelper.CurrentUserHasPermission("ITSM.ApprovalConfig.Manage")
-                    || IsQaOwner(Convert.ToString(Session["WORKMAN"]));
+                ITSM_ApprovalDelegation.Visible = IsQaOwner(Convert.ToString(Session["WORKMAN"]));
             }
 
             // ITSM Admin Home lists every admin page; shown when the user holds
@@ -390,6 +333,32 @@ namespace AnmolDristi
                     AnmolDristi.ITSM.UI.ItsmAdminHome.FromQueryValue,
                     StringComparison.OrdinalIgnoreCase);
             }
+        }
+
+        /// <summary>
+        /// Keeps ITSM admin config links in the control tree for PermissionHelper,
+        /// but hides them from the sidebar. Admin Home is the entry point.
+        /// </summary>
+        private void HideItsmAdminConfigMenuItems()
+        {
+            if (ITSM_ApprovalConfig != null)
+                ITSM_ApprovalConfig.Visible = false;
+            if (ITSM_CategoryConfig != null)
+                ITSM_CategoryConfig.Visible = false;
+            if (ITSM_CompanyItTeam != null)
+                ITSM_CompanyItTeam.Visible = false;
+            if (ITSM_CompanyBranches != null)
+                ITSM_CompanyBranches.Visible = false;
+            if (ITSM_SlaConfig != null)
+                ITSM_SlaConfig.Visible = false;
+            if (ITSM_SupportGroupConfig != null)
+                ITSM_SupportGroupConfig.Visible = false;
+            if (ITSM_RoutingPolicy != null)
+                ITSM_RoutingPolicy.Visible = false;
+            if (ITSM_RoutingDryRun != null)
+                ITSM_RoutingDryRun.Visible = false;
+            if (ITSM_NotificationConfig != null)
+                ITSM_NotificationConfig.Visible = false;
         }
 
         internal const string QaOwnerCacheKey = "ITSM_QaOwnerCodes";
