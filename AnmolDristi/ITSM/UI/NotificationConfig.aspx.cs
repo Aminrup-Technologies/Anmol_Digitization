@@ -30,6 +30,7 @@ namespace AnmolDristi.ITSM.UI
             if (!IsPostBack)
             {
                 BindRequestTypes();
+                BindApprovalTiming();
                 BindCompanyMatrix();
                 BindRequestTypeMatrix();
             }
@@ -40,6 +41,34 @@ namespace AnmolDristi.ITSM.UI
             RequirePermission(ManagePermission);
             ClearMessage();
             BindRequestTypeMatrix();
+        }
+
+        protected void btnSaveApprovalTiming_Click(object sender, EventArgs e)
+        {
+            RequirePermission(ManagePermission);
+            ClearMessage();
+
+            int companyId;
+            if (!TryResolveCompany(out companyId))
+            {
+                return;
+            }
+
+            var result = new ApprovalMailTimingService().Save(
+                companyId, chkNotifyL2InParallel.Checked, CurrentEmployeeCode);
+            if (!result.Success)
+            {
+                ShowMessage(result.Error, false);
+                BindApprovalTiming();
+                return;
+            }
+
+            ShowMessage(
+                chkNotifyL2InParallel.Checked
+                    ? "Approval mail timing saved. L2 will be mailed in parallel with L1."
+                    : "Approval mail timing saved. L2 will be mailed after L1 approves.",
+                true);
+            BindApprovalTiming();
         }
 
         protected void btnSaveCompany_Click(object sender, EventArgs e)
@@ -113,6 +142,32 @@ namespace AnmolDristi.ITSM.UI
             {
                 ddlRequestType.Items.Add(new ListItem("-- No request types --", string.Empty));
             }
+        }
+
+        private void BindApprovalTiming()
+        {
+            int companyId;
+            if (!TryResolveCompany(out companyId))
+            {
+                chkNotifyL2InParallel.Checked = false;
+                chkNotifyL2InParallel.Enabled = false;
+                btnSaveApprovalTiming.Enabled = false;
+                return;
+            }
+
+            var state = new ApprovalMailTimingService().Load(companyId);
+            if (!state.TableInstalled)
+            {
+                chkNotifyL2InParallel.Checked = false;
+                chkNotifyL2InParallel.Enabled = false;
+                btnSaveApprovalTiming.Enabled = false;
+                ShowMessage(ApprovalMailTimingService.MissingTableMessage, false);
+                return;
+            }
+
+            chkNotifyL2InParallel.Enabled = true;
+            btnSaveApprovalTiming.Enabled = true;
+            chkNotifyL2InParallel.Checked = state.NotifyLaterApproverInParallel;
         }
 
         private void BindCompanyMatrix()

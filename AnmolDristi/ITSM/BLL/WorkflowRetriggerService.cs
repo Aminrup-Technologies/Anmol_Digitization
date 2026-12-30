@@ -285,16 +285,18 @@ namespace AnmolDristi.ITSM.BLL
 
                     context.SaveChanges();
                     var note = "An ITSM administrator restarted the approval workflow. Reason: " + reasonText;
+                    var notifyInParallel = ApprovalMailTimingService.IsParallel(context, ticket.CompanyId);
                     for (var i = 0; i < planned.Count; i++)
                     {
+                        if (!ApprovalMailTimingRules.ShouldNotifyOnRestart(
+                            planned[i].Key, plan.SeedManagerApproval, notifyInParallel))
+                        {
+                            continue;
+                        }
+
                         if (MasterDataApprovalRules.IsMasterOwnerLevel(planned[i].Key))
                         {
-                            // Mailed on manager approval when there is a Manager step.
-                            if (!plan.SeedManagerApproval)
-                            {
-                                MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, planned[i].Value, note);
-                            }
-
+                            MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, planned[i].Value, note);
                             continue;
                         }
 
@@ -466,23 +468,30 @@ namespace AnmolDristi.ITSM.BLL
 
                     context.SaveChanges();
                     var note = "An ITSM administrator assigned this approval step to you. Reason: " + reasonText;
-                    if (!isOwnerStep)
+                    var managerStillPending = context.TicketApprovals.Any(a =>
+                        a.TicketId == ticket.Id
+                        && a.ApprovalStatus == WorkflowRetriggerRules.PendingStatus
+                        && a.ApprovalLevel == WorkflowRetriggerRules.ManagerLevel);
+                    var notifyInParallel = ApprovalMailTimingService.IsParallel(context, ticket.CompanyId);
+                    if (ApprovalMailTimingRules.ShouldNotifyOnReroute(
+                        row.ApprovalLevel, managerStillPending, notifyInParallel))
                     {
-                        ItsmNotification.EnqueueForEmployee(
-                            context,
-                            ticket.Id,
-                            target.EmployeeCode,
-                            "ITSM Approval Requested: " + ticket.TicketNumber,
-                            ApprovalRequestIntro,
-                            ItsmNotificationAudience.Executor,
-                            note,
-                            ItsmNotificationEventKeys.ApprovalRequested);
-                    }
-                    else if (!approvals.Any(a =>
-                        WorkflowRetriggerRules.IsPending(a.ApprovalStatus)
-                        && string.Equals(a.ApprovalLevel, WorkflowRetriggerRules.ManagerLevel, StringComparison.OrdinalIgnoreCase)))
-                    {
-                        MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, target.EmployeeCode, note);
+                        if (isOwnerStep)
+                        {
+                            MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, target.EmployeeCode, note);
+                        }
+                        else
+                        {
+                            ItsmNotification.EnqueueForEmployee(
+                                context,
+                                ticket.Id,
+                                target.EmployeeCode,
+                                "ITSM Approval Requested: " + ticket.TicketNumber,
+                                ApprovalRequestIntro,
+                                ItsmNotificationAudience.Executor,
+                                note,
+                                ItsmNotificationEventKeys.ApprovalRequested);
+                        }
                     }
 
                     transaction.Commit();

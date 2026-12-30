@@ -1244,16 +1244,9 @@ namespace AnmolDristi.ITSM.BLL
 
                     if (stillPending)
                     {
-                        // The QA owner is mailed when their turn comes.
-                        var ownerStep = context.TicketApprovals.FirstOrDefault(a =>
-                            a.TicketId == ticketId
-                            && a.Id != approval.Id
-                            && a.ApprovalLevel == MasterDataApprovalRules.MasterOwnerLevel
-                            && a.ApprovalStatus == "Pending");
-                        if (ownerStep != null)
-                        {
-                            MasterDataApprovalAccess.NotifyOwnerStep(context, ticket, ownerStep.ApproverCode, null);
-                        }
+                        // Later approvers are mailed when their turn comes,
+                        // unless parallel mail already queued that notice.
+                        ApprovalMailTimingService.NotifyLaterApproversIfNotQueued(context, ticket);
                     }
 
                     if (appliedStatusName != null)

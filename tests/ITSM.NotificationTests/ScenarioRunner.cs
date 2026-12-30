@@ -147,7 +147,7 @@ namespace AnmolDristi.ITSM.NotificationTests
 
             Step("configuration layer", ConfigurationLayer);
             Step("N-1 ticket created", TicketCreated);
-            Step("N-2/N-3 manager and IT Head approval requested", ApprovalRequested);
+            Step("N-2/N-3 manager approval requested; IT Head waits for L1", ApprovalRequested);
             Step("N-4 assigned", Assigned);
             Step("N-5 reassigned", Reassigned);
             Step("N-6 approved", Approved);
@@ -222,10 +222,26 @@ namespace AnmolDristi.ITSM.NotificationTests
                 && NotificationDb.Scalar("SELECT COUNT(*) FROM itsm.TicketApprovals WHERE TicketId = " + id + " AND ApprovalStatus = 'Pending'") == 2,
                 "N-2/N-3 service-request creation succeeds with Manager and IT Head approvals pending");
             Notice("N-2 manager approval requested", id, NotificationDb.Manager, "ITSM Approval Requested: ");
-            Notice("N-3 IT Head approval requested", id, NotificationDb.ItHead, "ITSM Approval Requested: ");
             Notice("N-2/N-3 ticket created", id, NotificationDb.MappedAgent, "ITSM Ticket Created: ");
-            Total("N-2/N-3 service request", 3);
-            Diagnostics("N-2/N-3 service request");
+            Total("N-2/N-3 service request at create", 2);
+            Expect(
+                NotificationDb.Queue().Count(r => r.TicketId == id
+                    && r.Recipient == NotificationDb.EmailOf(NotificationDb.ItHead)
+                    && r.Subject.StartsWith("ITSM Approval Requested:", StringComparison.Ordinal)) == 0,
+                "N-3 sequential default does not mail the IT Head while Manager approval is pending");
+            Diagnostics("N-2/N-3 service request at create");
+
+            var approved = new TicketUpdateService().ApproveTicket(
+                id, NotificationDb.Manager, "Approved for purchase", NotificationDb.RowVersion(id));
+            Expect(
+                approved.Success
+                && NotificationDb.Scalar("SELECT StatusId FROM itsm.Tickets WHERE Id = " + id) == NotificationDb.StatusPendingApproval
+                && NotificationDb.Scalar("SELECT COUNT(*) FROM itsm.TicketApprovals WHERE TicketId = " + id + " AND ApprovalLevel = 'Manager' AND ApprovalStatus = 'Approved'") == 1
+                && NotificationDb.Scalar("SELECT COUNT(*) FROM itsm.TicketApprovals WHERE TicketId = " + id + " AND ApprovalLevel = 'ItHead' AND ApprovalStatus = 'Pending'") == 1,
+                "N-3 manager approval leaves the IT Head step pending" + Detail(approved));
+            Notice("N-3 IT Head approval requested after L1", id, NotificationDb.ItHead, "ITSM Approval Requested: ");
+            Total("N-3 IT Head after L1", 3);
+            Diagnostics("N-3 IT Head after L1");
         }
 
         private void Assigned()

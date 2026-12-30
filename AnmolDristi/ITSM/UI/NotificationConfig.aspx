@@ -26,9 +26,32 @@
                         <p style="margin-bottom: 10px;">
                             Turn lifecycle emails on or off for your company. The request-type matrix is more specific than the company matrix.
                             Mail Resend still queues a stored notice even when that event is Off.
+                            Approval mail timing chooses whether L2 is mailed with L1 or only after L1 has approved.
                         </p>
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
+                    </div>
+                </div>
+
+                <div class="x_panel">
+                    <div class="x_title">
+                        <h3 id="itsm-notify-approval-timing"><i class="fa fa-random"></i> Approval mail timing</h3>
+                        <div class="clearfix"></div>
+                    </div>
+                    <div class="x_content">
+                        <p style="margin-bottom: 10px;">
+                            Applies to Service Requests and Master Data requests that have both a Reporting Manager (L1)
+                            and a later approver (L2: IT Head or QA owner). The default is to mail L2 only after L1 has approved.
+                            L2 still cannot approve until L1 has approved. Incident and Change Request mail is unchanged.
+                        </p>
+                        <div class="checkbox" style="margin-bottom: 12px;">
+                            <label>
+                                <asp:CheckBox ID="chkNotifyL2InParallel" runat="server" />
+                                Mail L2 in parallel with L1
+                            </label>
+                        </div>
+                        <asp:Button ID="btnSaveApprovalTiming" runat="server" Text="Save approval mail timing"
+                            CssClass="btn btn-primary" OnClick="btnSaveApprovalTiming_Click" />
                     </div>
                 </div>
 

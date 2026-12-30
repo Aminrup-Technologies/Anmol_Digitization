@@ -352,20 +352,26 @@ namespace AnmolDristi.ITSM.BLL
                             OnBegin(onStageBegin, "IT Head approval (SaveChanges)");
                             context.SaveChanges();
                             OnEnd(onStageEnd, "IT Head approval (SaveChanges)");
-                            ItsmNotification.EnqueueForEmployee(
-                                context,
-                                ticket.Id,
-                                itHeadCode,
-                                "ITSM Approval Requested: " + ticket.TicketNumber,
-                                "Please approve this ticket. It stays waiting until you do.",
-                                ItsmNotificationAudience.Executor,
-                                ItsmNotificationEventKeys.ApprovalRequested);
+                            // Sequential default: IT Head is mailed after Manager approval.
+                            if (ApprovalMailTimingService.ShouldNotifyLaterAtCreate(
+                                context, ticket.CompanyId, seedManagerApproval))
+                            {
+                                ItsmNotification.EnqueueForEmployee(
+                                    context,
+                                    ticket.Id,
+                                    itHeadCode,
+                                    "ITSM Approval Requested: " + ticket.TicketNumber,
+                                    "Please approve this ticket. It stays waiting until you do.",
+                                    ItsmNotificationAudience.Executor,
+                                    ItsmNotificationEventKeys.ApprovalRequested);
+                            }
                             OnEnd(onStageEnd, "IT Head approval");
                         }
 
                         // ── QA owner approval row (MD) ───────────────────────
-                        // The owner is mailed when their turn comes: now when
-                        // there is no Manager step, else on manager approval.
+                        // Sequential default: mailed now when there is no
+                        // Manager step, else on manager approval. Parallel
+                        // mail queues the owner at create as well.
                         if (plan.SeedMasterOwnerApproval)
                         {
                             context.TicketApprovals.Add(new TicketApproval
@@ -377,7 +383,9 @@ namespace AnmolDristi.ITSM.BLL
                                 CreatedOn = createdOn
                             });
                             context.SaveChanges();
-                            if (!seedManagerApproval)
+                            // Sequential default: the QA owner is mailed after Manager approval.
+                            if (ApprovalMailTimingService.ShouldNotifyLaterAtCreate(
+                                context, ticket.CompanyId, seedManagerApproval))
                             {
                                 MasterDataApprovalAccess.NotifyOwnerStep(
                                     context, ticket, plan.MasterOwnerCode, plan.ApprovalNote);

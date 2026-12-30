@@ -47,6 +47,8 @@ namespace AnmolDristi.ITSM.BLL
 
         public int CompanyNotificationsEnabled { get; set; }
         public int RequestTypeNotificationsEnabled { get; set; }
+        public bool MailTimingTableInstalled { get; set; }
+        public bool NotifyLaterApproverInParallel { get; set; }
     }
 
     public class ItsmAdminHomeService
@@ -136,6 +138,10 @@ namespace AnmolDristi.ITSM.BLL
                     .Count(n => n.CompanyId == companyId && n.RequestTypeId == null && n.IsEnabled);
                 status.RequestTypeNotificationsEnabled = context.TicketNotificationSettings.AsNoTracking()
                     .Count(n => n.CompanyId == companyId && n.RequestTypeId != null && n.IsEnabled);
+
+                status.MailTimingTableInstalled = ApprovalMailTimingService.IsInstalled(context);
+                status.NotifyLaterApproverInParallel = status.MailTimingTableInstalled
+                    && ApprovalMailTimingService.IsParallel(context, companyId);
             }
 
             return status;

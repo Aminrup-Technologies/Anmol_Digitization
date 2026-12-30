@@ -30,6 +30,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             MasterDataDelegation();
             MasterDataNoAgentDisplay();
             SkuRequestInputRules();
+            ApprovalMailTimingDecisions();
 
             if (_failures == 0)
             {
@@ -619,6 +620,62 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             Expect(SkuRequestRules.Title(SkuRequestRules.KindNewSku, "36.5", new string('x', 300)).Length
                     == SkuRequestRules.TitleMax,
                 "a long brand name does not exceed the ticket title");
+        }
+
+        private static void ApprovalMailTimingDecisions()
+        {
+            Expect(!ApprovalMailTimingRules.ResolveParallel(null)
+                && !ApprovalMailTimingRules.ResolveParallel(false)
+                && ApprovalMailTimingRules.ResolveParallel(true),
+                "a missing or false stored flag is sequential; only true is parallel");
+
+            Expect(!ApprovalMailTimingRules.ShouldNotifyLaterApproverAtCreate(true, false),
+                "sequential create with a pending Manager does not mail the later approver");
+            Expect(ApprovalMailTimingRules.ShouldNotifyLaterApproverAtCreate(true, true),
+                "parallel create with a pending Manager mails the later approver");
+            Expect(ApprovalMailTimingRules.ShouldNotifyLaterApproverAtCreate(false, false)
+                && ApprovalMailTimingRules.ShouldNotifyLaterApproverAtCreate(false, true),
+                "a later-step-only ticket mails that approver at create in either mode");
+
+            Expect(ApprovalMailTimingRules.ShouldNotifyLaterApproverAfterManagerApproval(true, false),
+                "after Manager approval the later approver is mailed when not already queued");
+            Expect(!ApprovalMailTimingRules.ShouldNotifyLaterApproverAfterManagerApproval(true, true),
+                "after Manager approval an already queued later approver is not mailed again");
+            Expect(!ApprovalMailTimingRules.ShouldNotifyLaterApproverAfterManagerApproval(false, false),
+                "after Manager approval nothing is mailed when no later step remains");
+
+            Expect(ApprovalMailTimingRules.ShouldNotifyOnRestart("Manager", true, false)
+                && !ApprovalMailTimingRules.ShouldNotifyOnRestart("ItHead", true, false)
+                && ApprovalMailTimingRules.ShouldNotifyOnRestart("ItHead", true, true)
+                && ApprovalMailTimingRules.ShouldNotifyOnRestart("ItHead", false, false)
+                && !ApprovalMailTimingRules.ShouldNotifyOnRestart(
+                    MasterDataApprovalRules.MasterOwnerLevel, true, false)
+                && ApprovalMailTimingRules.ShouldNotifyOnRestart(
+                    MasterDataApprovalRules.MasterOwnerLevel, true, true),
+                "restart mails Manager always and mails L2 at restart only when due");
+
+            Expect(ApprovalMailTimingRules.ShouldNotifyOnReroute("Manager", true, false)
+                && !ApprovalMailTimingRules.ShouldNotifyOnReroute("ItHead", true, false)
+                && ApprovalMailTimingRules.ShouldNotifyOnReroute("ItHead", true, true)
+                && ApprovalMailTimingRules.ShouldNotifyOnReroute("ItHead", false, false)
+                && !ApprovalMailTimingRules.ShouldNotifyOnReroute(
+                    MasterDataApprovalRules.MasterOwnerLevel, true, false)
+                && ApprovalMailTimingRules.ShouldNotifyOnReroute(
+                    MasterDataApprovalRules.MasterOwnerLevel, false, false),
+                "reroute while Manager is pending withholds sequential L2 mail");
+
+            Expect(ApprovalMailTimingRules.IsApprovalRequestedSubject("ITSM Approval Requested: SR1 Title")
+                && !ApprovalMailTimingRules.IsApprovalRequestedSubject("ITSM Ticket Approved: SR1"),
+                "Approval Requested subjects are recognised by prefix");
+            Expect(ApprovalMailTimingRules.QueueRowMatchesEmployee(
+                    "head@example.com", "IT Head", "head@example.com", "IT Head", "executor@test"),
+                "Live queue rows match the employee email");
+            Expect(ApprovalMailTimingRules.QueueRowMatchesEmployee(
+                    "executor@test", "IT Head", "head@example.com", "IT Head", "executor@test"),
+                "Test queue rows match the employee name on the executor mailbox");
+            Expect(!ApprovalMailTimingRules.QueueRowMatchesEmployee(
+                    "executor@test", "Manager", "head@example.com", "IT Head", "executor@test"),
+                "a Test mailbox row for the Manager is not treated as the IT Head notice");
         }
 
         private static void Expect(bool condition, string message)

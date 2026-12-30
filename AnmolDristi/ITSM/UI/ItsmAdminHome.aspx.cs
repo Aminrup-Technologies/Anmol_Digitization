@@ -179,6 +179,9 @@ namespace AnmolDristi.ITSM.UI
 
             var notifications = new AdminSection(6, "Notifications", "fa-envelope",
                 "Which ticket events send email, for the whole company and per request type.");
+            notifications.Add(Tile("Approval Mail Timing", "fa-random", "~/ITSM/UI/NotificationConfig.aspx#itsm-notify-approval-timing",
+                s == null ? null : MailTimingBadge(s),
+                NotificationManage));
             notifications.Add(Tile("Company Matrix", "fa-building", "~/ITSM/UI/NotificationConfig.aspx#itsm-notify-company",
                 s == null ? null : Count(s.CompanyNotificationsEnabled, "on", ToneInfo, "Enabled company-level settings"),
                 NotificationManage));
@@ -217,6 +220,18 @@ namespace AnmolDristi.ITSM.UI
             var path = hash < 0 ? url : url.Substring(0, hash);
             var anchor = hash < 0 ? string.Empty : url.Substring(hash);
             return path + (path.IndexOf('?') < 0 ? "?" : "&") + FromQueryKey + "=" + FromQueryValue + anchor;
+        }
+
+        private static TileBadge MailTimingBadge(ItsmAdminHomeStatus status)
+        {
+            if (!status.MailTimingTableInstalled)
+            {
+                return Badge("Not installed", ToneWarn, "Apply the approval mail timing table script, then reload.");
+            }
+
+            return status.NotifyLaterApproverInParallel
+                ? Badge("Parallel", ToneInfo, "L2 is mailed with L1")
+                : Badge("After L1", ToneOk, "L2 is mailed after L1 approves");
         }
 
         private static TileBadge Active(int count, string zeroTone)

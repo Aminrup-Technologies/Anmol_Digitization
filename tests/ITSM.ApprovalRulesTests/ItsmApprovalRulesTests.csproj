@@ -47,6 +47,7 @@
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\CrDraftRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\MasterDataApprovalRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SkuRequestRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalMailTimingRules.cs" />
     <Compile Include="Program.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

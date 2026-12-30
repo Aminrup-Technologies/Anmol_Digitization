@@ -1693,6 +1693,7 @@
     <Compile Include="ITSM\DAL\Entities\TicketAuditLog.cs" />
     <Compile Include="ITSM\DAL\Entities\ApprovalConfiguration.cs" />
     <Compile Include="ITSM\DAL\Entities\TicketNotificationSetting.cs" />
+    <Compile Include="ITSM\DAL\Entities\TicketApprovalMailTiming.cs" />
     <Compile Include="ITSM\DAL\Entities\CompanyBranch.cs" />
     <Compile Include="ITSM\DAL\Entities\RoutingPolicyStep.cs" />
     <Compile Include="ITSM\DAL\Entities\BranchRoutingApplicability.cs" />
@@ -1738,6 +1739,8 @@
     <Compile Include="ITSM\BLL\ItsmNotificationEventKeys.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationSettingsRules.cs" />
     <Compile Include="ITSM\BLL\ItsmNotificationSettingsService.cs" />
+    <Compile Include="ITSM\BLL\ApprovalMailTimingRules.cs" />
+    <Compile Include="ITSM\BLL\ApprovalMailTimingService.cs" />
     <Compile Include="ITSM\BLL\ApprovalConfigurationService.cs" />
     <Compile Include="ITSM\BLL\CategoryAdministrationService.cs" />
     <Compile Include="ITSM\BLL\SupportMappingAdminService.cs" />

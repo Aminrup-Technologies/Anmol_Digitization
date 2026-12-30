@@ -9,6 +9,8 @@ namespace AnmolDristi.ITSM.UI
     public partial class NotificationConfig
     {
         protected global::System.Web.UI.WebControls.Label lblMessage;
+        protected global::System.Web.UI.WebControls.CheckBox chkNotifyL2InParallel;
+        protected global::System.Web.UI.WebControls.Button btnSaveApprovalTiming;
         protected global::System.Web.UI.WebControls.GridView gvCompany;
         protected global::System.Web.UI.WebControls.Button btnSaveCompany;
         protected global::System.Web.UI.WebControls.DropDownList ddlRequestType;

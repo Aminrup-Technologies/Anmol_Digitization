@@ -135,6 +135,12 @@ namespace AnmolDristi.ITSM.DAL
         /// </summary>
         public DbSet<TicketNotificationSetting> TicketNotificationSettings { get; set; }
 
+        /// <summary>
+        /// Company L2 approval mail timing. Missing row means sequential.
+        /// Query only after ApprovalMailTimingService.IsInstalled.
+        /// </summary>
+        public DbSet<TicketApprovalMailTiming> TicketApprovalMailTimings { get; set; }
+
         // --- R7 SLA / TAT (itsm schema) ---
 
         public DbSet<SlaCalendar> SlaCalendars { get; set; }
