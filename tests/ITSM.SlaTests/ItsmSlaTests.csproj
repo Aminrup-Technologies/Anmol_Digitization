@@ -35,6 +35,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaPolicyRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBranchCalendarRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SlaBusinessTimeCalculator.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ApprovalAuthorityRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\RejectionStatusRules.cs" />

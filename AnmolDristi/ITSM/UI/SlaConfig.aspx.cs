@@ -86,7 +86,8 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var result = new SlaPolicyAdminService().CreateCalendar(
-                companyId, txtCalendarName.Text, "India Standard Time", CurrentEmployeeCode);
+                companyId, txtCalendarName.Text, "India Standard Time", CurrentEmployeeCode,
+                SelectedScopeBranchId());
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
@@ -94,7 +95,11 @@ namespace AnmolDristi.ITSM.UI
             }
 
             txtCalendarName.Text = string.Empty;
-            ShowMessage("Calendar created with Mon–Fri 09:00–18:00 version 1.", true);
+            ShowMessage(
+                SelectedScopeBranchId().HasValue
+                    ? "Branch calendar created. Hours were copied from the company default when one existed."
+                    : "Calendar created with Mon–Fri 09:00–18:00 version 1.",
+                true);
             BindAll(reloadHoursFromStore: false);
         }
 
@@ -147,19 +152,75 @@ namespace AnmolDristi.ITSM.UI
                     responseHours,
                     resolutionHours,
                     warningPercent,
-                    CurrentEmployeeCode);
+                    CurrentEmployeeCode,
+                    SelectedScopeBranchId());
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
                 return;
             }
 
+            var scopeBranchId = SelectedScopeBranchId();
             var message = editing
                 ? result.Message
-                : "Policy created with company-wide applicability.";
+                : (scopeBranchId.HasValue
+                    ? "Policy created for this branch."
+                    : "Policy created with company-wide applicability.");
             ClearPolicyEditor();
             ShowMessage(message, true);
             BindAll(reloadHoursFromStore: false);
+        }
+
+        protected void ddlBranchScope_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            if (!EnsureManagePermission())
+            {
+                return;
+            }
+
+            ClearMessage();
+            ClearPolicyEditor();
+            hfHoursCalendarId.Value = string.Empty;
+            BindAll(reloadHoursFromStore: true);
+        }
+
+        protected void btnEnsureBranchCalendar_Click(object sender, EventArgs e)
+        {
+            if (!EnsureManagePermission())
+            {
+                return;
+            }
+
+            ClearMessage();
+
+            int companyId;
+            if (!TryResolveCompany(out companyId))
+            {
+                return;
+            }
+
+            var branchId = SelectedScopeBranchId();
+            if (!branchId.HasValue)
+            {
+                ShowMessage("Select an enrolled branch before creating its calendar.", false);
+                return;
+            }
+
+            var result = new SlaPolicyAdminService().EnsureBranchCalendar(
+                companyId, branchId.Value, CurrentEmployeeCode);
+            if (!result.Success)
+            {
+                ShowMessage(result.Error, false);
+                BindAll(reloadHoursFromStore: false);
+                return;
+            }
+
+            ShowMessage(
+                string.IsNullOrEmpty(result.Message)
+                    ? "Branch calendar is ready. Hours were copied from the company default when one existed."
+                    : result.Message,
+                true);
+            BindAll(reloadHoursFromStore: true);
         }
 
         protected void btnCancelEdit_Click(object sender, EventArgs e)
@@ -581,20 +642,40 @@ namespace AnmolDristi.ITSM.UI
             }
 
             var admin = new SlaPolicyAdminService();
+            BindBranchScope(companyId, admin);
             BindCalendarsOnly(companyId);
+
+            var scoped = admin.IsBranchCalendarInstalled();
+            var scopeBranchId = SelectedScopeBranchId();
 
             ddlCalendar.Items.Clear();
             ddlCalendar.Items.Add(new ListItem("-- select --", ""));
-            foreach (var c in admin.ListCalendars(companyId).Where(x => x.IsActive))
+            foreach (var c in admin.ListCalendars(companyId, null, scoped).Where(x => x.IsActive))
             {
                 ddlCalendar.Items.Add(new ListItem(c.Name, c.Id.ToString()));
             }
 
-            gvPolicies.DataSource = admin.ListPolicies(companyId);
+            gvPolicies.DataSource = admin.ListPolicies(companyId, scopeBranchId, scoped);
             gvPolicies.DataBind();
 
+            if (scoped && scopeBranchId.HasValue)
+            {
+                var fallback = admin.ListPolicies(companyId, null, true);
+                lblPolicyFallback.Text = fallback.Count == 0
+                    ? "No company-wide policy is on file. A ticket for this branch needs a branch policy or a company fallback."
+                    : "Company fallback: " + string.Join(", ", fallback.Select(p => p.Name))
+                        + ". A branch policy wins when its applicability matches.";
+                lblApplicabilityFallback.Text =
+                    "Company-wide rules with no branch still apply when no rule for this branch wins.";
+            }
+            else
+            {
+                lblPolicyFallback.Text = string.Empty;
+                lblApplicabilityFallback.Text = string.Empty;
+            }
+
             BindApplicabilityLookups(companyId, admin);
-            gvApplicabilities.DataSource = admin.ListApplicabilities(companyId);
+            gvApplicabilities.DataSource = admin.ListApplicabilities(companyId, scopeBranchId, scoped);
             gvApplicabilities.DataBind();
 
             int selectedCalendarId;
@@ -623,8 +704,57 @@ namespace AnmolDristi.ITSM.UI
 
         private void BindCalendarsOnly(int companyId)
         {
-            gvCalendars.DataSource = new SlaPolicyAdminService().ListCalendars(companyId);
+            var admin = new SlaPolicyAdminService();
+            var scoped = admin.IsBranchCalendarInstalled();
+            gvCalendars.DataSource = admin.ListCalendars(companyId, SelectedScopeBranchId(), scoped);
             gvCalendars.DataBind();
+        }
+
+        private void BindBranchScope(int companyId, SlaPolicyAdminService admin)
+        {
+            var installed = admin.IsBranchCalendarInstalled();
+            ddlBranchScope.Enabled = installed;
+            btnEnsureBranchCalendar.Visible = installed && SelectedScopeBranchId().HasValue;
+            btnCreateGeneric.Visible = !SelectedScopeBranchId().HasValue;
+            if (!installed)
+            {
+                lblBranchSchema.Text =
+                    "Branch calendars are not installed yet. SLA stays company-wide until itsm.MST_SlaCalendar.BranchId exists.";
+                ddlBranchScope.Items.Clear();
+                ddlBranchScope.Items.Add(new ListItem("Company default", ""));
+                return;
+            }
+
+            lblBranchSchema.Text = string.Empty;
+            var selected = ddlBranchScope.SelectedValue;
+            ddlBranchScope.Items.Clear();
+            ddlBranchScope.Items.Add(new ListItem("Company default", ""));
+            foreach (var branch in admin.ListBranchOptions(companyId))
+            {
+                ddlBranchScope.Items.Add(new ListItem(branch.Name, branch.Id.ToString()));
+            }
+
+            if (!string.IsNullOrEmpty(selected) && ddlBranchScope.Items.FindByValue(selected) != null)
+            {
+                ddlBranchScope.SelectedValue = selected;
+            }
+
+            btnEnsureBranchCalendar.Visible = SelectedScopeBranchId().HasValue;
+            btnCreateGeneric.Visible = !SelectedScopeBranchId().HasValue;
+        }
+
+        private int? SelectedScopeBranchId()
+        {
+            int id;
+            if (ddlBranchScope == null
+                || string.IsNullOrWhiteSpace(ddlBranchScope.SelectedValue)
+                || !int.TryParse(ddlBranchScope.SelectedValue, out id)
+                || id <= 0)
+            {
+                return null;
+            }
+
+            return id;
         }
 
         private void BindApplicabilityLookups(int companyId, SlaPolicyAdminService admin)
@@ -636,8 +766,18 @@ namespace AnmolDristi.ITSM.UI
             BindLookup(ddlApplicabilityCategory, admin.ListCategoryOptions(), "-- any category --");
             BindLookup(ddlApplicabilitySubCategory, admin.ListSubCategoryOptions(), "-- any sub-category --");
             BindLookup(ddlApplicabilityRequestType, admin.ListRequestTypeOptions(), "-- any request type --");
-            BindLookup(ddlApplicabilityBranch, admin.ListBranchOptions(), "-- any branch --");
+            BindLookup(ddlApplicabilityBranch, admin.ListBranchOptions(companyId), "-- any branch --");
             BindLookup(ddlApplicabilitySupportGroup, admin.ListSupportGroupOptions(companyId), "-- any support group --");
+
+            var scopeBranchId = SelectedScopeBranchId();
+            if (scopeBranchId.HasValue)
+            {
+                var value = scopeBranchId.Value.ToString();
+                if (ddlApplicabilityBranch.Items.FindByValue(value) != null)
+                {
+                    ddlApplicabilityBranch.SelectedValue = value;
+                }
+            }
         }
 
         private static void BindLookup(DropDownList ddl, List<SlaLookupOptionDto> options, string emptyText)
@@ -760,8 +900,9 @@ namespace AnmolDristi.ITSM.UI
         private void BeginPolicyEdit(int companyId, int policyId)
         {
             BindAll(reloadHoursFromStore: false);
-            var item = new SlaPolicyAdminService()
-                .ListPolicies(companyId)
+            var admin = new SlaPolicyAdminService();
+            var item = admin
+                .ListPolicies(companyId, SelectedScopeBranchId(), admin.IsBranchCalendarInstalled())
                 .FirstOrDefault(p => p.Id == policyId);
             if (item == null)
             {

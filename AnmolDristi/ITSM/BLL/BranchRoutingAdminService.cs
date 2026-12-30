@@ -31,9 +31,16 @@ namespace AnmolDristi.ITSM.BLL
 
         public string Error { get; private set; }
 
+        public string Message { get; private set; }
+
         public static BranchRoutingAdminResult Ok()
         {
             return new BranchRoutingAdminResult { Success = true };
+        }
+
+        public static BranchRoutingAdminResult Ok(string message)
+        {
+            return new BranchRoutingAdminResult { Success = true, Message = message };
         }
 
         public static BranchRoutingAdminResult Fail(string error)
@@ -240,7 +247,7 @@ namespace AnmolDristi.ITSM.BLL
                 }
                 else if (row.IsActive)
                 {
-                    return BranchRoutingAdminResult.Ok();
+                    return EnrolWithCalendar(companyId, branchId, actorCode);
                 }
                 else
                 {
@@ -259,8 +266,32 @@ namespace AnmolDristi.ITSM.BLL
                         "The branch could not be enrolled because it was changed at the same time. Refresh and try again.");
                 }
 
-                return BranchRoutingAdminResult.Ok();
+                return EnrolWithCalendar(companyId, branchId, actorCode);
             }
+        }
+
+        private static BranchRoutingAdminResult EnrolWithCalendar(
+            int companyId,
+            int branchId,
+            string actorCode)
+        {
+            var calendar = new SlaPolicyAdminService().EnsureBranchCalendar(
+                companyId, branchId, actorCode);
+            if (!calendar.Success)
+            {
+                return BranchRoutingAdminResult.Ok(
+                    "Branch enrolled. The SLA calendar still needs to be created on SLA Configuration: "
+                    + calendar.Error);
+            }
+
+            if (!string.IsNullOrEmpty(calendar.Message)
+                && calendar.Message.IndexOf("not installed", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return BranchRoutingAdminResult.Ok("Branch enrolled.");
+            }
+
+            return BranchRoutingAdminResult.Ok(
+                "Branch enrolled. Its SLA calendar is ready; working hours can be changed on SLA Configuration.");
         }
 
         /// <summary>

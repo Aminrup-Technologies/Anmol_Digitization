@@ -126,10 +126,10 @@ namespace AnmolDristi.ITSM.UI
             sections.Add(mapping);
 
             var sla = new AdminSection(3, "SLA & TAT Master", "fa-clock-o",
-                "When work is due. Calendars, working hours and holidays define business time; policies set the targets; "
-                + "applicability rules decide which tickets get which policy.");
+                "When work is due. New clocks use the ticket service branch when it has one, otherwise the home branch. "
+                + "Each enrolled active branch can keep its own calendar, hours, holidays and TAT; company default is the fallback.");
             sla.Add(Tile("Service Calendars", "fa-calendar", "~/ITSM/UI/SlaConfig.aspx#itsm-sla-calendars",
-                s == null ? null : Active(s.ActiveCalendars, ToneWarn), SlaManage));
+                s == null ? null : SlaCalendarBadge(s), SlaManage));
             sla.Add(Tile("Working Hours", "fa-hourglass-half", "~/ITSM/UI/SlaConfig.aspx#itsm-sla-hours",
                 s == null ? null : Count(s.BusinessHourRows, "rows", ToneWarn, "Working-hour rows across active calendars"), SlaManage));
             sla.Add(Tile("Holidays", "fa-calendar-times-o", "~/ITSM/UI/SlaConfig.aspx#itsm-sla-holidays",
@@ -220,6 +220,19 @@ namespace AnmolDristi.ITSM.UI
             var path = hash < 0 ? url : url.Substring(0, hash);
             var anchor = hash < 0 ? string.Empty : url.Substring(hash);
             return path + (path.IndexOf('?') < 0 ? "?" : "&") + FromQueryKey + "=" + FromQueryValue + anchor;
+        }
+
+        private static TileBadge SlaCalendarBadge(ItsmAdminHomeStatus status)
+        {
+            if (status.SlaCalendarBranchInstalled && status.EnrolledBranchesMissingSlaCalendar > 0)
+            {
+                return Badge(
+                    Num(status.EnrolledBranchesMissingSlaCalendar) + " branches need a calendar",
+                    ToneWarn,
+                    "Enrolled branches with no active SLA calendar; those tickets use the company fallback calendar");
+            }
+
+            return Active(status.ActiveCalendars, ToneWarn);
         }
 
         private static TileBadge MailTimingBadge(ItsmAdminHomeStatus status)

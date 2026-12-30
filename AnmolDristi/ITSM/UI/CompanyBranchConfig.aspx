@@ -36,7 +36,9 @@
                         <p>
                             Deactivating a branch hides it from new tickets and new mappings. Existing tickets keep their
                             service branch, and existing branch mappings stay as they are until you deactivate them.
-                            SLA, ticket lists and reports still use the requester's home branch.
+                            Enrol creates that branch's SLA calendar when the calendar branch column is installed.
+                            New SLA clocks use the ticket service branch when it has one, otherwise the home branch.
+                            Ticket lists and reports still use the requester's home branch.
                         </p>
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>

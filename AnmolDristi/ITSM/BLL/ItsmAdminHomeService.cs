@@ -35,6 +35,8 @@ namespace AnmolDristi.ITSM.BLL
         public int HolidayRows { get; set; }
         public int ActiveSlaPolicies { get; set; }
         public int ActiveSlaApplicabilityRules { get; set; }
+        public int EnrolledBranchesMissingSlaCalendar { get; set; }
+        public bool SlaCalendarBranchInstalled { get; set; }
 
         public int SavedRoutingOrders { get; set; }
         public int ApplicabilitySettings { get; set; }
@@ -125,6 +127,10 @@ namespace AnmolDristi.ITSM.BLL
                     .Count(p => p.CompanyId == companyId && p.IsActive);
                 status.ActiveSlaApplicabilityRules = context.SlaApplicabilities.AsNoTracking()
                     .Count(a => a.CompanyId == companyId && a.IsActive);
+                status.SlaCalendarBranchInstalled = SlaCalendarBranchAccess.IsInstalled(context);
+                status.EnrolledBranchesMissingSlaCalendar = status.SlaCalendarBranchInstalled
+                    ? SlaCalendarBranchAccess.CountEnrolledBranchesMissingCalendar(context, companyId)
+                    : 0;
 
                 status.SavedRoutingOrders = context.RoutingPolicySteps.AsNoTracking()
                     .Where(s => s.CompanyId == companyId)

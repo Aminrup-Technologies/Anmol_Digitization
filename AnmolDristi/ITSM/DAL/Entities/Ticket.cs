@@ -66,8 +66,9 @@ namespace AnmolDristi.ITSM.DAL.Entities
         /// Ticket for branch routing; null for tickets created before the
         /// branch routing layer or when the company has no enrolled branch.
         /// Changes only when the ticket is reassigned to an agent based in
-        /// another branch. BranchId (home branch) stays the SLA and list
-        /// branch. No navigation: Branch.Tickets is the inverse of Branch.
+        /// another branch. New SLA clocks use ServiceBranchId when it is set,
+        /// otherwise BranchId. Ticket lists still filter on BranchId (home).
+        /// No navigation: Branch.Tickets is the inverse of Branch.
         /// </summary>
         public int? ServiceBranchId { get; set; }
 

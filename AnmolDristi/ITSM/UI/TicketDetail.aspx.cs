@@ -684,8 +684,8 @@ namespace AnmolDristi.ITSM.UI
             lblCategory.Text = Enc(dto.CategoryName)
                 + (string.IsNullOrEmpty(dto.SubCategoryName) ? "" : " > " + Enc(dto.SubCategoryName))
                 + (string.IsNullOrEmpty(dto.ItemName) ? "" : " > " + Enc(dto.ItemName));
-            // Home branch drives SLA and lists (O-2); the service branch, when
-            // set, is where the work is routed.
+            // Lists still use the home branch. New SLA clocks use the service
+            // branch when it is set, otherwise the home branch.
             lblBranch.Text = string.IsNullOrEmpty(dto.ServiceBranchName)
                 ? Enc(dto.BranchName)
                 : "Home: " + Enc(dto.BranchName) + "<br />Service: " + Enc(dto.ServiceBranchName);

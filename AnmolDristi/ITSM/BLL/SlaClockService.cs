@@ -82,10 +82,17 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             var companyId = ticket.CompanyId.Value;
+            var slaBranchId = ticket.BranchId;
+            if (SlaCalendarBranchAccess.IsInstalled(context))
+            {
+                slaBranchId = SlaBranchCalendarRules.ResolveSlaBranchId(
+                    ticket.ServiceBranchId, ticket.BranchId);
+            }
+
             var dims = new SlaTicketDimensions
             {
                 CompanyId = companyId,
-                BranchId = ticket.BranchId,
+                BranchId = slaBranchId,
                 RequestTypeId = ticket.RequestTypeId,
                 PriorityId = ticket.PriorityId,
                 CategoryId = ticket.CategoryId,
@@ -153,17 +160,11 @@ namespace AnmolDristi.ITSM.BLL
 
             // F2: serialize with admin calendar mutations before choosing the version
             // that will be referenced by the immutable snapshot.
-            SlaCalendarConcurrency.LockCalendarVersionRange(context, policy.CalendarId);
+            var bindCalendarId = ChooseBindCalendarId(
+                context, companyId, slaBranchId, policy.CalendarId, createdOn);
+            SlaCalendarConcurrency.LockCalendarVersionRange(context, bindCalendarId);
 
-            var calendarVersion = context.SlaCalendarVersions
-                .Include(v => v.BusinessHours)
-                .Include(v => v.Holidays)
-                .Include(v => v.Calendar)
-                .Where(v => v.CalendarId == policy.CalendarId
-                    && v.EffectiveFrom <= createdOn
-                    && (v.EffectiveTo == null || v.EffectiveTo >= createdOn))
-                .OrderByDescending(v => v.VersionNumber)
-                .FirstOrDefault();
+            var calendarVersion = LoadEffectiveCalendarVersion(context, bindCalendarId, createdOn);
             if (calendarVersion == null)
             {
                 return false;
@@ -839,6 +840,59 @@ namespace AnmolDristi.ITSM.BLL
                 StopReason = null,
                 BreachState = TicketSlaClock.StateOk
             });
+        }
+
+        private static int ChooseBindCalendarId(
+            ItsmDbContext context,
+            int companyId,
+            int slaBranchId,
+            int policyCalendarId,
+            DateTime createdOn)
+        {
+            int? usableBranchCalendarId = null;
+            if (SlaCalendarBranchAccess.IsInstalled(context) && slaBranchId > 0)
+            {
+                var branchCalendarId = SlaCalendarBranchAccess.FindActiveCalendarId(
+                    context, companyId, slaBranchId);
+                if (branchCalendarId.HasValue
+                    && CalendarHasUsableVersion(context, branchCalendarId.Value, createdOn))
+                {
+                    usableBranchCalendarId = branchCalendarId;
+                }
+            }
+
+            return SlaBranchCalendarRules.ResolveBindCalendarId(
+                usableBranchCalendarId, policyCalendarId);
+        }
+
+        private static bool CalendarHasUsableVersion(
+            ItsmDbContext context,
+            int calendarId,
+            DateTime createdOn)
+        {
+            var version = LoadEffectiveCalendarVersion(context, calendarId, createdOn);
+            if (version == null)
+            {
+                return false;
+            }
+
+            return SlaBusinessTimeCalculator.ValidateWorkingCalendar(ToCalendarDto(version)) == null;
+        }
+
+        private static SlaCalendarVersion LoadEffectiveCalendarVersion(
+            ItsmDbContext context,
+            int calendarId,
+            DateTime createdOn)
+        {
+            return context.SlaCalendarVersions
+                .Include(v => v.BusinessHours)
+                .Include(v => v.Holidays)
+                .Include(v => v.Calendar)
+                .Where(v => v.CalendarId == calendarId
+                    && v.EffectiveFrom <= createdOn
+                    && (v.EffectiveTo == null || v.EffectiveTo >= createdOn))
+                .OrderByDescending(v => v.VersionNumber)
+                .FirstOrDefault();
         }
 
         private static SlaCalendarVersionDto ToCalendarDto(SlaCalendarVersion version)

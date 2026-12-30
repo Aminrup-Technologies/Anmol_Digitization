@@ -9,7 +9,10 @@ namespace AnmolDristi.ITSM.UI
     public partial class SlaConfig
     {
         protected global::System.Web.UI.WebControls.Label lblMessage;
+        protected global::System.Web.UI.WebControls.Label lblBranchSchema;
+        protected global::System.Web.UI.WebControls.DropDownList ddlBranchScope;
         protected global::System.Web.UI.WebControls.Button btnCreateGeneric;
+        protected global::System.Web.UI.WebControls.Button btnEnsureBranchCalendar;
         protected global::System.Web.UI.WebControls.TextBox txtCalendarName;
         protected global::System.Web.UI.WebControls.Button btnCreateCalendar;
         protected global::System.Web.UI.WebControls.GridView gvCalendars;
@@ -27,6 +30,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.GridView gvHolidays;
         protected global::System.Web.UI.WebControls.HiddenField hfPolicyId;
         protected global::System.Web.UI.WebControls.Label lblEditMode;
+        protected global::System.Web.UI.WebControls.Label lblPolicyFallback;
         protected global::System.Web.UI.WebControls.TextBox txtPolicyName;
         protected global::System.Web.UI.WebControls.DropDownList ddlCalendar;
         protected global::System.Web.UI.WebControls.TextBox txtResponseHours;
@@ -43,6 +47,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityRequestType;
         protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilityBranch;
         protected global::System.Web.UI.WebControls.DropDownList ddlApplicabilitySupportGroup;
+        protected global::System.Web.UI.WebControls.Label lblApplicabilityFallback;
         protected global::System.Web.UI.WebControls.Button btnAddApplicability;
         protected global::System.Web.UI.WebControls.GridView gvApplicabilities;
     }

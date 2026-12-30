@@ -20,6 +20,11 @@ namespace AnmolDristi.ITSM.SlaTests
             WildcardMatchesAnyDimension();
             TieAcrossPoliciesIsAmbiguous();
             UniqueTopScoreWins();
+            BranchRuleOutranksCompanyWidePolicy();
+            ServiceBranchWinsOverHomeBranch();
+            HomeBranchUsedWhenServiceBranchMissing();
+            BranchCalendarWinsOverPolicyCalendar();
+            PolicyCalendarUsedWhenBranchCalendarMissing();
             PauseOnlyConfiguredStatuses();
             PendingApprovalDoesNotPauseByDefault();
             QualifyingSupportCommentStopsResponse();
@@ -129,6 +134,42 @@ namespace AnmolDristi.ITSM.SlaTests
             string err;
             var id = SlaPolicyRules.ResolvePolicyId(rows, SampleTicket(), out err);
             Expect(id == 20 && err == null, "4 higher specificity wins");
+        }
+
+        private static void BranchRuleOutranksCompanyWidePolicy()
+        {
+            var rows = new List<SlaApplicabilityRow>
+            {
+                new SlaApplicabilityRow { PolicyId = 10, IsActive = true },
+                new SlaApplicabilityRow { PolicyId = 20, BranchId = 10, IsActive = true }
+            };
+            string err;
+            var id = SlaPolicyRules.ResolvePolicyId(rows, SampleTicket(), out err);
+            Expect(id == 20 && err == null, "4a branch applicability outranks company-wide policy");
+        }
+
+        private static void ServiceBranchWinsOverHomeBranch()
+        {
+            Expect(SlaBranchCalendarRules.ResolveSlaBranchId(4, 6) == 4,
+                "4b service branch wins over home branch");
+        }
+
+        private static void HomeBranchUsedWhenServiceBranchMissing()
+        {
+            Expect(SlaBranchCalendarRules.ResolveSlaBranchId(null, 6) == 6,
+                "4c home branch used when service branch is missing");
+        }
+
+        private static void BranchCalendarWinsOverPolicyCalendar()
+        {
+            Expect(SlaBranchCalendarRules.ResolveBindCalendarId(12, 3) == 12,
+                "4d branch calendar wins over policy fallback calendar");
+        }
+
+        private static void PolicyCalendarUsedWhenBranchCalendarMissing()
+        {
+            Expect(SlaBranchCalendarRules.ResolveBindCalendarId(null, 3) == 3,
+                "4e policy calendar used when branch calendar is missing");
         }
 
         private static void PauseOnlyConfiguredStatuses()

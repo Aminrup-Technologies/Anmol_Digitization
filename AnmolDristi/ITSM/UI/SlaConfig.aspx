@@ -28,12 +28,22 @@
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <p class="text-muted">
-                            Business hours default to Monday–Friday, 09:00–18:00 IST. One company-wide
-                            policy can cover every ticket; add applicability rules for category/priority
-                            (and other supported dimensions) when needed.
+                            New clocks use the ticket service branch when it has one, otherwise the home branch.
+                            Each enrolled, active Company Branch can keep its own calendar, working hours,
+                            holidays, and TAT policy. Company default is the fallback when a branch has no
+                            calendar or no branch TAT rule. New calendars default to Monday–Friday, 09:00–18:00 IST.
                         </p>
+                        <asp:Label ID="lblBranchSchema" runat="server" CssClass="text-warning"
+                            Style="display: block; margin-bottom: 8px;"></asp:Label>
+                        <div class="form-inline" style="margin-bottom: 12px;">
+                            <label for="<%= ddlBranchScope.ClientID %>">Branch scope</label>
+                            <asp:DropDownList ID="ddlBranchScope" runat="server" CssClass="form-control"
+                                AutoPostBack="true" OnSelectedIndexChanged="ddlBranchScope_SelectedIndexChanged" />
+                        </div>
                         <asp:Button ID="btnCreateGeneric" runat="server" Text="Create generic example"
                             CssClass="btn btn-success" OnClick="btnCreateGeneric_Click" />
+                        <asp:Button ID="btnEnsureBranchCalendar" runat="server" Text="Create calendar for this branch"
+                            CssClass="btn btn-default" OnClick="btnEnsureBranchCalendar_Click" />
                     </div>
                 </div>
 
@@ -168,6 +178,8 @@
                         <asp:HiddenField ID="hfPolicyId" runat="server" />
                         <asp:Label ID="lblEditMode" runat="server"
                             Style="display: block; margin-bottom: 8px;"></asp:Label>
+                        <asp:Label ID="lblPolicyFallback" runat="server" CssClass="text-muted"
+                            Style="display: block; margin-bottom: 8px;"></asp:Label>
                         <div class="row" style="margin-bottom: 12px;">
                             <div class="col-md-2">
                                 <label>Name</label>
@@ -241,7 +253,11 @@
                         <p class="text-muted">
                             Leave a dimension blank for “any”. Runtime matching uses the same specificity
                             rules as ticket bind. Item-level rules are not edited here.
+                            Branch rules use enrolled, active Company Branches only. A blank-branch
+                            company rule still applies when no branch rule wins.
                         </p>
+                        <asp:Label ID="lblApplicabilityFallback" runat="server" CssClass="text-muted"
+                            Style="display: block; margin-bottom: 8px;"></asp:Label>
                         <div class="row" style="margin-bottom: 12px;">
                             <div class="col-md-2">
                                 <label>Policy</label>

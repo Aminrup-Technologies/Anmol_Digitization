@@ -69,7 +69,16 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            ShowMessage(enrol ? "Branch enrolled." : "Branch deactivated.", true);
+            if (enrol)
+            {
+                ShowMessage(
+                    string.IsNullOrEmpty(result.Message) ? "Branch enrolled." : result.Message,
+                    true);
+            }
+            else
+            {
+                ShowMessage("Branch deactivated.", true);
+            }
             BindBranches();
         }
 

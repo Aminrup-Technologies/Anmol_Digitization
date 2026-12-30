@@ -28,6 +28,8 @@ namespace AnmolDristi.ITSM.BLL
         public bool IsActive { get; set; }
 
         public int LatestVersionNumber { get; set; }
+
+        public int? BranchId { get; set; }
     }
 
     public sealed class SlaPolicyListItemDto
@@ -183,7 +185,23 @@ namespace AnmolDristi.ITSM.BLL
 
         public const string GenericPauseStatus = "On Hold";
 
+        public bool IsBranchCalendarInstalled()
+        {
+            using (var context = new ItsmDbContext())
+            {
+                return SlaCalendarBranchAccess.IsInstalled(context);
+            }
+        }
+
         public List<SlaCalendarListItemDto> ListCalendars(int companyId)
+        {
+            return ListCalendars(companyId, null, false);
+        }
+
+        public List<SlaCalendarListItemDto> ListCalendars(
+            int companyId,
+            int? scopeBranchId,
+            bool scoped)
         {
             if (companyId <= 0)
             {
@@ -192,7 +210,7 @@ namespace AnmolDristi.ITSM.BLL
 
             using (var context = new ItsmDbContext())
             {
-                return context.SlaCalendars
+                var rows = context.SlaCalendars
                     .AsNoTracking()
                     .Where(c => c.CompanyId == companyId)
                     .Select(c => new SlaCalendarListItemDto
@@ -205,10 +223,40 @@ namespace AnmolDristi.ITSM.BLL
                     })
                     .OrderBy(c => c.Name)
                     .ToList();
+
+                var branchIds = SlaCalendarBranchAccess.LoadBranchIds(context, companyId);
+                foreach (var row in rows)
+                {
+                    int? branchId;
+                    if (branchIds.TryGetValue(row.Id, out branchId))
+                    {
+                        row.BranchId = branchId;
+                    }
+                }
+
+                if (!scoped || !SlaCalendarBranchAccess.IsInstalled(context))
+                {
+                    return rows;
+                }
+
+                if (scopeBranchId.HasValue)
+                {
+                    return rows.Where(r => r.BranchId == scopeBranchId.Value).ToList();
+                }
+
+                return rows.Where(r => !r.BranchId.HasValue).ToList();
             }
         }
 
         public List<SlaPolicyListItemDto> ListPolicies(int companyId)
+        {
+            return ListPolicies(companyId, null, false);
+        }
+
+        public List<SlaPolicyListItemDto> ListPolicies(
+            int companyId,
+            int? scopeBranchId,
+            bool scoped)
         {
             if (companyId <= 0)
             {
@@ -261,7 +309,32 @@ namespace AnmolDristi.ITSM.BLL
                             .OrderBy(n => n));
                 }
 
-                return policies;
+                if (!scoped)
+                {
+                    return policies;
+                }
+
+                var applicability = context.SlaApplicabilities
+                    .AsNoTracking()
+                    .Where(a => a.CompanyId == companyId && a.IsActive)
+                    .Select(a => new { a.PolicyId, a.BranchId })
+                    .ToList();
+                if (scopeBranchId.HasValue)
+                {
+                    var branchPolicyIds = applicability
+                        .Where(a => a.BranchId == scopeBranchId.Value)
+                        .Select(a => a.PolicyId)
+                        .Distinct()
+                        .ToList();
+                    return policies.Where(p => branchPolicyIds.Contains(p.Id)).ToList();
+                }
+
+                var companyPolicyIds = applicability
+                    .Where(a => !a.BranchId.HasValue)
+                    .Select(a => a.PolicyId)
+                    .Distinct()
+                    .ToList();
+                return policies.Where(p => companyPolicyIds.Contains(p.Id)).ToList();
             }
         }
 
@@ -357,6 +430,16 @@ namespace AnmolDristi.ITSM.BLL
             string timeZoneId,
             string actorCode)
         {
+            return CreateCalendar(companyId, name, timeZoneId, actorCode, null);
+        }
+
+        public SlaAdminResult CreateCalendar(
+            int companyId,
+            string name,
+            string timeZoneId,
+            string actorCode,
+            int? branchId)
+        {
             if (companyId <= 0)
             {
                 return SlaAdminResult.Fail("Company is required.");
@@ -372,24 +455,42 @@ namespace AnmolDristi.ITSM.BLL
                 ? "India Standard Time"
                 : timeZoneId.Trim();
 
-            // Default Mon–Fri 09:00–18:00 (.NET DayOfWeek: 1=Mon … 5=Fri)
-            var provisionalHours = new List<SlaHoursWindow>();
-            for (byte dow = 1; dow <= 5; dow++)
+            using (var context = new ItsmDbContext())
             {
-                provisionalHours.Add(new SlaHoursWindow
+                if (branchId.HasValue)
                 {
-                    DayOfWeek = dow,
-                    OpenTime = TimeSpan.FromHours(9),
-                    CloseTime = TimeSpan.FromHours(18)
-                });
+                    if (!SlaCalendarBranchAccess.IsInstalled(context))
+                    {
+                        return SlaAdminResult.Fail(
+                            "Branch calendars need itsm.MST_SlaCalendar.BranchId. Run the deployment script first.");
+                    }
+
+                    if (!ServiceBranchData.LoadEnrolledBranchIds(context, companyId).Contains(branchId.Value))
+                    {
+                        return SlaAdminResult.Fail("That branch is not enrolled and active for your company.");
+                    }
+
+                    if (SlaCalendarBranchAccess.FindActiveCalendarId(context, companyId, branchId.Value).HasValue)
+                    {
+                        return SlaAdminResult.Fail("This branch already has an active service calendar.");
+                    }
+                }
             }
 
-            // Validate TZ + default hours before any persistence so failure leaves no residue.
+            List<SlaHoursWindow> hours;
+            List<SlaHolidayCopy> holidays;
+            string copyTimeZone;
+            LoadCalendarSeed(companyId, branchId, timeZoneId, out hours, out holidays, out copyTimeZone);
+            if (!string.IsNullOrWhiteSpace(copyTimeZone))
+            {
+                timeZoneId = copyTimeZone;
+            }
+
             var hoursError = SlaBusinessTimeCalculator.ValidateWorkingCalendar(
                 new SlaCalendarVersionDto
                 {
                     TimeZoneId = timeZoneId,
-                    Hours = provisionalHours
+                    Hours = hours
                 });
             if (hoursError != null)
             {
@@ -419,6 +520,11 @@ namespace AnmolDristi.ITSM.BLL
                     context.SlaCalendars.Add(calendar);
                     context.SaveChanges();
 
+                    if (branchId.HasValue)
+                    {
+                        SlaCalendarBranchAccess.SetBranchId(context, calendar.Id, companyId, branchId);
+                    }
+
                     var version = new SlaCalendarVersion
                     {
                         CalendarId = calendar.Id,
@@ -430,7 +536,7 @@ namespace AnmolDristi.ITSM.BLL
                     context.SlaCalendarVersions.Add(version);
                     context.SaveChanges();
 
-                    foreach (var window in provisionalHours)
+                    foreach (var window in hours)
                     {
                         context.SlaBusinessHours.Add(new SlaBusinessHours
                         {
@@ -438,6 +544,16 @@ namespace AnmolDristi.ITSM.BLL
                             DayOfWeek = window.DayOfWeek,
                             OpenTime = window.OpenTime,
                             CloseTime = window.CloseTime
+                        });
+                    }
+
+                    foreach (var holiday in holidays)
+                    {
+                        context.SlaCalendarHolidays.Add(new SlaCalendarHoliday
+                        {
+                            CalendarVersionId = version.Id,
+                            HolidayDate = holiday.HolidayDate,
+                            Name = holiday.Name
                         });
                     }
 
@@ -453,6 +569,66 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
+        /// <summary>
+        /// Creates the branch calendar when missing. Copies the company-default
+        /// hours and holidays when one exists. Does not create a TAT policy.
+        /// </summary>
+        public SlaAdminResult EnsureBranchCalendar(int companyId, int branchId, string actorCode)
+        {
+            if (companyId <= 0 || branchId <= 0)
+            {
+                return SlaAdminResult.Fail("Company and branch are required.");
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                if (!SlaCalendarBranchAccess.IsInstalled(context))
+                {
+                    return SlaAdminResult.Ok(null, "Branch calendar column is not installed.");
+                }
+
+                var existing = SlaCalendarBranchAccess.FindActiveCalendarId(context, companyId, branchId);
+                if (existing.HasValue)
+                {
+                    return SlaAdminResult.Ok(existing, "Branch calendar already exists.");
+                }
+            }
+
+            var branchName = new ServiceBranchLookupService()
+                .ListEnrolled(companyId)
+                .Where(b => b.BranchId == branchId)
+                .Select(b => b.Name)
+                .FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(branchName))
+            {
+                return SlaAdminResult.Fail("That branch is not enrolled and active for your company.");
+            }
+
+            var calendarName = branchName.Trim();
+            if (calendarName.Length > 100)
+            {
+                calendarName = calendarName.Substring(0, 100);
+            }
+
+            var created = CreateCalendar(
+                companyId, calendarName, "India Standard Time", actorCode, branchId);
+            if (!created.Success && created.Error != null
+                && created.Error.IndexOf("name already exists", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                var suffixed = calendarName;
+                var suffix = " (" + branchId + ")";
+                if (suffixed.Length + suffix.Length > 100)
+                {
+                    suffixed = suffixed.Substring(0, 100 - suffix.Length);
+                }
+
+                created = CreateCalendar(
+                    companyId, suffixed + suffix, "India Standard Time", actorCode, branchId);
+            }
+
+            return created;
+        }
+
         public SlaAdminResult CreatePolicy(
             int companyId,
             string name,
@@ -461,6 +637,27 @@ namespace AnmolDristi.ITSM.BLL
             int resolutionHours,
             int warningPercent,
             string actorCode)
+        {
+            return CreatePolicy(
+                companyId,
+                name,
+                calendarId,
+                responseHours,
+                resolutionHours,
+                warningPercent,
+                actorCode,
+                null);
+        }
+
+        public SlaAdminResult CreatePolicy(
+            int companyId,
+            string name,
+            int calendarId,
+            int responseHours,
+            int resolutionHours,
+            int warningPercent,
+            string actorCode,
+            int? applicabilityBranchId)
         {
             if (companyId <= 0)
             {
@@ -497,6 +694,12 @@ namespace AnmolDristi.ITSM.BLL
                         return SlaAdminResult.Fail("Calendar not found for this company.");
                     }
 
+                    if (SlaCalendarBranchAccess.GetBranchId(context, calendarId).HasValue)
+                    {
+                        return SlaAdminResult.Fail(
+                            "Policies use a company-default calendar. Branch hours are applied when the ticket clock is bound.");
+                    }
+
                     if (!context.SlaCalendarVersions.Any(v => v.CalendarId == calendarId))
                     {
                         return SlaAdminResult.Fail("Calendar has no versions.");
@@ -507,23 +710,33 @@ namespace AnmolDristi.ITSM.BLL
                         return SlaAdminResult.Fail("A policy with that name already exists.");
                     }
 
-                    var now = DateTime.Now;
-                    var overlapping = context.SlaPolicies
-                        .AsNoTracking()
-                        .Where(p => p.CompanyId == companyId && p.IsActive)
-                        .ToList()
-                        .Any(p => SlaPolicyRules.EffectiveWindowsOverlap(
-                            p.EffectiveFrom, p.EffectiveTo, now, null)
-                            && context.SlaApplicabilities.Any(a =>
-                                a.PolicyId == p.Id && a.IsActive
-                                && a.BranchId == null && a.RequestTypeId == null
-                                && a.PriorityId == null && a.CategoryId == null
-                                && a.SubCategoryId == null && a.ItemId == null
-                                && a.SupportGroupId == null));
-                    if (overlapping)
+                    if (applicabilityBranchId.HasValue
+                        && !ServiceBranchData.LoadEnrolledBranchIds(context, companyId)
+                            .Contains(applicabilityBranchId.Value))
                     {
-                        return SlaAdminResult.Fail(
-                            "An active company-wide policy already covers this effective window.");
+                        return SlaAdminResult.Fail("That branch is not enrolled and active for your company.");
+                    }
+
+                    var now = DateTime.Now;
+                    if (!applicabilityBranchId.HasValue)
+                    {
+                        var overlapping = context.SlaPolicies
+                            .AsNoTracking()
+                            .Where(p => p.CompanyId == companyId && p.IsActive)
+                            .ToList()
+                            .Any(p => SlaPolicyRules.EffectiveWindowsOverlap(
+                                p.EffectiveFrom, p.EffectiveTo, now, null)
+                                && context.SlaApplicabilities.Any(a =>
+                                    a.PolicyId == p.Id && a.IsActive
+                                    && a.BranchId == null && a.RequestTypeId == null
+                                    && a.PriorityId == null && a.CategoryId == null
+                                    && a.SubCategoryId == null && a.ItemId == null
+                                    && a.SupportGroupId == null));
+                        if (overlapping)
+                        {
+                            return SlaAdminResult.Fail(
+                                "An active company-wide policy already covers this effective window.");
+                        }
                     }
 
                     // Pre-persist ambiguity gate: PolicyId 0 marks the unpersisted candidate.
@@ -532,6 +745,7 @@ namespace AnmolDristi.ITSM.BLL
                     var candidate = new SlaApplicabilityRow
                     {
                         PolicyId = 0,
+                        BranchId = applicabilityBranchId,
                         IsActive = true,
                         PolicyEffectiveFrom = now,
                         PolicyEffectiveTo = null
@@ -574,6 +788,7 @@ namespace AnmolDristi.ITSM.BLL
                     {
                         PolicyId = policy.Id,
                         CompanyId = companyId,
+                        BranchId = applicabilityBranchId,
                         IsActive = true
                     });
                     context.SaveChanges();
@@ -626,6 +841,17 @@ namespace AnmolDristi.ITSM.BLL
                 {
                     return SlaAdminResult.Fail(
                         "This calendar is used by an active policy. Deactivate that policy first.");
+                }
+
+                var calendarBranchId = SlaCalendarBranchAccess.GetBranchId(context, calendarId);
+                if (isActive && calendarBranchId.HasValue)
+                {
+                    var otherActive = SlaCalendarBranchAccess.FindActiveCalendarId(
+                        context, companyId, calendarBranchId.Value);
+                    if (otherActive.HasValue && otherActive.Value != calendarId)
+                    {
+                        return SlaAdminResult.Fail("This branch already has an active service calendar.");
+                    }
                 }
 
                 calendar.Name = name;
@@ -690,6 +916,12 @@ namespace AnmolDristi.ITSM.BLL
                     if (calendar == null)
                     {
                         return SlaAdminResult.Fail("Calendar not found for this company.");
+                    }
+
+                    if (SlaCalendarBranchAccess.GetBranchId(context, calendarId).HasValue)
+                    {
+                        return SlaAdminResult.Fail(
+                            "Policies use a company-default calendar. Branch hours are applied when the ticket clock is bound.");
                     }
 
                     if (!context.SlaCalendarVersions.Any(v => v.CalendarId == calendarId))
@@ -1019,6 +1251,14 @@ namespace AnmolDristi.ITSM.BLL
 
         public List<SlaApplicabilityListItemDto> ListApplicabilities(int companyId)
         {
+            return ListApplicabilities(companyId, null, false);
+        }
+
+        public List<SlaApplicabilityListItemDto> ListApplicabilities(
+            int companyId,
+            int? scopeBranchId,
+            bool scoped)
+        {
             if (companyId <= 0)
             {
                 return new List<SlaApplicabilityListItemDto>();
@@ -1087,7 +1327,7 @@ namespace AnmolDristi.ITSM.BLL
                     .ToList()
                     .ToDictionary(g => g.Id, g => g.Name);
 
-                return rows
+                var list = rows
                     .Select(r =>
                     {
                         var scoreRow = new SlaApplicabilityRow
@@ -1160,6 +1400,18 @@ namespace AnmolDristi.ITSM.BLL
                     .ThenByDescending(r => r.SpecificityScore)
                     .ThenBy(r => r.Id)
                     .ToList();
+
+                if (!scoped)
+                {
+                    return list;
+                }
+
+                if (scopeBranchId.HasValue)
+                {
+                    return list.Where(r => r.BranchId == scopeBranchId.Value).ToList();
+                }
+
+                return list.Where(r => !r.BranchId.HasValue).ToList();
             }
         }
 
@@ -1231,20 +1483,17 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<SlaLookupOptionDto> ListBranchOptions()
+        public List<SlaLookupOptionDto> ListBranchOptions(int companyId)
         {
-            using (var context = new ItsmDbContext())
+            if (companyId <= 0)
             {
-                return context.Branches
-                    .AsNoTracking()
-                    .OrderBy(b => b.Branch_Description)
-                    .Select(b => new SlaLookupOptionDto
-                    {
-                        Id = b.Id,
-                        Name = b.Branch_Description ?? ("Branch " + b.Id)
-                    })
-                    .ToList();
+                return new List<SlaLookupOptionDto>();
             }
+
+            return new ServiceBranchLookupService()
+                .ListEnrolled(companyId)
+                .Select(b => new SlaLookupOptionDto { Id = b.BranchId, Name = b.Name })
+                .ToList();
         }
 
         public List<SlaLookupOptionDto> ListSupportGroupOptions(int companyId)
@@ -1824,6 +2073,13 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
+            if (branchId.HasValue
+                && !ServiceBranchData.LoadEnrolledBranchIds(context, companyId).Contains(branchId.Value))
+            {
+                error = "Branch is not enrolled and active for your company.";
+                return false;
+            }
+
             if (requestTypeId.HasValue
                 && !context.RequestTypes.AsNoTracking()
                     .Any(r => r.Id == requestTypeId.Value && r.IsActive))
@@ -1899,6 +2155,111 @@ namespace AnmolDristi.ITSM.BLL
         private static string FormatTime(TimeSpan value)
         {
             return value.Hours.ToString("00") + ":" + value.Minutes.ToString("00");
+        }
+
+        private sealed class SlaHolidayCopy
+        {
+            public DateTime HolidayDate { get; set; }
+
+            public string Name { get; set; }
+        }
+
+        private static List<SlaHoursWindow> DefaultWeekdayHours()
+        {
+            var hours = new List<SlaHoursWindow>();
+            for (byte dow = 1; dow <= 5; dow++)
+            {
+                hours.Add(new SlaHoursWindow
+                {
+                    DayOfWeek = dow,
+                    OpenTime = TimeSpan.FromHours(9),
+                    CloseTime = TimeSpan.FromHours(18)
+                });
+            }
+
+            return hours;
+        }
+
+        private void LoadCalendarSeed(
+            int companyId,
+            int? branchId,
+            string requestedTimeZone,
+            out List<SlaHoursWindow> hours,
+            out List<SlaHolidayCopy> holidays,
+            out string timeZoneId)
+        {
+            hours = DefaultWeekdayHours();
+            holidays = new List<SlaHolidayCopy>();
+            timeZoneId = requestedTimeZone;
+            if (!branchId.HasValue)
+            {
+                return;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                var calendars = context.SlaCalendars
+                    .AsNoTracking()
+                    .Where(c => c.CompanyId == companyId && c.IsActive)
+                    .Select(c => new { c.Id, c.Name, c.TimeZoneId })
+                    .ToList();
+                var branchMap = SlaCalendarBranchAccess.LoadBranchIds(context, companyId);
+                var source = calendars
+                    .Where(c =>
+                    {
+                        int? calendarBranchId;
+                        return !branchMap.TryGetValue(c.Id, out calendarBranchId)
+                            || !calendarBranchId.HasValue;
+                    })
+                    .OrderBy(c => c.Name == GenericCalendarName ? 0 : 1)
+                    .ThenBy(c => c.Id)
+                    .FirstOrDefault();
+                if (source == null)
+                {
+                    return;
+                }
+
+                var version = context.SlaCalendarVersions
+                    .AsNoTracking()
+                    .Where(v => v.CalendarId == source.Id)
+                    .OrderByDescending(v => v.VersionNumber)
+                    .Select(v => v.Id)
+                    .FirstOrDefault();
+                if (version <= 0)
+                {
+                    return;
+                }
+
+                var copiedHours = context.SlaBusinessHours
+                    .AsNoTracking()
+                    .Where(h => h.CalendarVersionId == version)
+                    .Select(h => new { h.DayOfWeek, h.OpenTime, h.CloseTime })
+                    .ToList()
+                    .Select(h => new SlaHoursWindow
+                    {
+                        DayOfWeek = h.DayOfWeek,
+                        OpenTime = h.OpenTime,
+                        CloseTime = h.CloseTime
+                    })
+                    .ToList();
+                if (copiedHours.Count > 0)
+                {
+                    hours = copiedHours;
+                    timeZoneId = source.TimeZoneId;
+                }
+
+                holidays = context.SlaCalendarHolidays
+                    .AsNoTracking()
+                    .Where(h => h.CalendarVersionId == version)
+                    .Select(h => new { h.HolidayDate, h.Name })
+                    .ToList()
+                    .Select(h => new SlaHolidayCopy
+                    {
+                        HolidayDate = h.HolidayDate,
+                        Name = h.Name
+                    })
+                    .ToList();
+            }
         }
     }
 }

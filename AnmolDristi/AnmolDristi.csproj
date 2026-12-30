@@ -1716,6 +1716,8 @@
     <Compile Include="ITSM\BLL\ServiceBranchRules.cs" />
     <Compile Include="ITSM\BLL\SupportGroupAdminService.cs" />
     <Compile Include="ITSM\BLL\SlaPolicyRules.cs" />
+    <Compile Include="ITSM\BLL\SlaBranchCalendarRules.cs" />
+    <Compile Include="ITSM\BLL\SlaCalendarBranchAccess.cs" />
     <Compile Include="ITSM\BLL\SlaBusinessTimeCalculator.cs" />
     <Compile Include="ITSM\BLL\SlaClockService.cs" />
     <Compile Include="ITSM\BLL\SlaCalendarConcurrency.cs" />
