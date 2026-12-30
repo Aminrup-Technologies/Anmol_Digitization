@@ -350,6 +350,15 @@ namespace AnmolDristi.ITSM.BLL
                             PendingApprovalAssignmentRules.SelfAssignDeniedMessage);
                     }
 
+                    var takeRequestTypeCode = context.RequestTypes.AsNoTracking()
+                        .Where(r => r.Id == ticket.RequestTypeId)
+                        .Select(r => r.Code)
+                        .FirstOrDefault();
+                    if (!MasterDataApprovalRules.AgentAssignmentExpected(takeRequestTypeCode))
+                    {
+                        return TicketUpdateResult.Fail(MasterDataApprovalRules.AgentWorkDeniedMessage);
+                    }
+
                     if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
                     {
                         return TicketUpdateResult.Fail("This ticket already has an assignee.");
@@ -469,6 +478,15 @@ namespace AnmolDristi.ITSM.BLL
                     if (ticket == null)
                     {
                         return TicketUpdateResult.Fail(loadError);
+                    }
+
+                    var reassignRequestTypeCode = context.RequestTypes.AsNoTracking()
+                        .Where(r => r.Id == ticket.RequestTypeId)
+                        .Select(r => r.Code)
+                        .FirstOrDefault();
+                    if (!MasterDataApprovalRules.AgentAssignmentExpected(reassignRequestTypeCode))
+                    {
+                        return TicketUpdateResult.Fail(MasterDataApprovalRules.AgentWorkDeniedMessage);
                     }
 
                     // What: The actor must be an active employee of the ticket

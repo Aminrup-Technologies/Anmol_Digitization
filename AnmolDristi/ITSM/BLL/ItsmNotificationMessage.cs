@@ -22,6 +22,7 @@ namespace AnmolDristi.ITSM.BLL
         public string TicketNumber { get; set; }
         public string Title { get; set; }
         public string Description { get; set; }
+        public string RequestTypeCode { get; set; }
         public string RequestTypeName { get; set; }
         public string StatusName { get; set; }
         public string PriorityName { get; set; }
@@ -191,7 +192,9 @@ namespace AnmolDristi.ITSM.BLL
             var cards = new[]
             {
                 new[] { "Requester", Person(facts == null ? null : facts.RequesterName, facts == null ? null : facts.RequesterCode) },
-                new[] { "Assignee", facts != null && string.IsNullOrWhiteSpace(facts.AssigneeCode) ? "Unassigned" : Person(facts == null ? null : facts.AssigneeName, facts == null ? null : facts.AssigneeCode) },
+                new[] { "Assignee", facts != null && string.IsNullOrWhiteSpace(facts.AssigneeCode)
+                    ? MasterDataApprovalRules.AssigneeDisplay(facts.RequestTypeCode, facts.AssigneeCode, facts.AssigneeName)
+                    : Person(facts == null ? null : facts.AssigneeName, facts == null ? null : facts.AssigneeCode) },
                 new[] { "Category", Shown(facts == null ? null : facts.CategoryPath, "—") },
                 new[] { "Impact", Shown(facts == null ? null : facts.ImpactName, "—") },
                 new[] { "Urgency", Shown(facts == null ? null : facts.UrgencyName, "—") },
@@ -230,6 +233,7 @@ namespace AnmolDristi.ITSM.BLL
             var response = FindClock(facts, "Response");
             var resolution = FindClock(facts, "Resolution");
             var now = DateTime.Now;
+            var agentWork = MasterDataApprovalRules.AgentAssignmentExpected(facts == null ? null : facts.RequestTypeCode);
             body.Append("<tr><td style=\"padding:10px 18px 0;\">");
             body.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#ffffff;border:1px solid #e2e8f0;\"><tr><td style=\"padding:16px 16px 12px;font-family:").Append(Font).Append(";\">");
             body.Append("<p style=\"margin:0;font-size:16px;font-weight:bold;color:#0f172a;\">Turnaround</p>");
@@ -238,7 +242,7 @@ namespace AnmolDristi.ITSM.BLL
             AppendOneClock(
                 body,
                 "Closure",
-                "Assigned to Closed",
+                agentWork ? "Assigned to Closed" : "Approval route to Closed",
                 Face(response),
                 response,
                 "Assigned",
@@ -254,11 +258,12 @@ namespace AnmolDristi.ITSM.BLL
                     response != null,
                     response != null && response.StoppedAt.HasValue,
                     response != null && string.Equals(response.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                    now));
+                    now,
+                    agentWork));
             AppendOneClock(
                 body,
                 "Resolution",
-                "In Progress to Resolved",
+                agentWork ? "In Progress to Resolved" : "Approval route to Resolved",
                 Face(resolution),
                 resolution,
                 "In Progress",
@@ -274,7 +279,8 @@ namespace AnmolDristi.ITSM.BLL
                     resolution != null,
                     resolution != null && resolution.StoppedAt.HasValue,
                     resolution != null && string.Equals(resolution.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                    now));
+                    now,
+                    agentWork));
             body.Append("</tr></table>");
             AppendJourney(body, facts);
             body.Append("</td></tr></table></td></tr>");

@@ -698,7 +698,7 @@ namespace AnmolDristi.ITSM.UI
             lblUrgency.Text = Enc(Fact(dto.UrgencyName));
             lblUrgency.CssClass = "fact-value fact-" + FactTone(dto.UrgencyName);
             lblCreatedOn.Text = dto.CreatedOn.ToString("dd-MMM-yyyy HH:mm");
-            BindSlaClocks(dto.Id, dto.CompanyId, dto.CreatedOn, dto.StatusName, dto.AuditHistory);
+            BindSlaClocks(dto.Id, dto.CompanyId, dto.CreatedOn, dto.StatusName, dto.AuditHistory, dto.RequestTypeCode);
             lblDescription.Text = Enc(string.IsNullOrEmpty(dto.Description)
                 ? "(No description provided)"
                 : dto.Description);
@@ -1485,8 +1485,10 @@ namespace AnmolDristi.ITSM.UI
             int? companyId,
             DateTime createdOn,
             string currentStatus,
-            List<TicketAuditLogDto> audits)
+            List<TicketAuditLogDto> audits,
+            string requestTypeCode)
         {
+            var agentWork = MasterDataApprovalRules.AgentAssignmentExpected(requestTypeCode);
             lblSlaResponse.Text = "—";
             lblSlaResolution.Text = "—";
             litClosureClock.Text = RenderTatClock(TatClockFace.NotStarted());
@@ -1509,8 +1511,8 @@ namespace AnmolDristi.ITSM.UI
             litJourney.Text = RenderJourney(TatMilestoneRail.Journey(createdOn, currentStatus, journeyAudits));
             if (!companyId.HasValue || companyId.Value <= 0)
             {
-                litClosureMiles.Text = RenderMiles(TatMilestoneRail.Closure(null, null, null, null, false, false, false, DateTime.Now));
-                litResolutionMiles.Text = RenderMiles(TatMilestoneRail.Resolution(null, null, null, null, false, false, false, DateTime.Now));
+                litClosureMiles.Text = RenderMiles(TatMilestoneRail.Closure(null, null, null, null, false, false, false, DateTime.Now, agentWork));
+                litResolutionMiles.Text = RenderMiles(TatMilestoneRail.Resolution(null, null, null, null, false, false, false, DateTime.Now, agentWork));
                 return;
             }
 
@@ -1520,8 +1522,8 @@ namespace AnmolDristi.ITSM.UI
             // Product TAT: Closure = Assigned→Closed; Resolution = In Progress→Resolved.
             // Calculated via TicketTatRules; does not overwrite TicketSlaClock history.
             var tat = new TicketTatService().MeasureForTicket(ticketId, companyId.Value);
-            var closureText = FormatClosureTat(tat);
-            var resolutionText = FormatResolutionTat(tat);
+            var closureText = FormatClosureTat(tat, agentWork);
+            var resolutionText = FormatResolutionTat(tat, agentWork);
 
             // Append live SLA clock state (due / pause / stop). Stopped clocks
             // are displayed but never rewritten by TAT measurement.
@@ -1549,10 +1551,12 @@ namespace AnmolDristi.ITSM.UI
 
             if (clocks.Count == 0 && (tat == null || !tat.AssignmentStart.HasValue))
             {
-                if (closureText == "—" || closureText == "Not assigned yet")
+                if (closureText == "—"
+                    || closureText == "Not assigned yet"
+                    || closureText == MasterDataApprovalRules.ClosureNoAgentText)
                 {
                     lblSlaResponse.Text = Enc(
-                        closureText == "Not assigned yet"
+                        closureText == "Not assigned yet" || closureText == MasterDataApprovalRules.ClosureNoAgentText
                             ? closureText
                             : "No SLA policy was in force when this ticket was opened.");
                 }
@@ -1590,7 +1594,8 @@ namespace AnmolDristi.ITSM.UI
                 responseClock != null,
                 responseClock != null && responseClock.StoppedAt.HasValue,
                 responseClock != null && string.Equals(responseClock.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                now));
+                now,
+                agentWork));
             litResolutionMiles.Text = RenderMiles(TatMilestoneRail.Resolution(
                 tat == null ? null : tat.ProcessingStart,
                 tat == null ? null : tat.ResolvedOn,
@@ -1599,7 +1604,8 @@ namespace AnmolDristi.ITSM.UI
                 resolutionClock != null,
                 resolutionClock != null && resolutionClock.StoppedAt.HasValue,
                 resolutionClock != null && string.Equals(resolutionClock.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                now));
+                now,
+                agentWork));
         }
 
         private static TatClockFace BuildTatFace(TicketSlaClockDto clock, double? measuredHours)
@@ -1809,7 +1815,7 @@ namespace AnmolDristi.ITSM.UI
             }
         }
 
-        private static string FormatClosureTat(TicketTatMeasurement tat)
+        private static string FormatClosureTat(TicketTatMeasurement tat, bool agentWork)
         {
             if (tat == null)
             {
@@ -1818,7 +1824,7 @@ namespace AnmolDristi.ITSM.UI
 
             if (!tat.AssignmentStart.HasValue)
             {
-                return "Not assigned yet";
+                return agentWork ? "Not assigned yet" : MasterDataApprovalRules.ClosureNoAgentText;
             }
 
             if (!tat.ClosedOn.HasValue)
@@ -1838,7 +1844,7 @@ namespace AnmolDristi.ITSM.UI
                 + " → Closed " + tat.ClosedOn.Value.ToString("dd-MMM-yyyy HH:mm");
         }
 
-        private static string FormatResolutionTat(TicketTatMeasurement tat)
+        private static string FormatResolutionTat(TicketTatMeasurement tat, bool agentWork)
         {
             if (tat == null)
             {
@@ -1847,7 +1853,7 @@ namespace AnmolDristi.ITSM.UI
 
             if (!tat.ProcessingStart.HasValue)
             {
-                return "Processing not started";
+                return agentWork ? "Processing not started" : MasterDataApprovalRules.ResolutionNoAgentText;
             }
 
             if (!tat.ResolvedOn.HasValue)

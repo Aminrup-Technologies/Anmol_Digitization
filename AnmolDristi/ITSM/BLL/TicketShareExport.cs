@@ -266,7 +266,9 @@ namespace AnmolDristi.ITSM.BLL
                 var cards = new[]
                 {
                     new[] { "Requester", Person(ticket.RequesterName, ticket.RequesterCode) },
-                    new[] { "Assignee", string.IsNullOrWhiteSpace(ticket.AssigneeCode) ? "Unassigned" : Person(ticket.AssigneeName, ticket.AssigneeCode) },
+                    new[] { "Assignee", string.IsNullOrWhiteSpace(ticket.AssigneeCode)
+                        ? MasterDataApprovalRules.AssigneeDisplayFromName(ticket.RequestTypeName, ticket.AssigneeCode, ticket.AssigneeName)
+                        : Person(ticket.AssigneeName, ticket.AssigneeCode) },
                     new[] { "Category", Category(ticket) },
                     new[] { "Impact", Shown(ticket.ImpactName, "—") },
                     new[] { "Urgency", Shown(ticket.UrgencyName, "—") },
@@ -312,12 +314,13 @@ namespace AnmolDristi.ITSM.BLL
                     panel.Y + 44);
 
                 var now = DateTime.Now;
+                var agentWork = MasterDataApprovalRules.AgentAssignmentExpectedFromName(ticket == null ? null : ticket.RequestTypeName);
                 DrawOneClock(
                     panel.X + 24,
                     panel.Y + 78,
                     (panel.Width / 2) - 36,
                     "Closure",
-                    "Assigned to Closed",
+                    agentWork ? "Assigned to Closed" : "Approval route to Closed",
                     closureFace,
                     ClockFacts(response, tat == null ? null : tat.ClosureBusinessHours, "Assigned", tat == null ? null : tat.AssignmentStart, "Closed", tat == null ? null : tat.ClosedOn),
                     TatMilestoneRail.Closure(
@@ -328,13 +331,14 @@ namespace AnmolDristi.ITSM.BLL
                         response != null,
                         response != null && response.StoppedAt.HasValue,
                         response != null && string.Equals(response.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                        now));
+                        now,
+                        agentWork));
                 DrawOneClock(
                     panel.X + (panel.Width / 2) + 12,
                     panel.Y + 78,
                     (panel.Width / 2) - 36,
                     "Resolution",
-                    "In Progress to Resolved",
+                    agentWork ? "In Progress to Resolved" : "Approval route to Resolved",
                     resolutionFace,
                     ClockFacts(resolution, tat == null ? null : tat.ResolutionBusinessHours, "In Progress", tat == null ? null : tat.ProcessingStart, "Resolved", tat == null ? null : tat.ResolvedOn),
                     TatMilestoneRail.Resolution(
@@ -345,7 +349,8 @@ namespace AnmolDristi.ITSM.BLL
                         resolution != null,
                         resolution != null && resolution.StoppedAt.HasValue,
                         resolution != null && string.Equals(resolution.BreachState, "Breached", StringComparison.OrdinalIgnoreCase),
-                        now));
+                        now,
+                        agentWork));
 
                 var journey = TatMilestoneRail.Journey(
                     ticket.CreatedOn,

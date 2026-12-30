@@ -33,6 +33,7 @@ namespace AnmolDristi.ITSM.BLL
         public int Id { get; set; }
         public string TicketNumber { get; set; }
         public string Title { get; set; }
+        public string RequestTypeCode { get; set; }
         public string RequestTypeName { get; set; }
         public int StatusId { get; set; }
         public string StatusName { get; set; }
@@ -528,7 +529,7 @@ namespace AnmolDristi.ITSM.BLL
                 // Branch, status, priority, and search stay off this tab.
                 // Request type is the one queue filter applied here.
                 var query = BuildApprovalQueueQuery(context, approverCode, filter, companyId);
-                return SortQueue(query).ToList();
+                return PresentQueue(SortQueue(query).ToList());
             }
         }
 
@@ -587,9 +588,14 @@ namespace AnmolDristi.ITSM.BLL
                 var routing = DispatchService.LoadRoutingConfiguration(context, companyId);
                 var candidates = BuildQueueQuery(context, filter, companyId).ToList();
 
-                return candidates
+                return PresentQueue(candidates
                     .Where(row =>
                     {
+                        if (!MasterDataApprovalRules.AgentAssignmentExpected(row.RequestTypeCode))
+                        {
+                            return false;
+                        }
+
                         var resolved = DispatchService.ResolveMappedAgentFromRows(
                             mappings,
                             groups,
@@ -606,7 +612,7 @@ namespace AnmolDristi.ITSM.BLL
                     .OrderBy(t => t.PrioritySortOrder)
                     .ThenByDescending(t => t.CreatedOn)
                     .ThenByDescending(t => t.Id)
-                    .ToList();
+                    .ToList());
             }
         }
 
@@ -658,11 +664,12 @@ namespace AnmolDristi.ITSM.BLL
                     .Where(t => t.SupportGroupId != null
                         && (t.AssigneeCode == null || t.AssigneeCode == "")
                         && t.CompanyId != null
+                        && t.RequestTypeCode != MasterDataApprovalRules.RequestTypeCode
                         && membershipQuery.Any(m =>
                             m.SupportGroupId == t.SupportGroupId.Value
                             && m.CompanyId == t.CompanyId.Value));
 
-                return SortQueue(queue).ToList();
+                return PresentQueue(SortQueue(queue).ToList());
             }
         }
 
@@ -889,6 +896,7 @@ namespace AnmolDristi.ITSM.BLL
                 Id = t.Id,
                 TicketNumber = t.TicketNumber,
                 Title = t.Title,
+                RequestTypeCode = t.RequestType.Code,
                 RequestTypeName = t.RequestType.Code + " - " + t.RequestType.Name,
                 StatusId = t.StatusId,
                 StatusName = t.Status.Name,
@@ -928,7 +936,7 @@ namespace AnmolDristi.ITSM.BLL
         {
             if (rows == null || rows.Count == 0 || companyId <= 0)
             {
-                return rows ?? new List<TicketListItemDto>();
+                return PresentQueue(rows);
             }
 
             var ids = rows.Select(r => r.Id).ToList();
@@ -970,6 +978,32 @@ namespace AnmolDristi.ITSM.BLL
                 {
                     row.SlaResolutionState = clock.BreachState;
                 }
+            }
+
+            return PresentQueue(rows);
+        }
+
+        private static List<TicketListItemDto> PresentQueue(List<TicketListItemDto> rows)
+        {
+            if (rows == null)
+            {
+                return new List<TicketListItemDto>();
+            }
+
+            for (var i = 0; i < rows.Count; i++)
+            {
+                var row = rows[i];
+                if (row == null)
+                {
+                    continue;
+                }
+
+                row.AssigneeName = MasterDataApprovalRules.AssigneeDisplay(
+                    row.RequestTypeCode,
+                    row.AssigneeCode,
+                    string.Equals(row.AssigneeName, MasterDataApprovalRules.UnassignedLabel, StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : row.AssigneeName);
             }
 
             return rows;

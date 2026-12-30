@@ -5,6 +5,9 @@
 //       may approve on the owner's behalf. No EF, no System.Web.
 // Why:  SKU and tare weight requests raised from the QA forms. The IR / SR /
 //       CR rules in ApprovalSeedingRules are not changed.
+// When: 2026-12-30
+// What: MD tickets are completed by that approval route. A blank assignee is
+//       shown as "No agent required", not as agent work waiting to be claimed.
 // Route (requester decisions, 2026-12-28):
 //       - Manager and QA owner, in that order.
 //       - Same person at both steps: one approval (the QA owner row).
@@ -56,9 +59,81 @@ namespace AnmolDristi.ITSM.BLL
             "You are the QA owner, so your Reporting Manager must approve this request, "
             + "but no active Reporting Manager of your company is mapped to you. Please contact HR or an ITSM administrator.";
 
+        /// <summary>Assignee text when an MD ticket has no employee assignee.</summary>
+        public const string NoAgentRequiredLabel = "No agent required";
+
+        public const string UnassignedLabel = "Unassigned";
+
+        public const string ClosureNoAgentText = "No agent assignment on this request";
+
+        public const string ResolutionNoAgentText = "No agent processing on this request";
+
+        public const string MilestoneNotRequired = "Not required";
+
+        public const string AgentWorkDeniedMessage =
+            "This Master Data request is completed by the approval route. No agent is assigned.";
+
         public static bool IsMasterData(string requestTypeCode)
         {
             return Same(requestTypeCode, RequestTypeCode);
+        }
+
+        /// <summary>
+        /// True for the list and dashboard label "MD - …", and for the code MD.
+        /// </summary>
+        public static bool IsMasterDataRequestTypeName(string requestTypeName)
+        {
+            if (string.IsNullOrWhiteSpace(requestTypeName))
+            {
+                return false;
+            }
+
+            var name = requestTypeName.Trim();
+            return IsMasterData(name)
+                || name.StartsWith(RequestTypeCode + " -", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith(RequestTypeCode + "-", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>False for MD: the approval route finishes the request.</summary>
+        public static bool AgentAssignmentExpected(string requestTypeCode)
+        {
+            return !IsMasterData(requestTypeCode);
+        }
+
+        public static bool AgentAssignmentExpectedFromName(string requestTypeName)
+        {
+            return !IsMasterDataRequestTypeName(requestTypeName);
+        }
+
+        /// <summary>
+        /// Employee name when an assignee is set. Otherwise Unassigned, or
+        /// No agent required on an MD ticket.
+        /// </summary>
+        public static string AssigneeDisplay(bool masterData, string assigneeCode, string assigneeName)
+        {
+            if (!string.IsNullOrWhiteSpace(assigneeCode))
+            {
+                return string.IsNullOrWhiteSpace(assigneeName) ? assigneeCode.Trim() : assigneeName.Trim();
+            }
+
+            return masterData ? NoAgentRequiredLabel : UnassignedLabel;
+        }
+
+        public static string AssigneeDisplay(string requestTypeCode, string assigneeCode, string assigneeName)
+        {
+            return AssigneeDisplay(IsMasterData(requestTypeCode), assigneeCode, assigneeName);
+        }
+
+        public static string AssigneeDisplayFromName(string requestTypeName, string assigneeCode, string assigneeName)
+        {
+            var name = assigneeName;
+            if (string.Equals(name, UnassignedLabel, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, NoAgentRequiredLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                name = null;
+            }
+
+            return AssigneeDisplay(IsMasterDataRequestTypeName(requestTypeName), assigneeCode, name);
         }
 
         public static bool IsMasterOwnerLevel(string approvalLevel)

@@ -27,6 +27,7 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
             CrDraftRulesChecks();
             MasterDataApprovalRoute();
             MasterDataDelegation();
+            MasterDataNoAgentDisplay();
             SkuRequestInputRules();
 
             if (_failures == 0)
@@ -521,6 +522,33 @@ namespace AnmolDristi.ITSM.ApprovalRulesTests
                 "self, inactive, other-company, no-email, bad dates and missing reason are refused");
             Expect(MasterDataApprovalRules.OnBehalfDetail("Approved", "B", "A", " ok ") == "Approved by B on behalf of A. ok",
                 "the trail names both the delegate and the QA owner");
+        }
+
+        private static void MasterDataNoAgentDisplay()
+        {
+            Expect(MasterDataApprovalRules.IsMasterDataRequestTypeName("MD - Master Data Request")
+                && MasterDataApprovalRules.IsMasterDataRequestTypeName("md")
+                && !MasterDataApprovalRules.IsMasterDataRequestTypeName("SR - Service Request")
+                && !MasterDataApprovalRules.IsMasterDataRequestTypeName("Master Data Request"),
+                "the MD list label is recognised, and a service request is not");
+            Expect(!MasterDataApprovalRules.AgentAssignmentExpected("MD")
+                && MasterDataApprovalRules.AgentAssignmentExpected("IR")
+                && !MasterDataApprovalRules.AgentAssignmentExpectedFromName("MD - Master Data Request"),
+                "an MD ticket does not expect an agent assignment");
+            Expect(MasterDataApprovalRules.AssigneeDisplay("MD", null, null)
+                    == MasterDataApprovalRules.NoAgentRequiredLabel
+                && MasterDataApprovalRules.AssigneeDisplay("SR", "", null)
+                    == MasterDataApprovalRules.UnassignedLabel
+                && MasterDataApprovalRules.AssigneeDisplay("MD", "AHO521", "QA Owner")
+                    == "QA Owner",
+                "a blank MD assignee reads No agent required, and other blank assignees stay Unassigned");
+            Expect(MasterDataApprovalRules.AssigneeDisplayFromName(
+                    "MD - Master Data Request", null, "Unassigned")
+                    == MasterDataApprovalRules.NoAgentRequiredLabel
+                && MasterDataApprovalRules.AssigneeDisplayFromName(
+                    "IR - Incident", null, "Unassigned")
+                    == MasterDataApprovalRules.UnassignedLabel,
+                "the list label Unassigned is replaced only on an MD ticket");
         }
 
         private static void SkuRequestInputRules()

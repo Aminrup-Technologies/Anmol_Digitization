@@ -1620,7 +1620,7 @@
                 ["Current counts", "Open, Unassigned, Pending approval, In progress, On hold, SLA warning, SLA breached, and Resolved awaiting close."],
                 ["Period counts", "Created, Resolved, and Closed in period, plus Resolution SLA."],
                 ["Open", openDef + " Ticket Queue All Open can be higher because it can still include Resolved tickets."],
-                ["Unassigned", "Every open ticket in the company with no assignee. Ticket Queue Unassigned covers only your own mapped and group queues, so the two can differ."],
+                ["Unassigned", "Every open ticket in the company with no assignee, except Master Data requests. Those are completed by the approval route and show No agent required. Ticket Queue Unassigned covers only your own mapped and group queues, so the two can differ."],
                 ["Pending approval", "Open tickets whose current status is Pending Approval. The Approvals panel counts individual approval requests instead."],
                 ["Resolved awaiting close", "Tickets whose current status is Resolved."],
                 ["Created, Resolved, Closed", periodCounts],

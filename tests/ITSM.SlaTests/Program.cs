@@ -3440,6 +3440,12 @@ namespace AnmolDristi.ITSM.SlaTests
             Expect(missed[1].State == "missed" && missed[2].State == "missed",
                 "TAT closure rail marks a passed warning and due as missed when breached");
 
+            var noAgent = TatMilestoneRail.Closure(
+                null, null, null, null, false, false, false, now, false);
+            Expect(noAgent[0].Label == "Assigned" && noAgent[0].WhenText == "Not required"
+                && noAgent[0].State == "waiting",
+                "TAT closure rail marks assignment as not required when no agent is involved");
+
             var met = TatMilestoneRail.Resolution(
                 now.AddHours(-5),
                 now.AddHours(-1),

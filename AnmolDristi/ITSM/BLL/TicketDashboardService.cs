@@ -653,7 +653,8 @@ namespace AnmolDristi.ITSM.BLL
                 key => DashboardSnapshotRules.Select(key, tickets, clocks, periodFrom, periodToExclusive);
             var openTickets = members(DashboardSnapshotRules.Open).Select(r => r.Ticket).ToList();
             result.OpsTiles.OpenCount = openTickets.Count;
-            result.OpsTiles.UnassignedCount = members(DashboardSnapshotRules.Unassigned).Count;
+            result.OpsTiles.UnassignedCount = members(DashboardSnapshotRules.Unassigned)
+                .Count(r => MasterDataApprovalRules.AgentAssignmentExpectedFromName(r.Ticket.RequestTypeName));
             result.OpsTiles.PendingApprovalCount = members(DashboardSnapshotRules.PendingApproval).Count;
             result.OpsTiles.InProgressCount = members(DashboardSnapshotRules.InProgress).Count;
             result.OpsTiles.OnHoldCount = members(DashboardSnapshotRules.OnHold).Count;
@@ -1287,6 +1288,13 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             var members = DashboardSnapshotRules.Select(key, tickets, clocks, periodFrom, periodToExclusive);
+            if (key == DashboardSnapshotRules.Unassigned)
+            {
+                members = members
+                    .Where(r => MasterDataApprovalRules.AgentAssignmentExpectedFromName(r.Ticket.RequestTypeName))
+                    .ToList();
+            }
+
             var pageIndex = DashboardSnapshotRules.ClampPage(query.SnapshotPageIndex, members.Count);
             var names = employees
                 .Where(e => !string.IsNullOrWhiteSpace(e.EmployeeCode))
@@ -1360,7 +1368,9 @@ namespace AnmolDristi.ITSM.BLL
                     PriorityName = ticket.PriorityName,
                     CategoryName = DashboardMetricRules.NamedOrFallback(ticket.CategoryName, "Unknown"),
                     SupportGroupName = DashboardMetricRules.NamedOrFallback(ticket.SupportGroupName, "No support group"),
-                    AssigneeName = DashboardMetricRules.NamedOrFallback(assigneeName, hasAgent ? ticket.AssigneeCode : "Unassigned"),
+                    AssigneeName = hasAgent
+                        ? DashboardMetricRules.NamedOrFallback(assigneeName, ticket.AssigneeCode)
+                        : MasterDataApprovalRules.AssigneeDisplayFromName(ticket.RequestTypeName, ticket.AssigneeCode, null),
                     SlaState = DashboardMetricRules.NamedOrFallback(slaState, DashboardMetricRules.DisplayUnavailable),
                     AgingBucket = DashboardMetricRules.DisplayAgingBucket(ticket.IsTerminal, ticket.StatusName, ticket.CreatedOn, now),
                     CreatedOn = ticket.CreatedOn,
@@ -1425,7 +1435,8 @@ namespace AnmolDristi.ITSM.BLL
                 }
 
                 var inScope = DashboardMetricRules.TicketAssignedToScope(ticket.AssigneeCode, scopeCodes);
-                var unassigned = !DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode);
+                var unassigned = !DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode)
+                    && MasterDataApprovalRules.AgentAssignmentExpectedFromName(ticket.RequestTypeName);
                 if (!result.ShowCompanyOps && !inScope)
                 {
                     continue;
@@ -1473,8 +1484,12 @@ namespace AnmolDristi.ITSM.BLL
                     CategoryName = DashboardMetricRules.NamedOrFallback(ticket.CategoryName, "Unknown"),
                     SupportGroupName = DashboardMetricRules.NamedOrFallback(ticket.SupportGroupName, "No support group"),
                     BranchName = DashboardMetricRules.NamedOrFallback(ticket.BranchName, "Unknown branch"),
-                    AssigneeCode = DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode) ? ticket.AssigneeCode : "Unassigned",
-                    AssigneeName = DashboardMetricRules.NamedOrFallback(assigneeName, DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode) ? ticket.AssigneeCode : "Unassigned"),
+                    AssigneeCode = DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode)
+                        ? ticket.AssigneeCode
+                        : MasterDataApprovalRules.AssigneeDisplayFromName(ticket.RequestTypeName, ticket.AssigneeCode, null),
+                    AssigneeName = DashboardMetricRules.HasAgentCredit(ticket.AssigneeCode)
+                        ? DashboardMetricRules.NamedOrFallback(assigneeName, ticket.AssigneeCode)
+                        : MasterDataApprovalRules.AssigneeDisplayFromName(ticket.RequestTypeName, ticket.AssigneeCode, null),
                     Reasons = string.Join(", ", reasons),
                     AgingBucket = DashboardMetricRules.DisplayAgingBucket(ticket.IsTerminal, ticket.StatusName, ticket.CreatedOn, now),
                     CreatedOn = ticket.CreatedOn,

@@ -31,6 +31,7 @@ namespace AnmolDristi.ITSM.BLL
         public string AssigneeCode { get; set; }
         public string AssigneeName { get; set; }
         public int RequestTypeId { get; set; }
+        public string RequestTypeCode { get; set; }
         public string RequestTypeName { get; set; }
         public string CategoryName { get; set; }
         public string SubCategoryName { get; set; }
@@ -307,6 +308,7 @@ namespace AnmolDristi.ITSM.BLL
                                AssigneeCode = t.AssigneeCode,
                                AssigneeName = t.Assignee != null ? t.Assignee.EmployeeName : "Unassigned",
                                RequestTypeId = t.RequestTypeId,
+                               RequestTypeCode = t.RequestType.Code,
                                RequestTypeName = t.RequestType.Code + " - " + t.RequestType.Name,
                                CategoryName = t.Category.Name,
                                SubCategoryName = t.SubCategory != null ? t.SubCategory.Name : null,
@@ -343,6 +345,13 @@ namespace AnmolDristi.ITSM.BLL
                 {
                     return null;
                 }
+
+                dto.AssigneeName = MasterDataApprovalRules.AssigneeDisplay(
+                    dto.RequestTypeCode,
+                    dto.AssigneeCode,
+                    string.Equals(dto.AssigneeName, MasterDataApprovalRules.UnassignedLabel, StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : dto.AssigneeName);
 
                 if (dto.ServiceBranchId.HasValue)
                 {
@@ -393,7 +402,9 @@ namespace AnmolDristi.ITSM.BLL
                 dto.CanComment = ItsmTicketAccess.CanComment(actorCode, dto.RequesterCode, dto.AssigneeCode);
                 dto.CanAddInternalNote = dto.CanProcess;
 
-                var isUnassigned = string.IsNullOrWhiteSpace(dto.AssigneeCode) && !dto.IsTerminal;
+                var isUnassigned = string.IsNullOrWhiteSpace(dto.AssigneeCode)
+                    && !dto.IsTerminal
+                    && MasterDataApprovalRules.AgentAssignmentExpected(dto.RequestTypeCode);
                 // Phase E (2026-12-04): mapped-agent check is company-scoped
                 // (Ticket.CompanyId). A missing company is never a mapped agent.
                 // 2026-12-21: it routes with the ticket's request type and
@@ -423,7 +434,8 @@ namespace AnmolDristi.ITSM.BLL
 
                 // Group-owned: membership required (mapped-only insufficient).
                 // Pending Approval: hide Take ownership (BLL still enforces).
-                dto.CanTakeOwnership = !string.Equals(
+                dto.CanTakeOwnership = MasterDataApprovalRules.AgentAssignmentExpected(dto.RequestTypeCode)
+                    && !string.Equals(
                         dto.StatusName,
                         PendingApprovalAssignmentRules.PendingApprovalStatus,
                         StringComparison.Ordinal)
@@ -431,7 +443,8 @@ namespace AnmolDristi.ITSM.BLL
                         dto.SupportGroupId,
                         isMappedAgent,
                         isGroupMemberUnassigned);
-                dto.CanGroupAssign = isActiveGroupMember;
+                dto.CanGroupAssign = isActiveGroupMember
+                    && MasterDataApprovalRules.AgentAssignmentExpected(dto.RequestTypeCode);
 
                 var commentsQuery = context.TicketComments
                     .AsNoTracking()

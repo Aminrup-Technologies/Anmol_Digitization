@@ -52,9 +52,23 @@ namespace AnmolDristi.ITSM.BLL
             bool breached,
             DateTime now)
         {
+            return Closure(assignedOn, closedOn, warningDue, due, hasClock, stopped, breached, now, true);
+        }
+
+        public static IList<TatMilestoneMark> Closure(
+            DateTime? assignedOn,
+            DateTime? closedOn,
+            DateTime? warningDue,
+            DateTime? due,
+            bool hasClock,
+            bool stopped,
+            bool breached,
+            DateTime now,
+            bool assignmentRequired)
+        {
             return new List<TatMilestoneMark>
             {
-                Life("Assigned", assignedOn, "Not yet"),
+                Life("Assigned", assignedOn, assignmentRequired ? "Not yet" : "Not required"),
                 Deadline("Warning", warningDue, hasClock, stopped, breached, now, true),
                 Deadline("Due", due, hasClock, stopped, breached, now, false),
                 Life("Closed", closedOn, "Open")
@@ -71,9 +85,23 @@ namespace AnmolDristi.ITSM.BLL
             bool breached,
             DateTime now)
         {
+            return Resolution(processingStart, resolvedOn, warningDue, due, hasClock, stopped, breached, now, true);
+        }
+
+        public static IList<TatMilestoneMark> Resolution(
+            DateTime? processingStart,
+            DateTime? resolvedOn,
+            DateTime? warningDue,
+            DateTime? due,
+            bool hasClock,
+            bool stopped,
+            bool breached,
+            DateTime now,
+            bool processingRequired)
+        {
             return new List<TatMilestoneMark>
             {
-                Life("In Progress", processingStart, "Not yet"),
+                Life("In Progress", processingStart, processingRequired ? "Not yet" : "Not required"),
                 Deadline("Warning", warningDue, hasClock, stopped, breached, now, true),
                 Deadline("Due", due, hasClock, stopped, breached, now, false),
                 Life("Resolved", resolvedOn, "Open")

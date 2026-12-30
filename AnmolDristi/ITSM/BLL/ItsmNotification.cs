@@ -249,6 +249,7 @@ VALUES
                 Title = ticket.Title,
                 Description = ticket.Description,
                 ResolutionText = ticket.ResolutionText,
+                RequestTypeCode = LookupName(context.RequestTypes.Where(r => r.Id == ticket.RequestTypeId).Select(r => r.Code)),
                 RequestTypeName = LookupName(context.RequestTypes.Where(r => r.Id == ticket.RequestTypeId).Select(r => r.Name)),
                 StatusName = LookupName(context.TicketStatuses.Where(s => s.Id == ticket.StatusId).Select(s => s.Name)),
                 PriorityName = LookupName(context.Priorities.Where(p => p.Id == ticket.PriorityId).Select(p => p.Name)),

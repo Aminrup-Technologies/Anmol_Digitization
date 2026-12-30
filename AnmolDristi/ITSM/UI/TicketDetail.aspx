@@ -1799,6 +1799,8 @@
                 }
             }
             if (!card || card.getAttribute('data-ap') === '1') return;
+            var body = card.querySelector('.meta-card-body');
+            if (cardTitle === 'Assignee' && body && (body.textContent || '').indexOf('No agent required') !== -1) return;
             card.setAttribute('data-ap', '1');
             card.classList.add('ap-clickable');
             card.setAttribute('role', 'button');
