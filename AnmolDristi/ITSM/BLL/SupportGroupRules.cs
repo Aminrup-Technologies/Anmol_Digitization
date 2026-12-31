@@ -19,6 +19,8 @@
 //       service branch, agent based in that branch) ahead of the company-wide
 //       steps below. ExplainDispatch / ResolveDispatch keep the Phase E order
 //       and ignore BranchId. See docs/itsm_branch_routing_layer_design.md.
+//       2026-12-31: a branch mapping with AllowOtherHomeBranch skips the
+//       home-branch check. Without that flag, O-3 still skips the agent.
 //
 // Phase E routing priority (ExplainDispatch; no branchId anywhere):
 //   1. Most-specific eligible AGENT:  Item -> Category (SubCategory) -> Parent Category
@@ -276,6 +278,13 @@ namespace AnmolDristi.ITSM.BLL
         /// service branch (decision O-3). Null = unknown, ineligible there.
         /// </summary>
         public int? AgentHomeBranchId { get; set; }
+
+        /// <summary>
+        /// Case-by-case override of the branch home-branch rule (2026-12-31).
+        /// False keeps O-3. True lets this mapping win even when the agent
+        /// is not based in the service branch.
+        /// </summary>
+        public bool AllowOtherHomeBranch { get; set; }
     }
 
     public sealed class GroupMemberRow
@@ -564,9 +573,8 @@ namespace AnmolDristi.ITSM.BLL
                         scope,
                         isBranch
                             ? (Func<IndividualMappingRow, string>)(m =>
-                                m.AgentHomeBranchId.HasValue && m.AgentHomeBranchId.Value == branchKey
-                                    ? null
-                                    : "the employee is not based in the service branch")
+                                SupportMappingHomeBranchOverrideRules.BranchHomeSkipReason(
+                                    m.AllowOtherHomeBranch, m.AgentHomeBranchId, branchKey))
                             : null);
                 }
                 else
@@ -759,6 +767,17 @@ namespace AnmolDristi.ITSM.BLL
                 var code = NormalizeAgent(winner.SupportAgentCode);
                 step.State = DispatchStepState.Wins;
                 step.AgentCode = code;
+                if (winner.BranchId.HasValue
+                    && SupportMappingHomeBranchOverrideRules.OverrideAllowedMismatch(
+                        winner.AllowOtherHomeBranch,
+                        winner.AgentHomeBranchId,
+                        winner.BranchId.Value))
+                {
+                    step.Notes.Add("Mapping #" + winner.Id + " (agent "
+                        + code
+                        + ") allowed by home-branch override.");
+                }
+
                 trace.Outcome = AgentWin(code);
                 return;
             }

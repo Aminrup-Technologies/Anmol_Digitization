@@ -359,7 +359,13 @@ namespace AnmolDristi.ITSM.BLL
                         return TicketUpdateResult.Fail(MasterDataApprovalRules.AgentWorkDeniedMessage);
                     }
 
-                    if (!string.IsNullOrWhiteSpace(ticket.AssigneeCode))
+                    var workingGroupId = HodTeamLeaderHandoffAccess.ResolveWorkingGroupId(
+                        context,
+                        ticket.SupportGroupId,
+                        ticket.AssigneeCode,
+                        ticket.CompanyId.Value);
+                    var claimingFromTeamLeader = !string.IsNullOrWhiteSpace(ticket.AssigneeCode);
+                    if (claimingFromTeamLeader && !workingGroupId.HasValue)
                     {
                         return TicketUpdateResult.Fail("This ticket already has an assignee.");
                     }
@@ -387,34 +393,63 @@ namespace AnmolDristi.ITSM.BLL
                     // Group-owned: claimant must be an active member of an active
                     // group of the ticket company; mapped agent alone is not enough.
                     // Group-less: mapped-agent claim path unchanged.
-                    var members = ticket.SupportGroupId.HasValue
-                        ? ItsmTicketAccess.LoadGroupMemberRows(context, ticket.SupportGroupId.Value, actorCode)
+                    var members = workingGroupId.HasValue
+                        ? ItsmTicketAccess.LoadGroupMemberRows(
+                            context, workingGroupId.Value, actorCode, ticket.AssigneeCode)
                         : new List<GroupMemberRow>();
                     // Gate 1 (2026-12-08): group-less claim requires ITSM_Agent
                     // via centralized eligibility; group-owned claim is membership-only.
-                    var actorHoldsAgentRole = !ticket.SupportGroupId.HasValue
+                    var actorHoldsAgentRole = !workingGroupId.HasValue
                         && ItsmTicketAccess.HoldsItsmAgentAssignmentRole(
                             context, actorCode, ticket.CompanyId.Value);
-                    if (!SupportGroupRules.CanTakeOwnership(
+                    var canClaimUnassigned = SupportGroupRules.CanTakeOwnership(
+                        members,
+                        workingGroupId,
+                        ticket.CompanyId.Value,
+                        ticket.AssigneeCode,
+                        actorCode,
+                        actor,
+                        mappedAgent,
+                        actorHoldsAgentRole);
+                    var canClaimFromLeader = claimingFromTeamLeader
+                        && workingGroupId.HasValue
+                        && HodTeamLeaderHandoffRules.CanTakeOwnershipFromTeamLeader(
                             members,
-                            ticket.SupportGroupId,
+                            workingGroupId.Value,
                             ticket.CompanyId.Value,
                             ticket.AssigneeCode,
                             actorCode,
-                            actor,
-                            mappedAgent,
-                            actorHoldsAgentRole))
+                            actor);
+                    if (!canClaimUnassigned && !canClaimFromLeader)
                     {
-                        return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                        return TicketUpdateResult.Fail(
+                            claimingFromTeamLeader
+                                ? "This ticket already has an assignee."
+                                : "Ticket not found or access denied.");
                     }
 
                     var now = DateTime.Now;
+                    var previousAssignee = ticket.AssigneeCode;
                     ticket.AssigneeCode = actor.EmployeeCode.Trim();
                     ticket.ModifiedOn = now;
                     ticket.ModifiedByCode = actorCode;
 
                     var auditError = AddAudit(
-                        context, ticket, "Reassignment", "Unassigned", ticket.AssigneeCode, "Accepted", actorCode, now);
+                        context,
+                        ticket,
+                        "Reassignment",
+                        string.IsNullOrWhiteSpace(previousAssignee) ? "Unassigned" : previousAssignee,
+                        ticket.AssigneeCode,
+                        "Accepted",
+                        actorCode,
+                        now);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
+                    }
+
+                    auditError = PersistWorkingGroup(
+                        context, ticket, workingGroupId, actorCode, now, "Accepted");
                     if (auditError != null)
                     {
                         return TicketUpdateResult.Fail(auditError);
@@ -497,20 +532,47 @@ namespace AnmolDristi.ITSM.BLL
                     //       No Admin/Manager role grant.
                     // Why:  G-02 — the decision is SupportGroupRules over EF-loaded
                     //       rows, the same predicates the tests exercise.
-                    var members = ticket.SupportGroupId.HasValue
+                    var workingGroupId = HodTeamLeaderHandoffAccess.ResolveWorkingGroupId(
+                        context,
+                        ticket.SupportGroupId,
+                        ticket.AssigneeCode,
+                        ticket.CompanyId.Value);
+                    var members = workingGroupId.HasValue
                         ? ItsmTicketAccess.LoadGroupMemberRows(
-                            context, ticket.SupportGroupId.Value, actorCode, newAssigneeCode)
+                            context, workingGroupId.Value, actorCode, newAssigneeCode)
                         : new List<GroupMemberRow>();
                     var actorPath = SupportGroupRules.ResolveReassignActorPath(
                         members,
-                        ticket.SupportGroupId,
+                        workingGroupId,
                         ticket.CompanyId.Value,
                         ticket.AssigneeCode,
                         actorCode,
                         ItsmTicketAccess.LoadEmployee(context, actorCode));
-                    if (actorPath == ReassignActorPath.Denied)
+                    var hodHandoffGroupId = 0;
+                    var defaultGroupId = DispatchService.LoadCompanyDefaultGroupId(
+                        context, ticket.CompanyId.Value);
+                    var hodHandoff = defaultGroupId.HasValue
+                        && HodTeamLeaderHandoffRules.IsHodHandoffTarget(
+                            HodTeamLeaderHandoffAccess.IsCompanyDefaultGroup(
+                                context, workingGroupId, ticket.CompanyId.Value),
+                            HodTeamLeaderHandoffAccess.IsCompanyDefaultMember(
+                                context, actorCode, ticket.CompanyId.Value),
+                            newAssigneeCode,
+                            HodTeamLeaderHandoffAccess.LoadLedGroups(
+                                context, newAssigneeCode, ticket.CompanyId.Value),
+                            ticket.CompanyId.Value,
+                            defaultGroupId.Value,
+                            out hodHandoffGroupId);
+                    if (actorPath == ReassignActorPath.Denied && !hodHandoff)
                     {
                         return TicketUpdateResult.Fail("Ticket not found or access denied.");
+                    }
+
+                    if (actorPath == ReassignActorPath.Denied && hodHandoff)
+                    {
+                        actorPath = string.IsNullOrWhiteSpace(ticket.AssigneeCode)
+                            ? ReassignActorPath.GroupAssign
+                            : ReassignActorPath.GroupReassign;
                     }
 
                     var isGroupMemberAssign = actorPath == ReassignActorPath.GroupAssign;
@@ -560,7 +622,7 @@ namespace AnmolDristi.ITSM.BLL
                     // eligibility (not ITSMAdmin alone).
                     var target = ItsmTicketAccess.LoadEmployee(context, newAssigneeCode);
                     var targetHoldsAgentRole = false;
-                    if (!ticket.SupportGroupId.HasValue)
+                    if (!workingGroupId.HasValue)
                     {
                         // L-2: do not invent true — role lookup only; Active +
                         // company are enforced inside CheckReassignTarget via
@@ -569,13 +631,41 @@ namespace AnmolDristi.ITSM.BLL
                             context, newAssigneeCode, ticket.CompanyId.Value);
                     }
 
-                    var targetCheck = SupportGroupRules.CheckReassignTarget(
-                        members,
-                        ticket.SupportGroupId,
-                        ticket.CompanyId.Value,
-                        newAssigneeCode,
-                        target,
-                        targetHoldsAgentRole);
+                    ReassignTargetCheck targetCheck;
+                    if (hodHandoff)
+                    {
+                        if (target == null
+                            || !string.Equals(
+                                SupportGroupRules.NormalizeEmployeeCode(target.EmployeeCode),
+                                newAssigneeCode,
+                                StringComparison.OrdinalIgnoreCase)
+                            || !string.Equals(
+                                target.EmployeeStatus,
+                                "Active",
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            targetCheck = ReassignTargetCheck.NotActive;
+                        }
+                        else if (!SupportGroupRules.IsActiveEmployeeOfCompany(
+                            target, newAssigneeCode, ticket.CompanyId.Value))
+                        {
+                            targetCheck = ReassignTargetCheck.OtherCompany;
+                        }
+                        else
+                        {
+                            targetCheck = ReassignTargetCheck.Eligible;
+                        }
+                    }
+                    else
+                    {
+                        targetCheck = SupportGroupRules.CheckReassignTarget(
+                            members,
+                            workingGroupId,
+                            ticket.CompanyId.Value,
+                            newAssigneeCode,
+                            target,
+                            targetHoldsAgentRole);
+                    }
                     if (targetCheck == ReassignTargetCheck.NotActive)
                     {
                         return TicketUpdateResult.Fail("Target assignee is not an active user.");
@@ -655,6 +745,16 @@ namespace AnmolDristi.ITSM.BLL
                         {
                             return TicketUpdateResult.Fail(auditError);
                         }
+                    }
+
+                    var groupAfterReassign = hodHandoff
+                        ? (int?)hodHandoffGroupId
+                        : workingGroupId;
+                    auditError = PersistWorkingGroup(
+                        context, ticket, groupAfterReassign, actorCode, now, reassignReason);
+                    if (auditError != null)
+                    {
+                        return TicketUpdateResult.Fail(auditError);
                     }
 
                     ItsmNotification.EnqueueForEmployee(
@@ -1911,6 +2011,38 @@ namespace AnmolDristi.ITSM.BLL
             context.Entry(ticket).Property(x => x.RowVersion).OriginalValue = rowVersion;
             error = null;
             return ticket;
+        }
+
+        /// <summary>
+        /// Writes the working support group when a HOD handoff or an
+        /// in-flight Team Leader ticket moves off the company default.
+        /// </summary>
+        private static string PersistWorkingGroup(
+            ItsmDbContext context,
+            Ticket ticket,
+            int? workingGroupId,
+            string actorCode,
+            DateTime actionedOn,
+            string reason)
+        {
+            if (ticket == null
+                || !workingGroupId.HasValue
+                || ticket.SupportGroupId == workingGroupId)
+            {
+                return null;
+            }
+
+            var oldName = HodTeamLeaderHandoffAccess.GroupName(context, ticket.SupportGroupId);
+            ticket.SupportGroupId = workingGroupId;
+            return AddAudit(
+                context,
+                ticket,
+                "SupportGroupChange",
+                oldName,
+                HodTeamLeaderHandoffAccess.GroupName(context, workingGroupId),
+                reason,
+                actorCode,
+                actionedOn);
         }
 
         internal static Ticket RequireRecordedTenant(Ticket ticket, out string error)

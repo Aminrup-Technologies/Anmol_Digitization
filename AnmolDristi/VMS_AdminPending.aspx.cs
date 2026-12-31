@@ -37,12 +37,36 @@ namespace AnmolDristi
                 ApplyScenarioRecipientDefaults(ddlNotifyScenario.SelectedValue);
                 ApplyGateRecipientDefaults();
                 BindAllGrids();
+                SetActiveTabValue("tabPending");
+                KeepTabActive("tabPending");
             }
         }
 
         private void KeepTabActive(string tabId)
         {
-            ScriptManager.RegisterStartupScript(this, this.GetType(), "FocusTab", $"$('#adminTabs a[href=\"#{tabId}\"]').tab('show');", true);
+            string resolvedTab = NormalizeTabId(tabId);
+            SetActiveTabValue(resolvedTab);
+            ScriptManager.RegisterStartupScript(
+                this,
+                this.GetType(),
+                "FocusTab",
+                "if (typeof showAdminTab === 'function') { showAdminTab('" + resolvedTab + "'); } else { $('#adminTabs a[href=\"#" + resolvedTab + "\"]').tab('show'); }",
+                true);
+        }
+
+        private void SetActiveTabValue(string tabId)
+        {
+            if (hfActiveTab != null)
+                hfActiveTab.Value = NormalizeTabId(tabId);
+        }
+
+        private static string NormalizeTabId(string tabId)
+        {
+            if (string.Equals(tabId, "tabGateOverride", StringComparison.OrdinalIgnoreCase))
+                return "tabGateOverride";
+            if (string.Equals(tabId, "tabNotify", StringComparison.OrdinalIgnoreCase))
+                return "tabNotify";
+            return "tabPending";
         }
 
         private void LoadBranches()
@@ -117,6 +141,48 @@ namespace AnmolDristi
 
             BindAllGrids();
             KeepTabActive("tabGateOverride");
+        }
+
+        /// <summary>
+        /// Soft-delete pending visit requests from previous dates that were not approved.
+        /// Current-date and future requests are skipped. Rows stay in VMS_VisitLog as Deleted.
+        /// </summary>
+        protected void btnBackflushUnapproved_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                UnapprovedVisitBackflushResult result =
+                    _visitorManagementRepository.BackflushUnapprovedExpiredVisitRequests(
+                        asOf: DateTime.Now,
+                        triggeredBy: ResolveAdminDisplayName());
+
+                if (result.SoftDeletedCount > 0)
+                {
+                    lblMessage.ForeColor = Color.Green;
+                    lblMessage.Text =
+                        $"<i class='fa fa-check-circle'></i> Unapproved backflush: {result.SoftDeletedCount} previous-date request(s) soft-deleted. Today and future requests were skipped" +
+                        (result.SkippedCount > 0 ? $" ({result.SkippedCount} skipped)." : ".");
+                }
+                else if (result.CandidateCount == 0)
+                {
+                    lblMessage.ForeColor = Color.DarkGoldenrod;
+                    lblMessage.Text = "<i class='fa fa-info-circle'></i> No previous-date unapproved visit requests to backflush. Today and future requests were left in place.";
+                }
+                else
+                {
+                    lblMessage.ForeColor = Color.Red;
+                    lblMessage.Text =
+                        $"<i class='fa fa-exclamation-triangle'></i> Backflush found {result.CandidateCount} unapproved request(s) but changed none.";
+                }
+            }
+            catch (Exception ex)
+            {
+                lblMessage.ForeColor = Color.Red;
+                lblMessage.Text = $"<i class='fa fa-exclamation-triangle'></i> Unapproved backflush failed: {ex.Message}";
+            }
+
+            BindAllGrids();
+            KeepTabActive("tabPending");
         }
 
         private void BindAllGrids()

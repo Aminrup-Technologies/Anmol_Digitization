@@ -675,6 +675,8 @@
                                 <strong>Scope:</strong> a Company-wide row serves every ticket. A row for one service branch serves
                                 tickets raised for that branch, and must name an agent based in that branch.
                                 The Routing Policy page decides whether branch rows are tried before company-wide rows.
+                                By default the agent must be based in that branch. An admin who can save this page
+                                may override that rule for one mapping and must enter a reason.
                             </p>
                         </asp:PlaceHolder>
                         <asp:Label ID="lblMappingMessage" runat="server" Font-Bold="true"
@@ -687,7 +689,8 @@
                             <%-- When: 2026-12-22. Search & Select Employee by name or employee code
                                  (shared EmployeePicker, same control as VMS_OrganizationDetails).
                                  The server still checks the agent is an active employee of the company,
-                                 and for a branch scope that the agent is based in that branch. --%>
+                                 and for a branch scope that the agent is based in that branch unless a
+                                 home-branch override with a reason is saved. --%>
                             <div style="display: inline-block; min-width: 340px; vertical-align: middle;">
                                 <uc:EmployeePicker ID="pickMappingAgent" runat="server" ActiveOnly="true"
                                     Placeholder="Search support agent by name or employee code" />
@@ -696,6 +699,13 @@
                                 CssClass="btn btn-primary" CausesValidation="false"
                                 OnClick="btnAddMapping_Click" />
                         </div>
+                        <asp:Panel ID="pnlMappingHomeBranchOverride" runat="server" Visible="false"
+                            CssClass="form-inline" style="margin-bottom: 12px;">
+                            <asp:CheckBox ID="chkAllowOtherHomeBranch" runat="server"
+                                Text="Allow an agent based in another branch" />
+                            <asp:TextBox ID="txtOtherHomeBranchReason" runat="server" CssClass="form-control"
+                                MaxLength="1000" Width="360px" placeholder="Reason for this override" />
+                        </asp:Panel>
                         <div class="form-inline" id="mappingFilterBar" style="margin-bottom: 8px;">
                             <label for="txtMappingAgentFilter">Support agent</label>
                             <input type="text" id="txtMappingAgentFilter" class="form-control" maxlength="100"
@@ -734,6 +744,17 @@
                                 <asp:TemplateField HeaderText="Active" ItemStyle-Width="80px" ItemStyle-HorizontalAlign="Center">
                                     <ItemTemplate>
                                         <asp:CheckBox ID="chkActive" runat="server" Checked='<%# Eval("IsActive") %>' />
+                                    </ItemTemplate>
+                                </asp:TemplateField>
+                                <asp:TemplateField HeaderText="Home-branch override">
+                                    <ItemTemplate>
+                                        <asp:CheckBox ID="chkAllowOtherHomeBranch" runat="server"
+                                            Text="Allow other home branch"
+                                            Checked='<%# Eval("AllowOtherHomeBranch") %>' />
+                                        <asp:TextBox ID="txtOtherHomeBranchReason" runat="server"
+                                            CssClass="form-control" MaxLength="1000"
+                                            Text='<%# Eval("OtherHomeBranchReason") %>'
+                                            placeholder="Reason for this override" />
                                     </ItemTemplate>
                                 </asp:TemplateField>
                                 <asp:TemplateField HeaderText="Action" ItemStyle-Width="90px">
@@ -1305,7 +1326,7 @@
                     return true;
                 }
 
-                var box = row.querySelector('input[type="checkbox"]');
+                var box = row.querySelector('input[id*="chkActive"]');
                 if (box && !box.checked) {
                     return ItsmDialog.confirmClick(button, {
                         title: 'Deactivate support agent mapping',

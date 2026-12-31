@@ -4,6 +4,10 @@
 // Why:  C2 / C6. Membership is separate from ITSM_Manager and Support Group.
 //       The page reuses ITSM.CategoryConfig.Manage so no new permission is
 //       registered. Session BRANCH is a login gate only.
+// When: 2026-12-31
+// What: Add member reads the shared EmployeePicker instead of a company
+//       employee dropdown. CompanyItTeamAdminService still requires Active
+//       and same-company.
 // ========================================================================
 
 using System;
@@ -32,7 +36,6 @@ namespace AnmolDristi.ITSM.UI
 
             if (!IsPostBack)
             {
-                BindEmployees();
                 BindMembers();
             }
         }
@@ -48,20 +51,21 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(ddlEmployee.SelectedValue))
+            if (string.IsNullOrWhiteSpace(pickEmployee.SelectedCode))
             {
                 ShowMessage("Select an employee.", false);
                 return;
             }
 
             var result = new CompanyItTeamAdminService().AddOrActivate(
-                companyId, ddlEmployee.SelectedValue, CurrentEmployeeCode);
+                companyId, pickEmployee.SelectedCode, CurrentEmployeeCode);
             if (!result.Success)
             {
                 ShowMessage(result.Error, false);
                 return;
             }
 
+            pickEmployee.Clear();
             ShowMessage(CompanyItTeamDashboardHint.AfterMemberSaved, true);
             BindMembers();
         }
@@ -112,24 +116,6 @@ namespace AnmolDristi.ITSM.UI
             litRoleHint.Text = "<div class='alert alert-info'>"
                 + HttpUtility.HtmlEncode(CompanyItTeamDashboardHint.AdminPageHint)
                 + "</div>";
-        }
-
-        private void BindEmployees()
-        {
-            int companyId;
-            if (!TryResolveCompany(out companyId))
-            {
-                return;
-            }
-
-            ddlEmployee.Items.Clear();
-            ddlEmployee.Items.Add(new ListItem("Select an employee", ""));
-            foreach (var employee in new SupportGroupAdminService().ListCompanyActiveAgents(companyId))
-            {
-                ddlEmployee.Items.Add(new ListItem(
-                    employee.EmployeeName + " (" + employee.EmployeeCode + ")",
-                    employee.EmployeeCode));
-            }
         }
 
         private void BindMembers()

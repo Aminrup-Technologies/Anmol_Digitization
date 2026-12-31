@@ -73,6 +73,13 @@ namespace AnmolDristi.ITSM.BLL
         public int SubCategoryId { get; set; }
         public int? ItemId { get; set; }
         public int? SupportGroupId { get; set; }
+
+        /// <summary>
+        /// Group used for team actions after a HOD-to-Team-Leader handoff.
+        /// Equals SupportGroupId when no handoff applies.
+        /// </summary>
+        public int? WorkingSupportGroupId { get; set; }
+
         public byte[] RowVersion { get; set; }
         public List<TicketCommentDto> Comments { get; set; }
         public List<TicketMailLogDto> MailLog { get; set; }
@@ -425,24 +432,44 @@ namespace AnmolDristi.ITSM.BLL
                 // Why:  Phase E allows any active same-group member to reassign an
                 //       already-assigned group ticket with a mandatory reason.
                 // When: 2026-12-04
+                var workingGroupId = dto.CompanyId.HasValue
+                    ? HodTeamLeaderHandoffAccess.ResolveWorkingGroupId(
+                        context, dto.SupportGroupId, dto.AssigneeCode, dto.CompanyId.Value)
+                    : dto.SupportGroupId;
+                dto.WorkingSupportGroupId = workingGroupId;
                 var isActiveGroupMember = !dto.IsTerminal
                     && dto.CompanyId.HasValue
-                    && dto.SupportGroupId.HasValue
+                    && workingGroupId.HasValue
                     && ItsmTicketAccess.IsActiveGroupMember(
-                        context, dto.SupportGroupId.Value, actorCode, dto.CompanyId.Value);
+                        context, workingGroupId.Value, actorCode, dto.CompanyId.Value);
                 var isGroupMemberUnassigned = isUnassigned && isActiveGroupMember;
+                var canClaimFromTeamLeader = !dto.IsTerminal
+                    && !isUnassigned
+                    && dto.CompanyId.HasValue
+                    && workingGroupId.HasValue
+                    && HodTeamLeaderHandoffRules.CanTakeOwnershipFromTeamLeader(
+                        ItsmTicketAccess.LoadGroupMemberRows(
+                            context, workingGroupId.Value, actorCode, dto.AssigneeCode),
+                        workingGroupId.Value,
+                        dto.CompanyId.Value,
+                        dto.AssigneeCode,
+                        actorCode,
+                        ItsmTicketAccess.LoadEmployee(context, actorCode));
 
                 // Group-owned: membership required (mapped-only insufficient).
                 // Pending Approval: hide Take ownership (BLL still enforces).
+                // A team member may also take a ticket held by that group's
+                // Team Leader after a HOD handoff.
                 dto.CanTakeOwnership = MasterDataApprovalRules.AgentAssignmentExpected(dto.RequestTypeCode)
                     && !string.Equals(
                         dto.StatusName,
                         PendingApprovalAssignmentRules.PendingApprovalStatus,
                         StringComparison.Ordinal)
-                    && SupportGroupRules.AllowTakeOwnership(
-                        dto.SupportGroupId,
-                        isMappedAgent,
-                        isGroupMemberUnassigned);
+                    && (SupportGroupRules.AllowTakeOwnership(
+                            workingGroupId,
+                            isMappedAgent,
+                            isGroupMemberUnassigned)
+                        || canClaimFromTeamLeader);
                 dto.CanGroupAssign = isActiveGroupMember
                     && MasterDataApprovalRules.AgentAssignmentExpected(dto.RequestTypeCode);
 

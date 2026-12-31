@@ -35,6 +35,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportGroupRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\HodTeamLeaderHandoffRules.cs" />
+    <Compile Include="..\..\AnmolDristi\ITSM\BLL\SupportMappingHomeBranchOverrideRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\RoutingPolicyRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\ServiceBranchRules.cs" />
     <Compile Include="..\..\AnmolDristi\ITSM\BLL\FinalApprovalStatusRules.cs" />

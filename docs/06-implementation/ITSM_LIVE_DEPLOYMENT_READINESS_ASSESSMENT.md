@@ -59,6 +59,8 @@ Inspected: `AnmolDristi/ITSM/{UI,BLL,DAL}`, `AnmolDristi.csproj`, `BasePage.cs`,
 | Agent eligibility rules present | **PASS** | `ItsmAgentEligibilityRules.cs`; RoleKey `ITSM_Agent` | Gate 1 core | Live smoke | — |
 | Dirty untracked ITSM sources | **FAIL** | Untracked `ClaimAuditorRouting.cs`; untracked migration trio `202611260458188_*` | Risk of accidental publish inclusion or schema drift | Exclude from package unless explicitly approved into RC | Release owner |
 
+**Additive note (2026-12-31).** Ticket Queue branch lookup now takes the actor company and lists only active enrolled company branches, the same set Company Branches shows as Enrolled. The CONDITIONAL Branch master dropdown row above is the earlier capture. LIVE was not re-checked for this note.
+
 ---
 
 ## 4. Build and package readiness

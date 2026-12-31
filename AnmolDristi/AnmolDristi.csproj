@@ -1709,6 +1709,10 @@
     <Compile Include="ITSM\BLL\PriorityCalculationService.cs" />
     <Compile Include="ITSM\BLL\DispatchService.cs" />
     <Compile Include="ITSM\BLL\SupportGroupRules.cs" />
+    <Compile Include="ITSM\BLL\HodTeamLeaderHandoffRules.cs" />
+    <Compile Include="ITSM\BLL\HodTeamLeaderHandoffAccess.cs" />
+    <Compile Include="ITSM\BLL\SupportMappingHomeBranchOverrideRules.cs" />
+    <Compile Include="ITSM\BLL\SupportMappingHomeBranchOverrideAccess.cs" />
     <Compile Include="ITSM\BLL\RoutingPolicyRules.cs" />
     <Compile Include="ITSM\BLL\BranchRoutingAdminService.cs" />
     <Compile Include="ITSM\BLL\ItsmAdminHomeService.cs" />

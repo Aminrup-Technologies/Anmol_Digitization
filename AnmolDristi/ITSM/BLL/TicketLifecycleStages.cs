@@ -4,7 +4,7 @@
 //       per-view stage applicability, separator/CSS metadata, view-option
 //       formatting, and stage-selection normalization. No EF, no System.Web.
 // Why:  TicketList.aspx presents lifecycle stage tabs with per-stage counts
-//       in TicketWorkflow order while scoping view choice to a dropdown.
+//       in TicketWorkflow order while scoping view choice to authorized views.
 //       MST_TicketStatus has no display-order column; keeping canonical flow
 //       order in code avoids a schema change and appends any unknown active
 //       status at the end so custom catalog rows remain reachable.

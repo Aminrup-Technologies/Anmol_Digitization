@@ -61,6 +61,12 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Button btnAddMapping;
 
+        protected global::System.Web.UI.WebControls.Panel pnlMappingHomeBranchOverride;
+
+        protected global::System.Web.UI.WebControls.CheckBox chkAllowOtherHomeBranch;
+
+        protected global::System.Web.UI.WebControls.TextBox txtOtherHomeBranchReason;
+
         protected global::System.Web.UI.WebControls.GridView gvMappings;
 
         protected global::System.Web.UI.WebControls.Panel pnlGroupFallback;

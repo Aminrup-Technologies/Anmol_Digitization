@@ -15,6 +15,21 @@
      What:    GridView scrolls inside .queue-table-wrap only; readable column
               min-widths; nowrap cells; edge fade cue; no page-level X scroll.
      Why:     At 360px, fixed % columns still crushed text into vertical glyphs.
+     When:    2026-12-31
+     What:    Authorized ticket views are tabs with counts. Branch filter lists
+              only active enrolled company branches.
+     Why:     View counts stay visible without opening a dropdown, and the
+              Branch list matches Company Branches enrolled and activated.
+     When:    2026-12-31
+     What:    Request Type, Priority, and Branch are multi-select lists with
+              Select All and Clear All. Empty means All.
+     Why:     Queue filters need the same quick select and clear actions as
+              the dashboard lists.
+     When:    2026-12-31
+     What:    Compact queue header, view tabs, and filters so the ticket grid
+              starts higher on the page.
+     Why:     The Views and Filters card, empty message row, and stacked labels
+              used more vertical space than the queue needed.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Ticket Queue" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="TicketList.aspx.cs"
@@ -33,7 +48,13 @@
         .itsm-draft-btn--outline, .itsm-draft-btn--outline:visited {
             background: #fff; color: #B45309;
         }
-        .queue-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; }
+        .queue-page .x_panel { padding: 8px 12px 10px; margin-bottom: 10px; }
+        .queue-page .x_title { margin: 0 0 6px 0; padding: 0 0 6px 0; min-height: 0; }
+        .queue-page .x_title h2 { margin: 0; font-size: 18px; line-height: 28px; }
+        .queue-page .x_content { padding: 0; margin-top: 0; }
+        .queue-page .queue-message { display: block; margin: 0 0 6px 0; }
+        .queue-page .queue-message:empty { display: none; margin: 0; }
+        .queue-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 0; }
         .queue-header .label {
             color: #1e293b;
             background: #e2e8f0;
@@ -41,8 +62,104 @@
             padding: 3px 8px;
             border-radius: 999px;
         }
-        .queue-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 15px; }
-        .queue-filters .form-group { margin-bottom: 0; }
+        .queue-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 0; }
+        .queue-filters .form-group { margin-bottom: 0; position: relative; }
+        .queue-filters .form-group > label {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            border: 0;
+        }
+        .queue-filter-actions { display: flex; align-items: center; gap: 8px; padding-top: 0; }
+        .queue-section-filters { overflow: visible; }
+        .queue-ms { position: relative; }
+        .queue-ms-toggle {
+            position: relative;
+            text-align: left;
+            background: #fff;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            padding-right: 22px;
+            margin: 0;
+            width: 100%;
+            min-width: 160px;
+        }
+        .queue-ms-toggle:after {
+            content: "";
+            position: absolute;
+            right: 10px;
+            top: 12px;
+            border-left: 4px solid transparent;
+            border-right: 4px solid transparent;
+            border-top: 5px solid #64748b;
+        }
+        .queue-ms-panel {
+            position: absolute;
+            z-index: 40;
+            left: 0;
+            right: 0;
+            min-width: 220px;
+            top: calc(100% + 4px);
+            background: #fff;
+            border: 1px solid #d7dee8;
+            border-radius: 8px;
+            box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+            padding: 8px;
+        }
+        .queue-ms-actions {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 6px;
+        }
+        .queue-ms-actions button {
+            border: 0;
+            background: transparent;
+            color: #1d4ed8;
+            font-size: 12px;
+            font-weight: 650;
+            padding: 0;
+            margin: 0 !important;
+        }
+        .queue-ms-options {
+            max-height: 180px;
+            overflow: auto;
+        }
+        .queue-ms-options label {
+            display: flex;
+            align-items: flex-start;
+            gap: 6px;
+            font-weight: 400;
+            font-size: 13px;
+            color: #1f2937;
+            margin: 0 0 4px;
+        }
+        .queue-ms-list {
+            position: absolute;
+            left: -9999px;
+            width: 1px;
+            height: 1px;
+            min-height: 0;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            border: 0;
+        }
+        .queue-ms-native .queue-ms-list {
+            position: static;
+            left: auto;
+            width: 100%;
+            height: auto;
+            min-height: 88px;
+            padding: 6px 12px;
+            border: 1px solid #d7dee8;
+        }
+        .queue-ms-native .queue-ms-toggle,
+        .queue-ms-native .queue-ms-panel { display: none; }
         .badge-priority { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 11px; font-weight: 600; color: #fff; }
         .badge-p1 { background: #dc3545; }
         .badge-p2 { background: #fd7e14; }
@@ -116,25 +233,73 @@
             border: 1px solid #d5deea;
             border-top: 3px solid #2f6fed;
             border-radius: 6px;
-            padding: 14px 16px 16px;
-            margin-top: 16px;
+            padding: 8px 10px 10px;
+            margin-top: 8px;
         }
         .queue-section-filters { margin-top: 0; border-top-color: #0d9488; }
         .queue-section-title {
-            font-size: 14px;
+            font-size: 13px;
             font-weight: 600;
             color: #495057;
-            margin: 0 0 10px 0;
+            margin: 0 0 6px 0;
         }
-        .queue-filters .form-group-view label {
-            color: #0f172a;
+        .queue-views-wrap {
+            display: block;
+            width: 100%;
+            max-width: 100%;
+            margin: 0 0 8px 0;
+        }
+        ul.queue-views {
+            display: flex !important;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: 6px;
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+        ul.queue-views > li.view-item {
+            display: inline-flex !important;
+            align-items: center;
+            gap: 6px;
+            margin: 0;
+            padding: 4px 10px;
+            background: #fff;
+            border: 1px solid #c9d3e0;
+            border-radius: 999px;
+            white-space: nowrap;
+        }
+        ul.queue-views > li.view-item:hover:not(.is-on) {
+            background: #f0f4ff;
+            border-color: #b9cffb;
+        }
+        ul.queue-views > li.view-item > a,
+        ul.queue-views > li.view-item > a:link,
+        ul.queue-views > li.view-item > a:visited,
+        ul.queue-views > li.view-item > a:hover,
+        ul.queue-views > li.view-item > a:focus,
+        ul.queue-views > li.view-item > a:active {
+            color: #1e3a5f !important;
+            font-size: 13px !important;
+            font-weight: 600;
+            text-decoration: none !important;
+        }
+        ul.queue-views > li.view-item.is-on {
+            background: #2f6fed;
+            border-color: #2f6fed;
+        }
+        ul.queue-views > li.view-item.is-on > a,
+        ul.queue-views > li.view-item.is-on > a:link,
+        ul.queue-views > li.view-item.is-on > a:visited,
+        ul.queue-views > li.view-item.is-on > a:hover,
+        ul.queue-views > li.view-item.is-on > a:focus,
+        ul.queue-views > li.view-item.is-on > a:active {
+            color: #fff !important;
             font-weight: 700;
         }
-        .queue-filters .ddl-queue-view {
-            min-width: 210px;
-            font-weight: 600;
-            border-color: #2f6fed;
-            color: #0f172a;
+        ul.queue-views > li.view-item.is-on .queue-count {
+            background: #fff;
+            color: #1f57c3 !important;
         }
         /* Own lifecycle stage bar, not .nav. Captions are the link Text;
            counts live in a sibling Literal so postback view state never
@@ -146,7 +311,7 @@
             overflow-x: auto;
             overflow-y: hidden;
             -webkit-overflow-scrolling: touch;
-            margin: 16px 0 0 0;
+            margin: 8px 0 0 0;
         }
         ul.queue-stages {
             display: flex !important;
@@ -212,7 +377,7 @@
         ul.queue-stages > li.stage-item > a:focus,
         ul.queue-stages > li.stage-item > a:active {
             display: inline-block !important;
-            padding: 8px 0;
+            padding: 6px 0;
             color: #1e293b !important;
             background: transparent;
             border: 0;
@@ -335,8 +500,9 @@
             }
             .queue-header .btn {
                 display: inline-block;
-                margin: 8px 0 0 0 !important;
+                margin: 6px 0 0 0 !important;
             }
+            .queue-page .x_panel { padding: 8px; }
             ul.queue-stages > li.stage-item {
                 padding: 0 8px;
             }
@@ -348,8 +514,15 @@
                 padding: 7px 0;
                 font-size: 12px !important;
             }
-            .queue-filters .ddl-queue-view {
-                min-width: 0;
+            ul.queue-views > li.view-item {
+                padding: 5px 10px;
+            }
+            ul.queue-views > li.view-item > a,
+            ul.queue-views > li.view-item > a:link,
+            ul.queue-views > li.view-item > a:visited,
+            ul.queue-views > li.view-item > a:hover,
+            ul.queue-views > li.view-item > a:focus {
+                font-size: 12px !important;
             }
             .queue-filters {
                 flex-direction: column;
@@ -361,6 +534,12 @@
             .queue-filters .form-control {
                 width: 100%;
                 max-width: 100%;
+            }
+            .queue-ms-toggle {
+                min-width: 0;
+            }
+            .queue-ms-panel {
+                min-width: 0;
             }
             .queue-filters .form-group .btn {
                 width: auto;
@@ -465,7 +644,7 @@
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
     <itsm:Processing runat="server" />
     <itsm:Dialog runat="server" />
-    <div class="right_col" role="main">
+    <div class="right_col queue-page" role="main">
         <div class="row">
             <div class="col-md-12 col-sm-12 col-xs-12">
                 <div class="x_panel">
@@ -497,53 +676,82 @@
                     </div>
                     <div class="x_content">
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
-                            Style="display: block; margin-bottom: 10px;"></asp:Label>
+                            CssClass="queue-message"></asp:Label>
 
-                        <!-- View + Server-Side Filters
-                             View options are populated server-side for authorized queues only
+                        <!-- Authorized view tabs with counts
+                             Tabs are populated server-side for authorized queues only
                              (AllOpen requires ITSM.Queue.View; Approvals follows AUTH-1).
                              BindQueue enforces the authorization gate on every postback. -->
                         <div class="queue-section queue-section-filters">
-                            <div class="queue-section-title">View &amp; Filters</div>
-                        <div class="queue-filters">
-                            <div class="form-group form-group-view">
-                                <asp:Label ID="lblViewFilter" runat="server" AssociatedControlID="ddlView" Text="View" />
-                                <asp:DropDownList ID="ddlView" runat="server"
-                                    CssClass="form-control input-sm ddl-queue-view"
-                                    AutoPostBack="true"
-                                    OnSelectedIndexChanged="ddlView_SelectedIndexChanged">
-                                </asp:DropDownList>
+                            <div class="queue-views-wrap">
+                                <ul class="queue-views" role="tablist" aria-label="Ticket views">
+                                    <asp:Repeater ID="rptViews" runat="server"
+                                        OnItemDataBound="rptViews_ItemDataBound"
+                                        OnItemCommand="rptViews_ItemCommand">
+                                        <ItemTemplate>
+                                            <li id="liView" runat="server" role="presentation">
+                                                <asp:LinkButton ID="lnkView" runat="server"
+                                                    CommandName="SelectView"
+                                                    CssClass="view-tab-link"
+                                                    CausesValidation="false" />
+                                                <span class="queue-count"><asp:Literal ID="litViewCount" runat="server" /></span>
+                                            </li>
+                                        </ItemTemplate>
+                                    </asp:Repeater>
+                                </ul>
                             </div>
+                        <div class="queue-filters">
                             <div class="form-group">
                                 <label>Request Type</label>
-                                <asp:DropDownList ID="ddlFilterRequestType" runat="server" CssClass="form-control input-sm"
-                                    AppendDataBoundItems="true" AutoPostBack="true"
-                                    OnSelectedIndexChanged="Filter_Changed">
-                                    <asp:ListItem Text="All Request Types" Value="" />
-                                </asp:DropDownList>
+                                <div class="queue-ms queue-ms-native" data-all="All Request Types">
+                                    <button type="button" class="queue-ms-toggle form-control input-sm" aria-haspopup="listbox" aria-expanded="false">All Request Types</button>
+                                    <div class="queue-ms-panel" hidden>
+                                        <div class="queue-ms-actions">
+                                            <button type="button" class="queue-ms-all">Select All</button>
+                                            <button type="button" class="queue-ms-clear">Clear All</button>
+                                        </div>
+                                        <div class="queue-ms-options"></div>
+                                    </div>
+                                    <asp:ListBox ID="ddlFilterRequestType" runat="server" SelectionMode="Multiple"
+                                        CssClass="form-control input-sm queue-ms-list"></asp:ListBox>
+                                </div>
                             </div>
                             <div class="form-group">
                                 <label>Priority</label>
-                                <asp:DropDownList ID="ddlFilterPriority" runat="server" CssClass="form-control input-sm"
-                                    AppendDataBoundItems="true" AutoPostBack="true"
-                                    OnSelectedIndexChanged="Filter_Changed">
-                                    <asp:ListItem Text="All Priorities" Value="" />
-                                </asp:DropDownList>
+                                <div class="queue-ms queue-ms-native" data-all="All Priorities">
+                                    <button type="button" class="queue-ms-toggle form-control input-sm" aria-haspopup="listbox" aria-expanded="false">All Priorities</button>
+                                    <div class="queue-ms-panel" hidden>
+                                        <div class="queue-ms-actions">
+                                            <button type="button" class="queue-ms-all">Select All</button>
+                                            <button type="button" class="queue-ms-clear">Clear All</button>
+                                        </div>
+                                        <div class="queue-ms-options"></div>
+                                    </div>
+                                    <asp:ListBox ID="ddlFilterPriority" runat="server" SelectionMode="Multiple"
+                                        CssClass="form-control input-sm queue-ms-list"></asp:ListBox>
+                                </div>
                             </div>
                             <div class="form-group">
                                 <label>Branch</label>
-                                <asp:DropDownList ID="ddlFilterBranch" runat="server" CssClass="form-control input-sm"
-                                    AppendDataBoundItems="true" AutoPostBack="true"
-                                    OnSelectedIndexChanged="Filter_Changed">
-                                    <asp:ListItem Text="All Branches" Value="" />
-                                </asp:DropDownList>
+                                <div class="queue-ms queue-ms-native" data-all="All Branches">
+                                    <button type="button" class="queue-ms-toggle form-control input-sm" aria-haspopup="listbox" aria-expanded="false">All Branches</button>
+                                    <div class="queue-ms-panel" hidden>
+                                        <div class="queue-ms-actions">
+                                            <button type="button" class="queue-ms-all">Select All</button>
+                                            <button type="button" class="queue-ms-clear">Clear All</button>
+                                        </div>
+                                        <div class="queue-ms-options"></div>
+                                    </div>
+                                    <asp:ListBox ID="ddlFilterBranch" runat="server" SelectionMode="Multiple"
+                                        CssClass="form-control input-sm queue-ms-list"></asp:ListBox>
+                                </div>
                             </div>
                             <div class="form-group">
                                 <label>Search</label>
                                 <asp:TextBox ID="txtSearch" runat="server" CssClass="form-control input-sm"
                                     placeholder="Ticket #, title..." MaxLength="100" />
                             </div>
-                            <div class="form-group" style="padding-top: 22px;">
+                            <div class="form-group queue-filter-actions">
                                 <asp:Button ID="btnSearch" runat="server" Text="Search"
                                     CssClass="btn btn-primary btn-sm"
                                     OnClick="btnSearch_Click" />
@@ -561,6 +769,10 @@
                                         OnClick="btnRefreshList_Click">
                                         <i class="fa fa-refresh" aria-hidden="true"></i> Refresh
                                     </asp:LinkButton>
+                                    <asp:LinkButton ID="btnApplyFilters" runat="server"
+                                        CausesValidation="false"
+                                        Style="display: none;"
+                                        OnClick="Filter_Changed" />
                                 </span>
                             </div>
                         </div>
@@ -663,4 +875,98 @@
             </div>
         </div>
     </div>
+    <script type="text/javascript">
+        (function () {
+            function list(nodes) { return Array.prototype.slice.call(nodes); }
+            function selectedKey(select) {
+                return list(select.options).filter(function (o) { return o.selected; }).map(function (o) { return o.value; }).join(",");
+            }
+            function applyIfChanged(wrap) {
+                var select = wrap.querySelector("select");
+                if (!select) { return; }
+                if (selectedKey(select) === (wrap.getAttribute("data-applied") || "")) { return; }
+                var btn = document.getElementById("<%= btnApplyFilters.ClientID %>");
+                if (btn) { btn.click(); }
+            }
+            function closeAll(except, apply) {
+                list(document.querySelectorAll(".queue-ms")).forEach(function (wrap) {
+                    if (wrap === except) { return; }
+                    var panel = wrap.querySelector(".queue-ms-panel");
+                    var toggle = wrap.querySelector(".queue-ms-toggle");
+                    var wasOpen = panel && !panel.hidden;
+                    if (panel) { panel.hidden = true; }
+                    if (toggle) { toggle.setAttribute("aria-expanded", "false"); }
+                    if (apply && wasOpen) { applyIfChanged(wrap); }
+                });
+            }
+            function selectedLabels(select) {
+                return list(select.options).filter(function (o) { return o.selected; }).map(function (o) { return o.text; });
+            }
+            function refresh(wrap) {
+                var select = wrap.querySelector("select");
+                var toggle = wrap.querySelector(".queue-ms-toggle");
+                var allText = wrap.getAttribute("data-all") || "All";
+                var labels = selectedLabels(select);
+                toggle.textContent = labels.length === 0 ? allText : (labels.length === 1 ? labels[0] : labels.length + " selected");
+                toggle.title = labels.length ? labels.join(", ") : allText;
+                list(wrap.querySelectorAll(".queue-ms-options input")).forEach(function (box) {
+                    var match = list(select.options).filter(function (o) { return o.value === box.value; })[0];
+                    box.checked = !!(match && match.selected);
+                });
+            }
+            function build(wrap) {
+                var select = wrap.querySelector("select");
+                var options = wrap.querySelector(".queue-ms-options");
+                if (!select || !options) { return; }
+                options.innerHTML = "";
+                list(select.options).forEach(function (opt) {
+                    var label = document.createElement("label");
+                    var box = document.createElement("input");
+                    box.type = "checkbox";
+                    box.value = opt.value;
+                    box.checked = opt.selected;
+                    box.addEventListener("change", function () {
+                        opt.selected = box.checked;
+                        refresh(wrap);
+                    });
+                    label.appendChild(box);
+                    label.appendChild(document.createTextNode(opt.text));
+                    options.appendChild(label);
+                });
+                wrap.classList.remove("queue-ms-native");
+                wrap.setAttribute("data-applied", selectedKey(select));
+                refresh(wrap);
+            }
+            list(document.querySelectorAll(".queue-ms")).forEach(function (wrap) {
+                var toggle = wrap.querySelector(".queue-ms-toggle");
+                var panel = wrap.querySelector(".queue-ms-panel");
+                build(wrap);
+                if (!toggle || !panel) { return; }
+                toggle.addEventListener("click", function () {
+                    var open = panel.hidden;
+                    closeAll(wrap, true);
+                    panel.hidden = !open;
+                    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+                });
+                wrap.querySelector(".queue-ms-all").addEventListener("click", function () {
+                    list(wrap.querySelector("select").options).forEach(function (o) { o.selected = true; });
+                    refresh(wrap);
+                    applyIfChanged(wrap);
+                });
+                wrap.querySelector(".queue-ms-clear").addEventListener("click", function () {
+                    list(wrap.querySelector("select").options).forEach(function (o) { o.selected = false; });
+                    refresh(wrap);
+                    applyIfChanged(wrap);
+                });
+            });
+            document.addEventListener("click", function (e) {
+                var node = e.target;
+                while (node && node !== document) {
+                    if (node.classList && node.classList.contains("queue-ms")) { return; }
+                    node = node.parentNode;
+                }
+                closeAll(null, true);
+            });
+        })();
+    </script>
 </asp:Content>

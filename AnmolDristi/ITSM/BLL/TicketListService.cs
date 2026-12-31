@@ -1,4 +1,16 @@
 // ========================================================================
+// When: 2026-12-31
+// What: Queue filters accept several Request Type, Priority, and Branch
+//       ids. An empty list means All. Single-id fields stay for older callers.
+// Why: Ticket Queue filter lists need Select All and Clear All.
+// ========================================================================
+// When: 2026-12-31
+// What: GetBranches(companyId) returns only active enrolled company
+//       branches (itsm.MST_CompanyBranch.IsActive), the same set Company
+//       Branches shows as Enrolled. A missing company returns an empty list.
+// Why: Ticket Queue Branch filter must not list branches that are not
+//      enrolled and activated for the actor's company.
+// ========================================================================
 // When: 2026-12-04
 // What: Phase E — GetMappedUnassignedQueue is company-scoped (agent mappings
 //       joined to MST_UserMaster eligibility); SupportMapping.BranchId and
@@ -66,11 +78,13 @@ namespace AnmolDristi.ITSM.BLL
     {
         public int? StatusId { get; set; }
         public int? RequestTypeId { get; set; }
+        public List<int> RequestTypeIds { get; set; }
         public int? BranchId { get; set; }
         public List<int> BranchIds { get; set; }
         public string AssigneeCode { get; set; }
         public string SearchText { get; set; }
         public int? PriorityId { get; set; }
+        public List<int> PriorityIds { get; set; }
         public bool OpenOnly { get; set; }
         public bool UnassignedOnly { get; set; }
 
@@ -438,11 +452,14 @@ namespace AnmolDristi.ITSM.BLL
             int companyId)
         {
             TicketListFilter approvalFilter = null;
-            if (filter != null && filter.RequestTypeId.HasValue)
+            if (filter != null
+                && (filter.RequestTypeId.HasValue
+                    || (filter.RequestTypeIds != null && filter.RequestTypeIds.Count > 0)))
             {
                 approvalFilter = new TicketListFilter
                 {
-                    RequestTypeId = filter.RequestTypeId
+                    RequestTypeId = filter.RequestTypeId,
+                    RequestTypeIds = filter.RequestTypeIds
                 };
             }
 
@@ -467,9 +484,11 @@ namespace AnmolDristi.ITSM.BLL
 
             copy.StatusId = filter.StatusId;
             copy.RequestTypeId = filter.RequestTypeId;
+            copy.RequestTypeIds = filter.RequestTypeIds;
             copy.BranchId = filter.BranchId;
             copy.BranchIds = filter.BranchIds;
             copy.PriorityId = filter.PriorityId;
+            copy.PriorityIds = filter.PriorityIds;
             copy.SearchText = filter.SearchText;
             return copy;
         }
@@ -619,6 +638,9 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>
         /// R6 unclaimed group queue: open tickets with blank assignee whose
         /// SupportGroupId lists the actor as an active member in the ticket company.
+        /// Also lists open tickets held by that member's Team Leader after a
+        /// HOD handoff, including in-flight tickets still stored on the
+        /// company default group.
         /// </summary>
         public List<TicketListItemDto> GetGroupUnassignedQueue(string actorCode, TicketListFilter filter)
         {
@@ -660,17 +682,82 @@ namespace AnmolDristi.ITSM.BLL
                         CompanyId = m.Employee.CompanyId.Value
                     });
 
+                var teamLeaderCodes = HodTeamLeaderHandoffAccess.LoadTeamLeaderCodesForActorGroups(
+                    context, actorCode, companyId);
+                var defaultGroupId = DispatchService.LoadCompanyDefaultGroupId(context, companyId);
                 var queue = BuildQueueQuery(context, filter, companyId)
                     .Where(t => t.SupportGroupId != null
-                        && (t.AssigneeCode == null || t.AssigneeCode == "")
                         && t.CompanyId != null
                         && t.RequestTypeCode != MasterDataApprovalRules.RequestTypeCode
-                        && membershipQuery.Any(m =>
-                            m.SupportGroupId == t.SupportGroupId.Value
-                            && m.CompanyId == t.CompanyId.Value));
+                        && (
+                            ((t.AssigneeCode == null || t.AssigneeCode == "")
+                                && membershipQuery.Any(m =>
+                                    m.SupportGroupId == t.SupportGroupId.Value
+                                    && m.CompanyId == t.CompanyId.Value))
+                            || (t.AssigneeCode != null
+                                && t.AssigneeCode != ""
+                                && teamLeaderCodes.Contains(t.AssigneeCode)
+                                && (membershipQuery.Any(m =>
+                                        m.SupportGroupId == t.SupportGroupId.Value
+                                        && m.CompanyId == t.CompanyId.Value)
+                                    || (defaultGroupId.HasValue
+                                        && t.SupportGroupId == defaultGroupId.Value)))));
 
                 return PresentQueue(SortQueue(queue).ToList());
             }
+        }
+
+        /// <summary>
+        /// Reassign picker. Group tickets list that group's active members.
+        /// A company-default (IT HOD) ticket also lists Team Leaders who
+        /// have team members, so HOD can hand the ticket to that team.
+        /// </summary>
+        public List<AgentLookupDto> GetReassignTargets(
+            int workingGroupId,
+            int ticketCompanyId,
+            string actorCode,
+            int? storedSupportGroupId)
+        {
+            var members = GetGroupActiveMembers(workingGroupId, ticketCompanyId);
+            if (ticketCompanyId <= 0)
+            {
+                return members;
+            }
+
+            using (var context = new ItsmDbContext())
+            {
+                var storedIsDefault = HodTeamLeaderHandoffAccess.IsCompanyDefaultGroup(
+                    context, storedSupportGroupId, ticketCompanyId);
+                var workingIsDefault = HodTeamLeaderHandoffAccess.IsCompanyDefaultGroup(
+                    context, workingGroupId, ticketCompanyId);
+                if (!storedIsDefault
+                    || !workingIsDefault
+                    || !HodTeamLeaderHandoffAccess.IsCompanyDefaultMember(
+                        context, actorCode, ticketCompanyId))
+                {
+                    return members;
+                }
+
+                var seen = new HashSet<string>(
+                    members.Select(m => m.EmployeeCode),
+                    StringComparer.OrdinalIgnoreCase);
+                foreach (var leader in HodTeamLeaderHandoffAccess.ListHandoffTeamLeaders(
+                    context, ticketCompanyId))
+                {
+                    if (leader == null
+                        || string.IsNullOrWhiteSpace(leader.EmployeeCode)
+                        || !seen.Add(leader.EmployeeCode))
+                    {
+                        continue;
+                    }
+
+                    members.Add(leader);
+                }
+            }
+
+            return members
+                .OrderBy(m => m.EmployeeName)
+                .ToList();
         }
 
         /// <summary>
@@ -766,20 +853,26 @@ namespace AnmolDristi.ITSM.BLL
             }
         }
 
-        public List<LookupItemDto> GetBranches()
+        /// <summary>
+        /// Active enrolled branches of the company, by name. Same rule
+        /// Company Branches uses for Enrolled. Id is MST_Branch.Id, which
+        /// Tickets.BranchId stores. companyId &lt;= 0 returns an empty list.
+        /// </summary>
+        public List<LookupItemDto> GetBranches(int companyId)
         {
-            using (var context = new ItsmDbContext())
+            if (companyId <= 0)
             {
-                return context.Branches
-                    .AsNoTracking()
-                    .Select(b => new LookupItemDto
-                    {
-                        Id = b.Id,
-                        Name = b.Branch_Description
-                    })
-                    .OrderBy(b => b.Name)
-                    .ToList();
+                return new List<LookupItemDto>();
             }
+
+            return new ServiceBranchLookupService()
+                .ListEnrolled(companyId)
+                .Select(b => new LookupItemDto
+                {
+                    Id = b.BranchId,
+                    Name = b.Name
+                })
+                .ToList();
         }
 
         /// <summary>
@@ -850,7 +943,12 @@ namespace AnmolDristi.ITSM.BLL
                     query = query.Where(t => t.StatusId == filter.StatusId.Value);
                 }
 
-                if (filter.RequestTypeId.HasValue)
+                var requestTypeIds = NormalizeFilterIds(filter.RequestTypeIds);
+                if (requestTypeIds.Count > 0)
+                {
+                    query = query.Where(t => requestTypeIds.Contains(t.RequestTypeId));
+                }
+                else if (filter.RequestTypeId.HasValue)
                 {
                     query = query.Where(t => t.RequestTypeId == filter.RequestTypeId.Value);
                 }
@@ -860,10 +958,10 @@ namespace AnmolDristi.ITSM.BLL
                     query = query.Where(t => t.BranchId == filter.BranchId.Value);
                 }
 
-                if (filter.BranchIds != null && filter.BranchIds.Count > 0)
+                var branchIds = NormalizeFilterIds(filter.BranchIds);
+                if (branchIds.Count > 0)
                 {
-                    var limitedBranches = filter.BranchIds;
-                    query = query.Where(t => limitedBranches.Contains(t.BranchId));
+                    query = query.Where(t => branchIds.Contains(t.BranchId));
                 }
 
                 if (!string.IsNullOrWhiteSpace(filter.AssigneeCode))
@@ -876,7 +974,12 @@ namespace AnmolDristi.ITSM.BLL
                     query = query.Where(t => t.AssigneeCode == null || t.AssigneeCode == "");
                 }
 
-                if (filter.PriorityId.HasValue)
+                var priorityIds = NormalizeFilterIds(filter.PriorityIds);
+                if (priorityIds.Count > 0)
+                {
+                    query = query.Where(t => priorityIds.Contains(t.PriorityId));
+                }
+                else if (filter.PriorityId.HasValue)
                 {
                     query = query.Where(t => t.PriorityId == filter.PriorityId.Value);
                 }
@@ -1007,6 +1110,26 @@ namespace AnmolDristi.ITSM.BLL
             }
 
             return rows;
+        }
+
+        private static List<int> NormalizeFilterIds(List<int> ids)
+        {
+            var normalized = new List<int>();
+            if (ids == null)
+            {
+                return normalized;
+            }
+
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var id = ids[i];
+                if (id > 0 && !normalized.Contains(id))
+                {
+                    normalized.Add(id);
+                }
+            }
+
+            return normalized;
         }
     }
 }

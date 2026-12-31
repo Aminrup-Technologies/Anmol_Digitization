@@ -17,7 +17,7 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.Literal litSelectedGroup;
         protected global::System.Web.UI.WebControls.CheckBox chkIsCompanyDefault;
         protected global::System.Web.UI.WebControls.Button btnSaveCompanyDefault;
-        protected global::System.Web.UI.WebControls.DropDownList ddlMember;
+        protected global::AnmolDristi.Controls.EmployeePicker pickMember;
         protected global::System.Web.UI.WebControls.CheckBox chkIsTeamLeader;
         protected global::System.Web.UI.WebControls.CheckBox chkMemberActive;
         protected global::System.Web.UI.WebControls.Button btnSaveMember;

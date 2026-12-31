@@ -25,10 +25,16 @@
 //       part of the node, matching the company-wide and _Branch unique
 //       indexes of ITSM_BranchRoutingLayer_Schema_20261221.sql.
 // Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2.
+// When: 2026-12-31
+// What: A branch mapping still requires an agent based in that branch
+//       unless a Category Config admin overrides that row with a reason.
+//       Override columns are read and written only after they exist.
+// Why:  Case-by-case exception to O-3; the default refusal stays.
 // ========================================================================
 
 using System;
 using System.Collections.Generic;
+using System.Data.Entity;
 using System.Data.Entity.Infrastructure;
 using System.Linq;
 using AnmolDristi.ITSM.DAL;
@@ -70,6 +76,13 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>"Company-wide" or the branch name.</summary>
         public string BranchName { get; set; }
+
+        /// <summary>
+        /// True when this branch mapping may name an agent based elsewhere.
+        /// </summary>
+        public bool AllowOtherHomeBranch { get; set; }
+
+        public string OtherHomeBranchReason { get; set; }
 
         public int? CategorySort { get; set; }
 
@@ -122,6 +135,11 @@ namespace AnmolDristi.ITSM.BLL
         /// <summary>Enrolled, active service branches; empty = company-wide only.</summary>
         public List<ServiceBranchOptionDto> Branches { get; set; }
 
+        /// <summary>
+        /// True when the override columns exist and the admin controls may show.
+        /// </summary>
+        public bool OverrideColumnsInstalled { get; set; }
+
         public SupportMappingPageDto()
         {
             Rows = new List<SupportMappingRowDto>();
@@ -149,7 +167,7 @@ namespace AnmolDristi.ITSM.BLL
             "Choose Company-wide or a service branch enrolled for your company on the Company Branches page.";
 
         internal const string AgentNotInBranchMessage =
-            "A branch mapping must name an agent based in that branch. Choose an agent of that branch, or map the agent company-wide.";
+            SupportMappingHomeBranchOverrideRules.AgentNotInBranchMessage;
 
         public SupportMappingPageDto GetForCompany(string actorCode)
         {
@@ -258,11 +276,21 @@ namespace AnmolDristi.ITSM.BLL
                     }).ToList();
 
                 page.Branches = ServiceBranchLookupService.ListEnrolled(context, companyId);
+                page.OverrideColumnsInstalled =
+                    SupportMappingHomeBranchOverrideAccess.IsInstalled(context);
+                var overrides = SupportMappingHomeBranchOverrideAccess.LoadByCompany(
+                    context, companyId);
                 var branchNames = LoadBranchNames(context, rows.Select(r => r.BranchId));
                 foreach (var row in rows)
                 {
                     row.Scope = ScopeName(row);
                     row.BranchName = BranchScopeName(row.BranchId, branchNames);
+                    SupportMappingHomeBranchOverrideRow stored;
+                    if (overrides.TryGetValue(row.Id, out stored) && stored != null)
+                    {
+                        row.AllowOtherHomeBranch = stored.AllowOtherHomeBranch;
+                        row.OtherHomeBranchReason = stored.OtherHomeBranchReason;
+                    }
                 }
 
                 page.Rows = rows
@@ -289,7 +317,9 @@ namespace AnmolDristi.ITSM.BLL
             int? subCategoryId,
             int? itemId,
             string agentCode,
-            int? branchId = null)
+            int? branchId = null,
+            bool allowOtherHomeBranch = false,
+            string otherHomeBranchReason = null)
         {
             string error;
             var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
@@ -315,7 +345,18 @@ namespace AnmolDristi.ITSM.BLL
                     return CatalogSaveResult.Fail(error);
                 }
 
-                if (!TryBranchScope(context, companyId, branchId, agentCode, out error))
+                bool persistOverride;
+                string persistReason;
+                if (!TryBranchScope(
+                    context,
+                    companyId,
+                    branchId,
+                    agentCode,
+                    allowOtherHomeBranch,
+                    otherHomeBranchReason,
+                    out persistOverride,
+                    out persistReason,
+                    out error))
                 {
                     return CatalogSaveResult.Fail(error);
                 }
@@ -334,29 +375,61 @@ namespace AnmolDristi.ITSM.BLL
                 var inactive = nodeRows
                     .OrderBy(row => row.Id)
                     .FirstOrDefault();
-                if (inactive != null)
+                using (var transaction = context.Database.BeginTransaction())
                 {
-                    inactive.SupportAgentCode = trimmedAgent;
-                    inactive.IsActive = true;
-                    inactive.ModifiedOn = DateTime.Now;
-                    inactive.ModifiedByCode = actorCode;
-                    return Commit(context);
-                }
+                    try
+                    {
+                        if (inactive != null)
+                        {
+                            inactive.SupportAgentCode = trimmedAgent;
+                            inactive.IsActive = true;
+                            inactive.ModifiedOn = DateTime.Now;
+                            inactive.ModifiedByCode = actorCode;
+                            var reactivate = Commit(context);
+                            if (!reactivate.Succeeded)
+                            {
+                                transaction.Rollback();
+                                return reactivate;
+                            }
 
-                context.SupportMappings.Add(new SupportMapping
-                {
-                    CompanyId = companyId,
-                    BranchId = branchId,
-                    CategoryId = categoryId,
-                    SubCategoryId = subCategoryId,
-                    ItemId = itemId,
-                    SupportAgentCode = trimmedAgent,
-                    IsBranchDefault = false,
-                    IsActive = true,
-                    CreatedOn = DateTime.Now,
-                    CreatedByCode = actorCode
-                });
-                return Commit(context);
+                            SupportMappingHomeBranchOverrideAccess.Save(
+                                context, inactive.Id, companyId, persistOverride, persistReason);
+                            transaction.Commit();
+                            return reactivate;
+                        }
+
+                        var created = new SupportMapping
+                        {
+                            CompanyId = companyId,
+                            BranchId = branchId,
+                            CategoryId = categoryId,
+                            SubCategoryId = subCategoryId,
+                            ItemId = itemId,
+                            SupportAgentCode = trimmedAgent,
+                            IsBranchDefault = false,
+                            IsActive = true,
+                            CreatedOn = DateTime.Now,
+                            CreatedByCode = actorCode
+                        };
+                        context.SupportMappings.Add(created);
+                        var inserted = Commit(context);
+                        if (!inserted.Succeeded)
+                        {
+                            transaction.Rollback();
+                            return inserted;
+                        }
+
+                        SupportMappingHomeBranchOverrideAccess.Save(
+                            context, created.Id, companyId, persistOverride, persistReason);
+                        transaction.Commit();
+                        return inserted;
+                    }
+                    catch
+                    {
+                        transaction.Rollback();
+                        throw;
+                    }
+                }
             }
         }
 
@@ -364,7 +437,9 @@ namespace AnmolDristi.ITSM.BLL
             string actorCode,
             int mappingId,
             string agentCode,
-            bool isActive)
+            bool isActive,
+            bool allowOtherHomeBranch = false,
+            string otherHomeBranchReason = null)
         {
             string error;
             var companyId = ItsmTenantContext.ResolveCompanyId(actorCode);
@@ -401,7 +476,18 @@ namespace AnmolDristi.ITSM.BLL
                     }
                 }
 
-                if (isActive && !TryBranchScope(context, companyId, row.BranchId, agentCode, out error))
+                bool persistOverride = false;
+                string persistReason = null;
+                if (isActive && !TryBranchScope(
+                    context,
+                    companyId,
+                    row.BranchId,
+                    agentCode,
+                    allowOtherHomeBranch,
+                    otherHomeBranchReason,
+                    out persistOverride,
+                    out persistReason,
+                    out error))
                 {
                     return CatalogSaveResult.Fail(error);
                 }
@@ -421,11 +507,36 @@ namespace AnmolDristi.ITSM.BLL
                     }
                 }
 
-                row.SupportAgentCode = agentCode.Trim();
-                row.IsActive = isActive;
-                row.ModifiedOn = DateTime.Now;
-                row.ModifiedByCode = actorCode;
-                return Commit(context);
+                using (var transaction = context.Database.BeginTransaction())
+                {
+                    try
+                    {
+                        row.SupportAgentCode = agentCode.Trim();
+                        row.IsActive = isActive;
+                        row.ModifiedOn = DateTime.Now;
+                        row.ModifiedByCode = actorCode;
+                        var saved = Commit(context);
+                        if (!saved.Succeeded)
+                        {
+                            transaction.Rollback();
+                            return saved;
+                        }
+
+                        if (isActive)
+                        {
+                            SupportMappingHomeBranchOverrideAccess.Save(
+                                context, row.Id, companyId, persistOverride, persistReason);
+                        }
+
+                        transaction.Commit();
+                        return saved;
+                    }
+                    catch
+                    {
+                        transaction.Rollback();
+                        throw;
+                    }
+                }
             }
         }
 
@@ -538,7 +649,8 @@ namespace AnmolDristi.ITSM.BLL
 
         /// <summary>
         /// Company-wide always passes. A branch must be enrolled and active
-        /// for the company, and the agent's home branch must be that branch.
+        /// for the company. The agent's home branch must be that branch
+        /// unless a case-by-case override with a reason is accepted.
         /// </summary>
         internal static bool TryBranchScope(
             ItsmDbContext context,
@@ -547,6 +659,33 @@ namespace AnmolDristi.ITSM.BLL
             string agentCode,
             out string error)
         {
+            bool persistOverride;
+            string persistReason;
+            return TryBranchScope(
+                context,
+                companyId,
+                branchId,
+                agentCode,
+                false,
+                null,
+                out persistOverride,
+                out persistReason,
+                out error);
+        }
+
+        internal static bool TryBranchScope(
+            ItsmDbContext context,
+            int companyId,
+            int? branchId,
+            string agentCode,
+            bool allowOtherHomeBranch,
+            string otherHomeBranchReason,
+            out bool persistOverride,
+            out string persistReason,
+            out string error)
+        {
+            persistOverride = false;
+            persistReason = null;
             error = null;
             if (!branchId.HasValue)
             {
@@ -559,14 +698,18 @@ namespace AnmolDristi.ITSM.BLL
                 return false;
             }
 
-            if (agentCode != null
-                && ServiceBranchData.ResolveHomeBranchId(context, agentCode) != branchId.Value)
-            {
-                error = AgentNotInBranchMessage;
-                return false;
-            }
-
-            return true;
+            var homeBranchId = agentCode == null
+                ? (int?)null
+                : ServiceBranchData.ResolveHomeBranchId(context, agentCode);
+            return SupportMappingHomeBranchOverrideRules.TryDecide(
+                SupportMappingHomeBranchOverrideAccess.IsInstalled(context),
+                SupportMappingHomeBranchOverrideRules.HomeBranchMatches(
+                    homeBranchId, branchId.Value),
+                allowOtherHomeBranch,
+                otherHomeBranchReason,
+                out persistOverride,
+                out persistReason,
+                out error);
         }
 
         internal static Dictionary<int, string> LoadBranchNames(

@@ -29,6 +29,16 @@ namespace AnmolDristi {
         /// To modify move field declaration from designer file to code-behind file.
         /// </remarks>
         protected global::System.Web.UI.WebControls.Label lblMessage;
+
+        /// <summary>
+        /// hfActiveTab control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.HiddenField hfActiveTab;
+
+        /// <summary>
+        /// btnBackflushUnapproved control.
+        /// </summary>
+        protected global::System.Web.UI.WebControls.LinkButton btnBackflushUnapproved;
         
         /// <summary>
         /// gvAdminPending control.

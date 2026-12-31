@@ -156,6 +156,25 @@ namespace AnmolDristi.DAL
         }
     }
 
+    /// <summary>
+    /// Result of backflushing pending visit requests that were never approved
+    /// before the requested visit window ended. Rows are soft-deleted, not removed.
+    /// </summary>
+    public class UnapprovedVisitBackflushResult
+    {
+        public int CandidateCount { get; set; }
+        public int SoftDeletedCount { get; set; }
+        public int SkippedCount { get; set; }
+        public IList<int> SoftDeletedLogIds { get; set; }
+        public IList<string> Failures { get; set; }
+
+        public UnapprovedVisitBackflushResult()
+        {
+            SoftDeletedLogIds = new List<int>();
+            Failures = new List<string>();
+        }
+    }
+
     public class DigitalPassDetails
     {
         public int LogId { get; set; }
@@ -292,15 +311,120 @@ namespace AnmolDristi.DAL
         /// Admin soft-delete of a pending duplicate/invalid request (AR-VMS-06B).
         /// Guarded: ApprovalStatus must be Pending. Cascades all DayLogs to Cancelled /
         /// IsDayApproved=0. Preserves ApprovalRemarks append (LEFT 250). No notifications.
+        /// This is a status update; the VisitLog row is retained.
         /// </summary>
         /// <returns>True only when the Parent Pending→Deleted update affected exactly one row.</returns>
         public bool SoftDeleteDuplicate(int logId, string adminName)
         {
             string resolvedAdmin = string.IsNullOrWhiteSpace(adminName) ? "Admin" : adminName.Trim();
+            return SoftDeletePendingVisit(
+                logId,
+                " | Deleted by " + resolvedAdmin,
+                requireExpiredWindow: false,
+                asOf: DateTime.Now);
+        }
 
+        /// <summary>
+        /// Soft-delete pending visit requests whose requested dates are entirely before
+        /// the as-of calendar date. Current-date and future requests are skipped.
+        /// Uses the same Pending→Deleted update as the Admin Delete button. Rows stay in
+        /// VMS_VisitLog with ApprovalRemarks recording the backflush reason.
+        /// </summary>
+        public UnapprovedVisitBackflushResult BackflushUnapprovedExpiredVisitRequests(
+            DateTime? asOf = null,
+            string triggeredBy = null)
+        {
+            DateTime asOfLocal = asOf ?? DateTime.Now;
+            DateTime asOfDate = asOfLocal.Date;
+            string resolvedTrigger = string.IsNullOrWhiteSpace(triggeredBy) ? "VMS Admin" : triggeredBy.Trim();
+            var result = new UnapprovedVisitBackflushResult();
+            string remarksSuffix = string.Format(
+                CultureInfo.InvariantCulture,
+                " | [UNAPPROVED_BACKFLUSH {0:dd-MMM-yyyy HH:mm} by {1}] Request date was before {2:dd-MMM-yyyy} and was not approved. Soft-deleted; row retained.",
+                asOfLocal,
+                resolvedTrigger,
+                asOfDate);
+
+            var candidates = new List<int>();
             using (SqlConnection con = new SqlConnection(_connectionString))
             {
                 con.Open();
+                using (SqlCommand listCmd = new SqlCommand(@"
+                    SELECT v.LogID
+                    FROM VMS_VisitLog v
+                    WHERE v.ApprovalStatus = 'Pending'
+                      AND ISNULL(v.RequestedValidUpto, v.ValidUpto) IS NOT NULL
+                      AND CAST(ISNULL(v.RequestedValidUpto, v.ValidUpto) AS date) < @AsOfDate
+                      AND CAST(ISNULL(v.RequestedValidFrom, ISNULL(v.RequestedValidUpto, v.ValidUpto)) AS date) < @AsOfDate
+                      AND NOT EXISTS (
+                            SELECT 1
+                            FROM VMS_VisitDayLog d
+                            WHERE d.LogID = v.LogID
+                              AND d.VisitDate >= @AsOfDate
+                          )
+                    ORDER BY v.LogID", con))
+                {
+                    listCmd.Parameters.AddWithValue("@AsOfDate", asOfDate);
+                    using (SqlDataReader reader = listCmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                            candidates.Add(Convert.ToInt32(reader["LogID"]));
+                    }
+                }
+
+                result.CandidateCount = candidates.Count;
+
+                foreach (int logId in candidates)
+                {
+                    try
+                    {
+                        if (SoftDeletePendingVisit(
+                            logId,
+                            remarksSuffix,
+                            requireExpiredWindow: true,
+                            asOf: asOfDate,
+                            connection: con))
+                        {
+                            result.SoftDeletedCount++;
+                            result.SoftDeletedLogIds.Add(logId);
+                        }
+                        else
+                        {
+                            result.SkippedCount++;
+                            result.Failures.Add("LogID " + logId + ": not eligible or concurrent change.");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        result.SkippedCount++;
+                        result.Failures.Add("LogID " + logId + ": " + ex.GetType().Name);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <summary>
+        /// Pending→Deleted soft-delete. Retains the parent row and cancels DayLogs.
+        /// When <paramref name="requireExpiredWindow"/> is true, the requested visit dates
+        /// must be entirely before the as-of calendar date. Current-date and future
+        /// requests are left unchanged.
+        /// </summary>
+        private bool SoftDeletePendingVisit(
+            int logId,
+            string remarksSuffix,
+            bool requireExpiredWindow,
+            DateTime asOf,
+            SqlConnection connection = null)
+        {
+            bool ownsConnection = connection == null;
+            SqlConnection con = connection ?? new SqlConnection(_connectionString);
+            try
+            {
+                if (con.State != ConnectionState.Open)
+                    con.Open();
+
                 using (SqlTransaction trans = con.BeginTransaction())
                 {
                     try
@@ -312,17 +436,32 @@ namespace AnmolDristi.DAL
                             return false;
                         }
 
+                        string expiryPredicate = requireExpiredWindow
+                            ? @"
+                              AND ISNULL(RequestedValidUpto, ValidUpto) IS NOT NULL
+                              AND CAST(ISNULL(RequestedValidUpto, ValidUpto) AS date) < @AsOfDate
+                              AND CAST(ISNULL(RequestedValidFrom, ISNULL(RequestedValidUpto, ValidUpto)) AS date) < @AsOfDate
+                              AND NOT EXISTS (
+                                    SELECT 1
+                                    FROM VMS_VisitDayLog d
+                                    WHERE d.LogID = VMS_VisitLog.LogID
+                                      AND d.VisitDate >= @AsOfDate
+                                  )"
+                            : string.Empty;
+
                         int parentRows;
                         using (SqlCommand cmd = new SqlCommand(@"
                             UPDATE VMS_VisitLog
                             SET ApprovalStatus = 'Deleted',
                                 VisitStatus = 'Cancelled',
-                                ApprovalRemarks = LEFT(ISNULL(ApprovalRemarks, '') + ' | Deleted by ' + @AdminName, 250)
+                                ApprovalRemarks = LEFT(ISNULL(ApprovalRemarks, '') + @RemarksSuffix, 250)
                             WHERE LogID = @LogId
-                              AND ApprovalStatus = 'Pending'", con, trans))
+                              AND ApprovalStatus = 'Pending'" + expiryPredicate, con, trans))
                         {
                             cmd.Parameters.AddWithValue("@LogId", logId);
-                            cmd.Parameters.AddWithValue("@AdminName", resolvedAdmin);
+                            cmd.Parameters.AddWithValue("@RemarksSuffix", remarksSuffix ?? string.Empty);
+                            if (requireExpiredWindow)
+                                cmd.Parameters.AddWithValue("@AsOfDate", asOf.Date);
                             parentRows = cmd.ExecuteNonQuery();
                         }
 
@@ -342,6 +481,11 @@ namespace AnmolDristi.DAL
                         throw;
                     }
                 }
+            }
+            finally
+            {
+                if (ownsConnection)
+                    con.Dispose();
             }
         }
 

@@ -163,6 +163,15 @@ Rules:
   at routing time, so an agent who has since moved branch is skipped and routing
   falls through to the next step. The admin page also refuses to save a branch
   mapping whose agent is not based in that branch.
+
+**Additive O-3 override note (2026-12-31).** Decision O-3 remains "Yes", and the
+paragraph above is kept. A later chat request asked for a case-by-case override:
+a Category Config admin who can already save Support Agent Mapping may map a
+branch to an agent based elsewhere, with a required reason. Routing then uses
+that mapping, including after a later home-branch move, until the row is
+switched off. Without the override, save and routing still apply O-3. Changing
+O-3 itself remains pending. This note does not authorise a schema run or a
+deployment.
 - Group eligibility is unchanged: active group of the same company. Group
   membership stays company-wide.
 - Approvals, initial status and the Pending Approval assignment rules are not

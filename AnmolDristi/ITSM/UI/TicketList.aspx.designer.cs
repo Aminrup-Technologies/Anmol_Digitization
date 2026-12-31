@@ -17,15 +17,13 @@ namespace AnmolDristi.ITSM.UI
 
         protected global::System.Web.UI.WebControls.Label lblMessage;
 
-        protected global::System.Web.UI.WebControls.Label lblViewFilter;
+        protected global::System.Web.UI.WebControls.Repeater rptViews;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlView;
+        protected global::System.Web.UI.WebControls.ListBox ddlFilterRequestType;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlFilterRequestType;
+        protected global::System.Web.UI.WebControls.ListBox ddlFilterPriority;
 
-        protected global::System.Web.UI.WebControls.DropDownList ddlFilterPriority;
-
-        protected global::System.Web.UI.WebControls.DropDownList ddlFilterBranch;
+        protected global::System.Web.UI.WebControls.ListBox ddlFilterBranch;
 
         protected global::System.Web.UI.WebControls.TextBox txtSearch;
 
@@ -34,6 +32,8 @@ namespace AnmolDristi.ITSM.UI
         protected global::System.Web.UI.WebControls.LinkButton btnClearFilter;
 
         protected global::System.Web.UI.WebControls.LinkButton btnRefreshList;
+
+        protected global::System.Web.UI.WebControls.LinkButton btnApplyFilters;
 
         protected global::System.Web.UI.WebControls.Repeater rptStages;
 

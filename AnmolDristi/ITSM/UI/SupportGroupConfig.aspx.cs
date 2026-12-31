@@ -17,6 +17,11 @@
 //       company has an enrolled branch; the grid shows each row's scope.
 //       Groups and members stay company-wide (O-10).
 // Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2.
+// When: 2026-12-31
+// What: Save Member reads the shared EmployeePicker instead of a company
+//       employee dropdown. UpsertMember still requires same company, and
+//       Active when the membership is saved active.
+// Why:  The previous company-wide dropdown was long to scan.
 // ========================================================================
 
 using System;
@@ -49,7 +54,6 @@ namespace AnmolDristi.ITSM.UI
             {
                 BindGroups();
                 BindParentCategories();
-                BindEmployeeDropdown();
                 BindBranchScopes();
             }
             else
@@ -175,7 +179,7 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
-            if (string.IsNullOrWhiteSpace(ddlMember.SelectedValue))
+            if (string.IsNullOrWhiteSpace(pickMember.SelectedCode))
             {
                 ShowMessage("Select an employee.", false);
                 return;
@@ -184,7 +188,7 @@ namespace AnmolDristi.ITSM.UI
             var result = new SupportGroupAdminService().UpsertMember(
                 companyId,
                 groupId,
-                ddlMember.SelectedValue,
+                pickMember.SelectedCode,
                 chkIsTeamLeader.Checked,
                 chkMemberActive.Checked,
                 CurrentEmployeeCode);
@@ -195,6 +199,7 @@ namespace AnmolDristi.ITSM.UI
                 return;
             }
 
+            pickMember.Clear();
             ShowMessage("Member saved.", true);
             BindGroupDetail(groupId);
             BindGroups();
@@ -382,24 +387,6 @@ namespace AnmolDristi.ITSM.UI
             }
 
             ddlMappingBranch.Visible = ddlMappingBranch.Items.Count > 1;
-        }
-
-        private void BindEmployeeDropdown()
-        {
-            int companyId;
-            ddlMember.Items.Clear();
-            ddlMember.Items.Add(new ListItem("-- Select employee --", string.Empty));
-            if (!TryResolveCompany(out companyId))
-            {
-                return;
-            }
-
-            // Company-wide: active employees of any branch.
-            ddlMember.DataSource = new SupportGroupAdminService()
-                .ListCompanyActiveAgents(companyId);
-            ddlMember.DataTextField = "EmployeeName";
-            ddlMember.DataValueField = "EmployeeCode";
-            ddlMember.DataBind();
         }
 
         private void BindParentCategories()

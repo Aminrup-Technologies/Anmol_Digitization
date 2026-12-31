@@ -28,9 +28,18 @@
 //       reads an actor code from query string, form fields, or filter
 //       AssigneeCode. The BLL trusts the Session-derived actorCode and cannot
 //       independently authenticate without System.Web.
+// When: 2026-12-31
+// What: Request Type, Priority, and Branch are multi-select lists with
+//       Select All and Clear All. Empty means All. Unenrolled branch ids
+//       are dropped. BindQueue remains the authorization chokepoint.
+// When: 2026-12-31
+// What: Authorized views are tabs with per-view counts. Branch filter
+//       lists only active enrolled company branches; a posted branch that
+//       is not enrolled is ignored. BindQueue remains the authorization
+//       chokepoint for view selection.
 // When: 2026-12-23
 // What: Lifecycle stage tabs with per-stage counts in TicketWorkflow order;
-//       view choice moves to ddlView with per-view counts. Stage selection
+//       view choice moved to a counted selector. Stage selection
 //       sets StatusId via TicketLifecycleStages; BindQueue remains the
 //       single authorization chokepoint.
 // When: 2026-12-23
@@ -51,6 +60,7 @@ namespace AnmolDristi.ITSM.UI
     public partial class TicketList : BasePage
     {
         private bool? _showCrDraftsLink;
+        private bool _branchFilterRefused;
 
         /// <summary>
         /// True for a Company IT Team member or the Global IT Head once the CR draft
@@ -109,7 +119,7 @@ namespace AnmolDristi.ITSM.UI
                 catch (Exception)
                 {
                     ShowMessage("The ticket queue could not be loaded.", false);
-                    SyncViewDropdown(defaultView, new TicketListTabCounts(), canAllOpen, false);
+                    BindViewTabs(defaultView, new TicketListTabCounts(), canAllOpen, false);
                     return;
                 }
 
@@ -132,9 +142,54 @@ namespace AnmolDristi.ITSM.UI
             return TicketLifecycleStages.ViewMyTickets;
         }
 
-        protected void ddlView_SelectedIndexChanged(object sender, EventArgs e)
+        protected void rptViews_ItemDataBound(object sender, RepeaterItemEventArgs e)
         {
-            SetActiveTab(ddlView.SelectedValue);
+            if (e.Item.ItemType != ListItemType.Item
+                && e.Item.ItemType != ListItemType.AlternatingItem)
+            {
+                return;
+            }
+
+            var view = e.Item.DataItem as TicketQueueViewOption;
+            if (view == null)
+            {
+                return;
+            }
+
+            var activeView = GetActiveTab();
+            var isSelected = string.Equals(view.ViewKey, activeView, StringComparison.Ordinal);
+
+            var liView = e.Item.FindControl("liView") as HtmlGenericControl;
+            if (liView != null)
+            {
+                liView.Attributes["class"] = isSelected ? "view-item is-on" : "view-item";
+            }
+
+            var lnkView = e.Item.FindControl("lnkView") as LinkButton;
+            if (lnkView != null)
+            {
+                lnkView.Text = view.Label;
+                lnkView.CommandArgument = view.ViewKey;
+                lnkView.CssClass = "view-tab-link";
+                lnkView.Attributes["aria-selected"] = isSelected ? "true" : "false";
+                lnkView.ToolTip = view.DisplayText;
+            }
+
+            var litViewCount = e.Item.FindControl("litViewCount") as Literal;
+            if (litViewCount != null)
+            {
+                litViewCount.Text = view.Count.ToString();
+            }
+        }
+
+        protected void rptViews_ItemCommand(object source, RepeaterCommandEventArgs e)
+        {
+            if (!string.Equals(e.CommandName, "SelectView", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            SetActiveTab(Convert.ToString(e.CommandArgument));
             gvTickets.PageIndex = 0;
             BindQueue();
         }
@@ -216,9 +271,9 @@ namespace AnmolDristi.ITSM.UI
 
         protected void btnClearFilter_Click(object sender, EventArgs e)
         {
-            ddlFilterRequestType.SelectedIndex = 0;
-            ddlFilterPriority.SelectedIndex = 0;
-            ddlFilterBranch.SelectedIndex = 0;
+            ddlFilterRequestType.ClearSelection();
+            ddlFilterPriority.ClearSelection();
+            ddlFilterBranch.ClearSelection();
             txtSearch.Text = string.Empty;
             SetActiveStage(TicketLifecycleStages.AllStageKey);
             gvTickets.PageIndex = 0;
@@ -505,7 +560,7 @@ namespace AnmolDristi.ITSM.UI
         /// <summary>
         /// Returns whether the current user is authorized to operate on
         /// the given view. This is the SERVER-SIDE SECURITY BOUNDARY.
-        /// Dropdown items are cosmetic only; this method is the authority.
+        /// View tabs are cosmetic only; this method is the authority.
         /// </summary>
         private static bool IsTabAuthorized(string tab, bool canAllOpen, bool canApprovals)
         {
@@ -556,26 +611,9 @@ namespace AnmolDristi.ITSM.UI
         {
             var filter = new TicketListFilter();
 
-            int requestTypeId;
-            if (!string.IsNullOrWhiteSpace(ddlFilterRequestType.SelectedValue)
-                && int.TryParse(ddlFilterRequestType.SelectedValue, out requestTypeId))
-            {
-                filter.RequestTypeId = requestTypeId;
-            }
-
-            int priorityId;
-            if (!string.IsNullOrWhiteSpace(ddlFilterPriority.SelectedValue)
-                && int.TryParse(ddlFilterPriority.SelectedValue, out priorityId))
-            {
-                filter.PriorityId = priorityId;
-            }
-
-            int branchId;
-            if (!string.IsNullOrWhiteSpace(ddlFilterBranch.SelectedValue)
-                && int.TryParse(ddlFilterBranch.SelectedValue, out branchId))
-            {
-                filter.BranchId = branchId;
-            }
+            filter.RequestTypeIds = SelectedIds(ddlFilterRequestType);
+            filter.PriorityIds = SelectedIds(ddlFilterPriority);
+            filter.BranchIds = EnrolledSelectedBranchIds();
 
             if (!string.IsNullOrWhiteSpace(txtSearch.Text))
             {
@@ -591,7 +629,9 @@ namespace AnmolDristi.ITSM.UI
             if (source != null)
             {
                 copy.RequestTypeId = source.RequestTypeId;
+                copy.RequestTypeIds = source.RequestTypeIds;
                 copy.PriorityId = source.PriorityId;
+                copy.PriorityIds = source.PriorityIds;
                 copy.BranchId = source.BranchId;
                 copy.BranchIds = source.BranchIds;
                 copy.SearchText = source.SearchText;
@@ -611,6 +651,7 @@ namespace AnmolDristi.ITSM.UI
         private void BindQueue()
         {
             ClearMessage();
+            _branchFilterRefused = false;
 
             bool canAllOpen = TicketListAccessRules.AllowAllOpenQueueTab(
                 HasPermission("ITSM.Queue.View"));
@@ -618,14 +659,15 @@ namespace AnmolDristi.ITSM.UI
 
             try
             {
+                BindBranchFilter();
                 canApprovals = CanAccessApprovalsTab();
             }
             catch (Exception)
             {
                 ShowMessage("The ticket queue could not be loaded.", false);
-                if (ddlView.Items.Count == 0)
+                if (rptViews.Items.Count == 0)
                 {
-                    SyncViewDropdown(GetActiveTab(), new TicketListTabCounts(), canAllOpen, false);
+                    BindViewTabs(GetActiveTab(), new TicketListTabCounts(), canAllOpen, false);
                 }
 
                 return;
@@ -634,7 +676,7 @@ namespace AnmolDristi.ITSM.UI
             var tab = GetActiveTab();
 
             // ── Server-side authorization gate ──────────────────────
-            // This is the security boundary. Dropdown items are cosmetic.
+            // This is the security boundary. View tabs are cosmetic.
             // A crafted postback cannot invoke an unauthorized service
             // call because this check executes before any BLL method.
             if (!IsTabAuthorized(tab, canAllOpen, canApprovals))
@@ -644,6 +686,12 @@ namespace AnmolDristi.ITSM.UI
                 tab = fallback;
                 ShowMessage(
                     "You do not have access to that queue. Showing authorized view.",
+                    false);
+            }
+            else if (_branchFilterRefused)
+            {
+                ShowMessage(
+                    "A selected branch is not an active enrolled branch for your company and was ignored.",
                     false);
             }
 
@@ -775,7 +823,7 @@ namespace AnmolDristi.ITSM.UI
                 var shown = rows == null ? 0 : rows.Count;
                 lblTicketCount.Text = shown + " ticket(s)";
 
-                SyncViewDropdown(tab, counts, canAllOpen, canApprovals);
+                BindViewTabs(tab, counts, canAllOpen, canApprovals);
 
                 var viewTotal = GetViewCount(counts, tab);
                 rptStages.DataSource = TicketLifecycleStages.BuildStageTabs(
@@ -801,9 +849,9 @@ namespace AnmolDristi.ITSM.UI
             catch (Exception)
             {
                 ShowMessage("The ticket queue could not be loaded.", false);
-                if (ddlView.Items.Count == 0)
+                if (rptViews.Items.Count == 0)
                 {
-                    SyncViewDropdown(tab, new TicketListTabCounts(), canAllOpen, canApprovals);
+                    BindViewTabs(tab, new TicketListTabCounts(), canAllOpen, canApprovals);
                 }
             }
         }
@@ -833,7 +881,7 @@ namespace AnmolDristi.ITSM.UI
                 CloneFilter(baseFilter, null));
         }
 
-        private void SyncViewDropdown(
+        private void BindViewTabs(
             string activeView,
             TicketListTabCounts counts,
             bool canAllOpen,
@@ -850,17 +898,13 @@ namespace AnmolDristi.ITSM.UI
                 canAllOpen,
                 canApprovals);
 
-            ddlView.Items.Clear();
-            for (var i = 0; i < options.Count; i++)
+            if (!string.IsNullOrWhiteSpace(activeView))
             {
-                var item = new ListItem(options[i].DisplayText, options[i].ViewKey);
-                if (string.Equals(options[i].ViewKey, activeView, StringComparison.Ordinal))
-                {
-                    item.Selected = true;
-                }
-
-                ddlView.Items.Add(item);
+                SetActiveTab(activeView);
             }
+
+            rptViews.DataSource = options;
+            rptViews.DataBind();
         }
 
         private static int GetViewCount(TicketListTabCounts counts, string tab)
@@ -956,25 +1000,124 @@ namespace AnmolDristi.ITSM.UI
         private void BindFilterLookups()
         {
             var service = new TicketListService();
-            BindDropDown(ddlFilterRequestType, service.GetActiveRequestTypes(), "Name", "Id", "All Request Types");
-            BindDropDown(ddlFilterPriority, service.GetActivePriorities(), "Name", "Id", "All Priorities");
-            BindDropDown(ddlFilterBranch, service.GetBranches(), "Name", "Id", "All Branches");
+            BindLookup(ddlFilterRequestType, service.GetActiveRequestTypes());
+            BindLookup(ddlFilterPriority, service.GetActivePriorities());
+            BindBranchFilter();
         }
 
-        private static void BindDropDown(
-            DropDownList dropdown,
-            object dataSource,
-            string textField,
-            string valueField,
-            string placeholder)
+        /// <summary>
+        /// Branch options are active enrolled company branches only.
+        /// Company is resolved from Session WORKMAN. Selected ids that are
+        /// no longer enrolled are dropped and flagged for BindQueue.
+        /// </summary>
+        private void BindBranchFilter()
         {
-            dropdown.Items.Clear();
-            dropdown.AppendDataBoundItems = true;
-            dropdown.Items.Add(new ListItem(placeholder, string.Empty));
-            dropdown.DataSource = dataSource;
-            dropdown.DataTextField = textField;
-            dropdown.DataValueField = valueField;
-            dropdown.DataBind();
+            var selected = SelectedIds(ddlFilterBranch);
+            var workman = Convert.ToString(Session["WORKMAN"]);
+            var companyId = ItsmTenantContext.ResolveCompanyId(workman);
+            var service = new TicketListService();
+            BindLookup(ddlFilterBranch, service.GetBranches(companyId));
+            SelectIds(ddlFilterBranch, selected);
+
+            if (selected.Count > 0 && SelectedIds(ddlFilterBranch).Count != selected.Count)
+            {
+                _branchFilterRefused = true;
+            }
+        }
+
+        private List<int> EnrolledSelectedBranchIds()
+        {
+            var selected = SelectedIds(ddlFilterBranch);
+            var enrolled = new HashSet<int>();
+            var workman = Convert.ToString(Session["WORKMAN"]);
+            var companyId = ItsmTenantContext.ResolveCompanyId(workman);
+            var branches = new TicketListService().GetBranches(companyId);
+            for (var i = 0; i < branches.Count; i++)
+            {
+                enrolled.Add(branches[i].Id);
+            }
+
+            var kept = new List<int>();
+            for (var i = 0; i < selected.Count; i++)
+            {
+                if (enrolled.Contains(selected[i]))
+                {
+                    kept.Add(selected[i]);
+                }
+                else
+                {
+                    _branchFilterRefused = true;
+                }
+            }
+
+            return kept;
+        }
+
+        private static void BindLookup(ListBox list, List<LookupItemDto> items)
+        {
+            var selected = SelectedIds(list);
+            list.Items.Clear();
+            if (items != null)
+            {
+                for (var i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
+                    if (item == null)
+                    {
+                        continue;
+                    }
+
+                    list.Items.Add(new ListItem(item.Name, item.Id.ToString()));
+                }
+            }
+
+            SelectIds(list, selected);
+        }
+
+        private static List<int> SelectedIds(ListBox list)
+        {
+            var ids = new List<int>();
+            if (list == null)
+            {
+                return ids;
+            }
+
+            foreach (ListItem item in list.Items)
+            {
+                if (item == null || !item.Selected)
+                {
+                    continue;
+                }
+
+                int id;
+                if (int.TryParse(item.Value, out id) && id > 0 && !ids.Contains(id))
+                {
+                    ids.Add(id);
+                }
+            }
+
+            return ids;
+        }
+
+        private static void SelectIds(ListBox list, List<int> ids)
+        {
+            var wanted = new HashSet<int>();
+            if (ids != null)
+            {
+                for (var i = 0; i < ids.Count; i++)
+                {
+                    if (ids[i] > 0)
+                    {
+                        wanted.Add(ids[i]);
+                    }
+                }
+            }
+
+            foreach (ListItem item in list.Items)
+            {
+                int id;
+                item.Selected = int.TryParse(item.Value, out id) && wanted.Contains(id);
+            }
         }
 
         private void ClearMessage()

@@ -4,11 +4,17 @@
      When:    2026-12-14
      What:    Company-Wide IT Team membership for one company.
      Why:     C2 / C6. Reuses ITSM.CategoryConfig.Manage. No new permission key.
+     When:    2026-12-31
+     What:    Add member uses the shared EmployeePicker (search by name or
+              employee code), same control as Category Config.
+     Why:     The previous company-wide employee dropdown was long to scan.
+              Add still requires an Active employee of the signed-in company.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Company IT Team" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="CompanyItTeamConfig.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.CompanyItTeamConfig" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
 </asp:Content>
@@ -33,8 +39,14 @@
                         <asp:Label ID="lblMessage" runat="server" Font-Bold="true"
                             Style="display: block; margin-bottom: 10px;"></asp:Label>
                         <div class="form-inline" style="margin-bottom: 12px;">
-                            <asp:DropDownList ID="ddlEmployee" runat="server"
-                                CssClass="form-control input-sm" Width="360px" />
+                            <%-- When: 2026-12-31. Search & Select Employee by name or employee code
+                                 (shared EmployeePicker, same control as CategoryConfig).
+                                 The server still checks the employee is Active and belongs
+                                 to the signed-in company. --%>
+                            <div style="display: inline-block; min-width: 360px; vertical-align: middle;">
+                                <uc:EmployeePicker ID="pickEmployee" runat="server" ActiveOnly="true"
+                                    Placeholder="Search employee by name or employee code" />
+                            </div>
                             <asp:Button ID="btnAdd" runat="server" Text="Add member"
                                 CssClass="btn btn-primary btn-sm" OnClick="btnAdd_Click" />
                         </div>

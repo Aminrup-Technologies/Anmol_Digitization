@@ -13,13 +13,37 @@
               and the mapping form gains an optional Sub-Category (Item) level.
      Why:     Owner-confirmed company-wide category routing. The company
               default group receives tickets that match no agent or group.
+     When:    2026-12-31
+     What:    Save Member uses the shared EmployeePicker (search by name or
+              employee code), same control as Category Config and Company IT Team.
+     Why:     The previous company-wide employee dropdown was long to scan.
+              Save still requires an Active same-company employee for an
+              active membership.
+     When:    2026-12-31
+     What:    Each panel title has an info icon. Hover, focus, or click shows
+              what that panel maintains.
+     Why:     The page has four admin panels and no panel-level help.
      ======================================================================== --%>
 <%@ Page Title="ITSM | Support Groups" Language="C#" MasterPageFile="~/Dristi.Master"
     AutoEventWireup="true" CodeBehind="SupportGroupConfig.aspx.cs"
     Inherits="AnmolDristi.ITSM.UI.SupportGroupConfig" %>
 <%@ Register Src="~/ITSM/UI/ItsmProcessingOverlay.ascx" TagPrefix="itsm" TagName="Processing" %>
+<%@ Register Src="~/Controls/EmployeePicker.ascx" TagPrefix="uc" TagName="EmployeePicker" %>
 
 <asp:Content ID="Content1" ContentPlaceHolderID="head" runat="server">
+    <style type="text/css">
+        .itsm-panelinfo {
+            margin-left: 6px;
+            padding: 0 2px;
+            border: 0;
+            background: transparent;
+            color: #73879C;
+            font-size: 14px;
+            line-height: 1;
+            vertical-align: baseline;
+        }
+        .itsm-panelinfo:focus { outline: 1px solid #2A3F54; }
+    </style>
 </asp:Content>
 
 <asp:Content ID="Content2" ContentPlaceHolderID="ContentPlaceHolder1" runat="server">
@@ -29,7 +53,14 @@
             <div class="col-md-12 col-sm-12 col-xs-12">
                 <div class="x_panel">
                     <div class="x_title">
-                        <h2><i class="fa fa-users"></i> ITSM Support Groups (R6)</h2>
+                        <h2><i class="fa fa-users"></i> ITSM Support Groups (R6)
+                            <button type="button" class="itsm-panelinfo" data-toggle="tooltip"
+                                data-trigger="hover focus click" data-placement="top" data-container="body"
+                                title="Company-wide groups for this company. Create Group adds an inactive group. Select opens members and mappings. A group can be activated only after it has an active Team Leader. Deactivate is refused while unresolved tickets still reference the group."
+                                aria-label="Company-wide groups for this company. Create Group adds an inactive group. Select opens members and mappings. A group can be activated only after it has an active Team Leader. Deactivate is refused while unresolved tickets still reference the group.">
+                                <i class="fa fa-info-circle" aria-hidden="true"></i>
+                            </button>
+                        </h2>
                         <div class="clearfix"></div>
                     </div>
                     <div class="x_content">
@@ -82,7 +113,14 @@
                 <asp:Panel ID="pnlGroupDetail" runat="server" Visible="false">
                     <div class="x_panel">
                         <div class="x_title">
-                            <h3><i class="fa fa-flag"></i> Company Default Group</h3>
+                            <h3><i class="fa fa-flag"></i> Company Default Group
+                                <button type="button" class="itsm-panelinfo" data-toggle="tooltip"
+                                    data-trigger="hover focus click" data-placement="top" data-container="body"
+                                    title="The company default group receives a ticket when no eligible support agent or fallback group mapping matches its category. Only one active group per company can be the default. Saving this flag clears it on every other group. The group must be active and have an active Team Leader."
+                                    aria-label="The company default group receives a ticket when no eligible support agent or fallback group mapping matches its category. Only one active group per company can be the default. Saving this flag clears it on every other group. The group must be active and have an active Team Leader.">
+                                    <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                </button>
+                            </h3>
                             <div class="clearfix"></div>
                         </div>
                         <div class="x_content">
@@ -104,15 +142,26 @@
                     <div class="x_panel">
                         <div class="x_title">
                             <h3><i class="fa fa-user"></i> Members —
-                                <asp:Literal ID="litSelectedGroup" runat="server" /></h3>
+                                <asp:Literal ID="litSelectedGroup" runat="server" />
+                                <button type="button" class="itsm-panelinfo" data-toggle="tooltip"
+                                    data-trigger="hover focus click" data-placement="top" data-container="body"
+                                    title="Search by name or employee code. A member may belong to any branch of this company. One active Team Leader is allowed. An active membership needs an Active employee. Save Member adds or updates that person on the selected group."
+                                    aria-label="Search by name or employee code. A member may belong to any branch of this company. One active Team Leader is allowed. An active membership needs an Active employee. Save Member adds or updates that person on the selected group.">
+                                    <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                </button>
+                            </h3>
                             <div class="clearfix"></div>
                         </div>
                         <div class="x_content">
                             <div class="form-inline" style="margin-bottom: 10px;">
-                                <asp:DropDownList ID="ddlMember" runat="server" CssClass="form-control input-sm"
-                                    AppendDataBoundItems="true" Width="260px">
-                                    <asp:ListItem Text="-- Select employee --" Value="" />
-                                </asp:DropDownList>
+                                <%-- When: 2026-12-31. Search & Select Employee by name or employee code
+                                     (shared EmployeePicker). The server still checks the employee
+                                     belongs to the signed-in company, and is Active when membership
+                                     is saved active. --%>
+                                <div style="display: inline-block; min-width: 360px; vertical-align: middle;">
+                                    <uc:EmployeePicker ID="pickMember" runat="server" ActiveOnly="true"
+                                        Placeholder="Search employee by name or employee code" />
+                                </div>
                                 <asp:CheckBox ID="chkIsTeamLeader" runat="server" Text="Team Leader" />
                                 <asp:CheckBox ID="chkMemberActive" runat="server" Text="Active" Checked="true" />
                                 <asp:Button ID="btnSaveMember" runat="server" Text="Save Member"
@@ -136,7 +185,14 @@
 
                     <div class="x_panel">
                         <div class="x_title">
-                            <h3><i class="fa fa-sitemap"></i> Taxonomy Mappings</h3>
+                            <h3><i class="fa fa-sitemap"></i> Taxonomy Mappings
+                                <button type="button" class="itsm-panelinfo" data-toggle="tooltip"
+                                    data-trigger="hover focus click" data-placement="top" data-container="body"
+                                    title="Used when no eligible support agent mapping matches. Leave Category blank for Parent Category level, and leave Sub-Category blank for Category level. Scope is Company-wide, or one enrolled service branch when that list is shown. Deactivate stops new tickets from using the row."
+                                    aria-label="Used when no eligible support agent mapping matches. Leave Category blank for Parent Category level, and leave Sub-Category blank for Category level. Scope is Company-wide, or one enrolled service branch when that list is shown. Deactivate stops new tickets from using the row.">
+                                    <i class="fa fa-info-circle" aria-hidden="true"></i>
+                                </button>
+                            </h3>
                             <div class="clearfix"></div>
                         </div>
                         <div class="x_content">
@@ -189,4 +245,23 @@
             </div>
         </div>
     </div>
+    <script type="text/javascript">
+        function initSupportGroupPanelInfo() {
+            if (!window.jQuery || !jQuery.fn || !jQuery.fn.tooltip) {
+                return;
+            }
+
+            jQuery('.itsm-panelinfo').tooltip({
+                container: 'body',
+                trigger: 'hover focus click',
+                placement: 'top'
+            });
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', initSupportGroupPanelInfo);
+        } else {
+            initSupportGroupPanelInfo();
+        }
+    </script>
 </asp:Content>

@@ -15,6 +15,11 @@ namespace AnmolDristi.ITSM.DAL.Entities
     /// When: 2026-12-04 (Phase E).
     ///       2026-12-21: BranchId is the mapping scope for the branch routing
     ///       layer (null = company-wide).
+    ///       2026-12-31: AllowOtherHomeBranch and OtherHomeBranchReason are
+    ///       stored on the table after the deployment script. They are not
+    ///       mapped here, so ticket create keeps working until that script
+    ///       is run. Reads and writes go through
+    ///       SupportMappingHomeBranchOverrideAccess.
     /// </summary>
     [Table("MST_SupportMapping", Schema = "itsm")]
     public class SupportMapping

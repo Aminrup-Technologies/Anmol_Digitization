@@ -337,3 +337,7 @@ Name the question before choosing:
 Never use `tada-post-rc019-2026-09-28` as a code baseline. Do not treat a
 repository note as proof of live state, and do not treat the repository as proof
 of what is deployed; the two are known to differ.
+
+**Additive HOD Team Leader handoff note (2026-12-31).** The flyer SOP line that reassignment of a group ticket stays inside the group is kept. A later chat request asked that when IT HOD reassigns a ticket to a Team Leader who has team members, that team can take ownership or reassign inside the leader's team. The working-tree implementation is recorded on `docs/itsm-flyer-and-sop-source-20261215.md`. Decision on SOP wording remains pending. This note does not authorise a deployment.
+
+**Additive O-3 home-branch override note (2026-12-31).** Design decision O-3 remains "Yes": a branch-mapped agent must belong to that branch (`docs/itsm_branch_routing_layer_design.md` §1.1 and §3.2). A later chat request asked for a case-by-case admin override with a reason, and chose that routing keep using the overridden agent after a later home-branch move until the mapping is switched off. The working-tree implementation is recorded on that design note. Decision on changing O-3 itself remains pending. Script `Database/Deployments/ITSM_SupportMappingHomeBranchOverride_20261231.sql` was not run. This note does not authorise a deployment.

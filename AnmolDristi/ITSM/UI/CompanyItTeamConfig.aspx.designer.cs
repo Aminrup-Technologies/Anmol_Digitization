@@ -10,7 +10,7 @@ namespace AnmolDristi.ITSM.UI
     {
         protected global::System.Web.UI.WebControls.Literal litRoleHint;
         protected global::System.Web.UI.WebControls.Label lblMessage;
-        protected global::System.Web.UI.WebControls.DropDownList ddlEmployee;
+        protected global::AnmolDristi.Controls.EmployeePicker pickEmployee;
         protected global::System.Web.UI.WebControls.Button btnAdd;
         protected global::System.Web.UI.WebControls.GridView gvMembers;
     }

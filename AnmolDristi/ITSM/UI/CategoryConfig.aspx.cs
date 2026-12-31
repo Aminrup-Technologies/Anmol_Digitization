@@ -31,6 +31,11 @@
 //       enrolled service branch) that appears only when the company has an
 //       enrolled branch. Branch and agent checks are in the BLL.
 // Why:  docs/itsm_branch_routing_layer_design.md §3.2, §4.2 (O-3).
+// When: 2026-12-31
+// What: Support Agent Mapping keeps the default that a branch mapping
+//       names an agent based in that branch. After the override columns
+//       exist, this page can record a case-by-case override with a reason.
+// Why:  Chat request to allow a branch mapping for an agent based elsewhere.
 // ========================================================================
 
 using System;
@@ -548,7 +553,9 @@ namespace AnmolDristi.ITSM.UI
                 subCategoryId,
                 itemId,
                 pickMappingAgent.SelectedCode,
-                SelectedBranchScope(ddlMappingBranch));
+                SelectedBranchScope(ddlMappingBranch),
+                pnlMappingHomeBranchOverride.Visible && chkAllowOtherHomeBranch.Checked,
+                txtOtherHomeBranchReason.Text);
             if (!result.Succeeded)
             {
                 ShowMappingMessage(result.Error, false);
@@ -556,6 +563,8 @@ namespace AnmolDristi.ITSM.UI
             }
 
             pickMappingAgent.Clear();
+            chkAllowOtherHomeBranch.Checked = false;
+            txtOtherHomeBranchReason.Text = string.Empty;
             ShowMappingMessage("Support agent mapping saved.", true);
             BindAll();
         }
@@ -583,6 +592,8 @@ namespace AnmolDristi.ITSM.UI
             var row = FindCommandRow(gvMappings, e);
             var agentPicker = row == null ? null : row.FindControl("pickAgent") as global::AnmolDristi.Controls.EmployeePicker;
             var activeBox = row == null ? null : row.FindControl("chkActive") as CheckBox;
+            var overrideBox = row == null ? null : row.FindControl("chkAllowOtherHomeBranch") as CheckBox;
+            var overrideReason = row == null ? null : row.FindControl("txtOtherHomeBranchReason") as TextBox;
             if (agentPicker == null || activeBox == null)
             {
                 ShowMappingMessage("Unable to read the mapping row.", false);
@@ -593,7 +604,9 @@ namespace AnmolDristi.ITSM.UI
                 CurrentEmployeeCode,
                 id,
                 agentPicker.SelectedCode,
-                activeBox.Checked);
+                activeBox.Checked,
+                overrideBox != null && overrideBox.Checked,
+                overrideReason == null ? null : overrideReason.Text);
             if (!result.Succeeded)
             {
                 ShowMappingMessage(result.Error, false);
@@ -624,6 +637,19 @@ namespace AnmolDristi.ITSM.UI
                 : string.Empty;
             e.Row.Attributes["data-agent"] = EmployeeLabel(entry.AgentName, entry.AgentCode);
             e.Row.Attributes["data-active"] = entry.IsActive ? "1" : "0";
+
+            var overrideBox = e.Row.FindControl("chkAllowOtherHomeBranch") as CheckBox;
+            var overrideReason = e.Row.FindControl("txtOtherHomeBranchReason") as TextBox;
+            var branchRow = entry.BranchId.HasValue;
+            if (overrideBox != null)
+            {
+                overrideBox.Visible = branchRow;
+            }
+
+            if (overrideReason != null)
+            {
+                overrideReason.Visible = branchRow;
+            }
         }
 
         private void BindMappings()
@@ -636,6 +662,12 @@ namespace AnmolDristi.ITSM.UI
 
             BindBranchScopes(ddlMappingBranch, page.Branches);
             phMappingBranchNote.Visible = ddlMappingBranch.Visible;
+            pnlMappingHomeBranchOverride.Visible =
+                ddlMappingBranch.Visible && page.OverrideColumnsInstalled;
+            if (gvMappings.Columns.Count > 7)
+            {
+                gvMappings.Columns[7].Visible = page.OverrideColumnsInstalled;
+            }
             BindMappingChoices(ddlMappingParent, page.Parents, "-- Select parent category --");
             BindMappingChoices(ddlMappingCategory, page.Categories, "-- Parent category only --");
             BindMappingChoices(ddlMappingSubCategory, page.SubCategories, "-- Category only --");

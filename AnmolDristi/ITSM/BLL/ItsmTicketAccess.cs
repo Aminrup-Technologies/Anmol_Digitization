@@ -113,8 +113,12 @@ namespace AnmolDristi.ITSM.BLL
             // support group can read an unassigned ticket, and an open
             // ticket that already has an assignee. Membership does not
             // grant process. A closed ticket stays on the rule below.
-            if (supportGroupId.HasValue
-                && IsActiveGroupMember(context, supportGroupId.Value, actorCode, ticketCompanyId.Value)
+            // After a HOD handoff, the working group is the Team Leader's
+            // team even when the stored SupportGroupId is still the default.
+            var workingGroupId = HodTeamLeaderHandoffAccess.ResolveWorkingGroupId(
+                context, supportGroupId, assigneeCode, ticketCompanyId.Value);
+            if (workingGroupId.HasValue
+                && IsActiveGroupMember(context, workingGroupId.Value, actorCode, ticketCompanyId.Value)
                 && (string.IsNullOrWhiteSpace(assigneeCode) || TicketIsOpen(context, ticketId)))
             {
                 return true;

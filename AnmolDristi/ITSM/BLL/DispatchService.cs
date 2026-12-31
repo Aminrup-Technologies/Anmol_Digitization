@@ -401,7 +401,8 @@ namespace AnmolDristi.ITSM.BLL
         //       MST_UserMaster.BranchId (Branch_ID) to MST_Branch.Id.
         // Why:  SupportGroupRules requires AgentCompanyId + AgentStatus +
         //       ITSM_Agent role capability, and a branch step requires the
-        //       agent to be based in that branch (O-3). Early empty mapping
+        //       agent to be based in that branch (O-3) unless the mapping
+        //       carries a home-branch override. Early empty mapping
         //       exit leaves AgentHoldsItsmAgentRole false (fail closed).
         private static List<IndividualMappingRow> ProjectIndividuals(
             IQueryable<SupportMapping> mappings,
@@ -456,12 +457,19 @@ namespace AnmolDristi.ITSM.BLL
             {
                 var branchIds = ServiceBranchData.ResolveBranchIds(
                     context, loaded.Select(x => x.AgentLegacyBranchId));
+                var overrides = SupportMappingHomeBranchOverrideAccess.LoadByCompany(
+                    context, companyId);
                 for (var i = 0; i < rows.Count; i++)
                 {
                     int branchId;
                     rows[i].AgentHomeBranchId = branchIds.TryGetValue(loaded[i].AgentLegacyBranchId, out branchId)
                         ? (int?)branchId
                         : null;
+                    SupportMappingHomeBranchOverrideRow stored;
+                    if (overrides.TryGetValue(rows[i].Id, out stored) && stored != null)
+                    {
+                        rows[i].AllowOtherHomeBranch = stored.AllowOtherHomeBranch;
+                    }
                 }
             }
 

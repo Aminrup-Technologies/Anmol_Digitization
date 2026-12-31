@@ -82,6 +82,7 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             EmployeeCodesNormalizedConsistently();
             TakeOwnershipPredicate();
             ReassignPredicates();
+            HodTeamLeaderHandoffPredicates();
 
             // Decision A / Decision B (2026-12-08)
             DecisionAAgentPathAssignmentEligibility();
@@ -106,6 +107,8 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             RoutedTraceDefaultOrderIsBranchFirst();
             BranchAgentBeatsCompanyAgentForItsBranchOnly();
             BranchAgentMustBeBasedInServiceBranch();
+            BranchAgentHomeBranchOverrideWinsForItsBranchOnly();
+            HomeBranchOverrideSaveRules();
             BranchGroupBeatsCompanyAgentInDefaultOrder();
             CompanyStepsIgnoreBranchScopedRows();
             BranchStepsNotApplicableWithoutServiceBranchOrApplicability();
@@ -1493,6 +1496,64 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 "BR-04b routing falls through to the company Parent Category group");
         }
 
+        private static void BranchAgentHomeBranchOverrideWinsForItsBranchOnly()
+        {
+            var overridden = BranchInd(1, Cat, null, null, "ELSEWHERE", BranchA, BranchB);
+            overridden.AllowOtherHomeBranch = true;
+            var agents = new[] { overridden };
+
+            var forA = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, null, Ctx(BranchA));
+            var parentA = forA.Steps.First(s => s.Kind == "Agent" && s.Scope == "Branch" && s.Level == "Parent Category");
+            Expect(forA.Outcome.AssigneeCode == "ELSEWHERE",
+                "BR-04c a home-branch override lets the mismatched branch agent win");
+            Expect(parentA.State == DispatchStepState.Wins
+                    && parentA.Notes.Any(n => n.Contains("home-branch override")),
+                "BR-04d dry-run notes record the home-branch override");
+
+            var forB = SupportGroupRules.ExplainRoutedDispatch(
+                Co, Cat, Sub, Item, NoneGroups(), agents, 53, Ctx(BranchB));
+            Expect(forB.Outcome.AssigneeCode == null && forB.Outcome.SupportGroupId == 53,
+                "BR-04e an override on branch A is unused for service branch B");
+        }
+
+        private static void HomeBranchOverrideSaveRules()
+        {
+            bool persistOverride;
+            string persistReason;
+            string error;
+
+            Expect(!SupportMappingHomeBranchOverrideRules.TryDecide(
+                    true, false, false, null,
+                    out persistOverride, out persistReason, out error)
+                    && error == SupportMappingHomeBranchOverrideRules.AgentNotInBranchMessage
+                    && !persistOverride,
+                "BR-04f admin save refuses a home-branch mismatch without override");
+            Expect(!SupportMappingHomeBranchOverrideRules.TryDecide(
+                    true, false, true, "  ",
+                    out persistOverride, out persistReason, out error)
+                    && error == SupportMappingHomeBranchOverrideRules.OverrideRequiresReasonMessage,
+                "BR-04g admin save refuses an override without a reason");
+            Expect(SupportMappingHomeBranchOverrideRules.TryDecide(
+                    true, false, true, " Cover Stainless Head Office from Corporate East ",
+                    out persistOverride, out persistReason, out error)
+                    && persistOverride
+                    && persistReason == "Cover Stainless Head Office from Corporate East"
+                    && error == null,
+                "BR-04h admin save accepts a mismatch with a reason");
+            Expect(SupportMappingHomeBranchOverrideRules.TryDecide(
+                    true, true, true, "unused",
+                    out persistOverride, out persistReason, out error)
+                    && !persistOverride
+                    && persistReason == null,
+                "BR-04i a matching home branch clears the override");
+            Expect(!SupportMappingHomeBranchOverrideRules.TryDecide(
+                    false, false, true, "Cover from another branch",
+                    out persistOverride, out persistReason, out error)
+                    && error == SupportMappingHomeBranchOverrideRules.AgentNotInBranchMessage,
+                "BR-04j without the override columns the default O-3 refusal stays");
+        }
+
         private static void BranchGroupBeatsCompanyAgentInDefaultOrder()
         {
             var groups = new[] { BranchMap(11, Cat, null, null, 61, BranchA) };
@@ -2041,6 +2102,80 @@ namespace AnmolDristi.ITSM.SupportGroupTests
                 "G-24 group-less Active non-agent target is NotItsmAgent");
         }
 
+        private static void HodTeamLeaderHandoffPredicates()
+        {
+            var led = new List<TeamLeaderGroupRow>
+            {
+                new TeamLeaderGroupRow
+                {
+                    SupportGroupId = 4,
+                    CompanyId = Co,
+                    GroupIsActive = true,
+                    IsCompanyDefault = false,
+                    TeamLeaderCode = "TL4",
+                    ActiveMemberCount = 3
+                },
+                new TeamLeaderGroupRow
+                {
+                    SupportGroupId = 1,
+                    CompanyId = Co,
+                    GroupIsActive = true,
+                    IsCompanyDefault = true,
+                    TeamLeaderCode = "HOD",
+                    ActiveMemberCount = 6
+                }
+            };
+            Expect(
+                HodTeamLeaderHandoffRules.ResolveWorkingGroupId(1, true, "TL4", led, Co) == 4,
+                "HOD-1 default-group ticket assigned to a Team Leader with members works in that leader's group");
+            Expect(
+                HodTeamLeaderHandoffRules.ResolveWorkingGroupId(1, true, "HOD", led, Co) == 1,
+                "HOD-2 default-group Team Leader does not move the ticket off the default group");
+            Expect(
+                HodTeamLeaderHandoffRules.ResolveWorkingGroupId(1, true, "MEM", led, Co) == 1,
+                "HOD-3 assignee who is not a Team Leader keeps the stored group");
+
+            int teamGroupId;
+            Expect(
+                HodTeamLeaderHandoffRules.IsHodHandoffTarget(true, true, "TL4", led, Co, 1, out teamGroupId)
+                    && teamGroupId == 4,
+                "HOD-4 HOD member may hand a default-group ticket to a Team Leader with members");
+            Expect(
+                !HodTeamLeaderHandoffRules.IsHodHandoffTarget(true, false, "TL4", led, Co, 1, out teamGroupId),
+                "HOD-5 a non-HOD actor cannot start the handoff");
+            Expect(
+                !HodTeamLeaderHandoffRules.IsHodHandoffTarget(true, true, "SOLO", new List<TeamLeaderGroupRow>
+                {
+                    new TeamLeaderGroupRow
+                    {
+                        SupportGroupId = 8,
+                        CompanyId = Co,
+                        GroupIsActive = true,
+                        TeamLeaderCode = "SOLO",
+                        ActiveMemberCount = 1
+                    }
+                }, Co, 1, out teamGroupId),
+                "HOD-6 a Team Leader with no other members is not a handoff target");
+
+            var team = new List<GroupMemberRow>
+            {
+                Member(4, "TL4", true, true, "Active", Co),
+                Member(4, "M4", false, true, "Active", Co)
+            };
+            Expect(
+                HodTeamLeaderHandoffRules.CanTakeOwnershipFromTeamLeader(
+                    team, 4, Co, "TL4", "M4", Employee("M4", "Active", Co)),
+                "HOD-7 team member may take a ticket held by that group's Team Leader");
+            Expect(
+                !HodTeamLeaderHandoffRules.CanTakeOwnershipFromTeamLeader(
+                    team, 4, Co, "TL4", "TL4", Employee("TL4", "Active", Co)),
+                "HOD-8 the Team Leader already holding the ticket cannot take it again");
+            Expect(
+                !HodTeamLeaderHandoffRules.CanTakeOwnershipFromTeamLeader(
+                    team, 4, Co, "M4", "TL4", Employee("TL4", "Active", Co)),
+                "HOD-9 take-from-leader is refused when the assignee is not the Team Leader");
+        }
+
         private static void DecisionAAgentPathAssignmentEligibility()
         {
             Expect(ItsmAgentEligibilityRules.RoleKeyGrantsAgentAssignment(ItsmAgentEligibilityRules.AgentRoleKey)
@@ -2288,7 +2423,7 @@ namespace AnmolDristi.ITSM.SupportGroupTests
             Expect(restricted.Select(v => v.ViewKey)
                     .SequenceEqual(new[] { "MyQueue", "Unassigned", "MyTickets", "Closed" })
                    && restricted[0].DisplayText == "My Queue (2)",
-                "LQ-13 unauthorized AllOpen and Approvals views are omitted from dropdown options");
+                "LQ-13 unauthorized AllOpen and Approvals views are omitted from view options");
 
             var full = TicketLifecycleStages.BuildAuthorizedViews(
                 2, 1, 50, 4, 3, 7, true, true);

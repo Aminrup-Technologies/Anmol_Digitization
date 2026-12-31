@@ -23,6 +23,8 @@
         .out-day, .in-day { margin-bottom: 8px; }
         .out-day-label, .in-day-label { display: block; color: #73879C; font-size: 11px; line-height: 1.3; margin-bottom: 2px; }
         .day-time-suggest { margin-top: 4px; text-align: center; }
+        /* Bootstrap 4.3.1 hides .fade until .show. Keep the default Pending pane visible. */
+        #tabPending.tab-pane.active { display: block; opacity: 1; }
     </style>
 </asp:Content>
 
@@ -41,18 +43,30 @@
                         <asp:UpdatePanel ID="upAdminGrid" runat="server">
                             <ContentTemplate>
                                 <asp:Label ID="lblMessage" runat="server" Font-Bold="true" Style="display: block; margin-bottom: 15px;"></asp:Label>
+                                <asp:HiddenField ID="hfActiveTab" runat="server" Value="tabPending" />
 
                                 <ul class="nav nav-tabs" id="adminTabs" role="tablist">
-                                    <li class="active"><a data-toggle="tab" href="#tabPending" id="pending-tab" role="tab"><i class="fa fa-clock-o"></i> Pending Actions</a></li>
-                                    <li><a data-toggle="tab" href="#tabGateOverride" id="override-tab" role="tab"><i class="fa fa-edit"></i> Inline Gate Override</a></li>
-                                    <li><a data-toggle="tab" href="#tabNotify" id="notify-tab" role="tab"><i class="fa fa-paper-plane"></i> Notify</a></li>
+                                    <li class="nav-item active"><a class="nav-link active" data-toggle="tab" href="#tabPending" id="pending-tab" role="tab" aria-selected="true"><i class="fa fa-clock-o"></i> Pending Actions</a></li>
+                                    <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tabGateOverride" id="override-tab" role="tab" aria-selected="false"><i class="fa fa-edit"></i> Inline Gate Override</a></li>
+                                    <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#tabNotify" id="notify-tab" role="tab" aria-selected="false"><i class="fa fa-paper-plane"></i> Notify</a></li>
                                 </ul>
 
                                 <div class="tab-content" style="padding-top: 20px;">
 
-                                    <div id="tabPending" class="tab-pane fade in active" role="tabpanel">
+                                    <div id="tabPending" class="tab-pane fade show active" role="tabpanel">
                                         <div class="alert alert-info">
                                             <strong><i class="fa fa-info-circle"></i> Note:</strong> From here you can Remind Hosts, update Host Codes, or forcefully Approve visitors on their behalf.
+                                            Delete is a soft-delete: the request stays in the visit log as Deleted, with remarks.
+                                        </div>
+                                        <div class="row" style="margin-bottom: 12px;">
+                                            <div class="col-md-12 text-right">
+                                                <asp:LinkButton ID="btnBackflushUnapproved" runat="server" CssClass="btn btn-warning btn-sm"
+                                                    OnClick="btnBackflushUnapproved_Click"
+                                                    OnClientClick="return confirm('Soft-delete unapproved visit requests from previous dates only? Today and future requests are skipped. Rows are retained as Deleted with remarks.');"
+                                                    ToolTip="Soft-delete previous-date unapproved visit requests; skip today and future">
+                                                    <i class="fa fa-history"></i> Backflush Unapproved Requests
+                                                </asp:LinkButton>
+                                            </div>
                                         </div>
                                         <div class="table-responsive">
                                             <asp:GridView ID="gvAdminPending" runat="server" AutoGenerateColumns="False"
@@ -129,7 +143,7 @@
                                                         <ItemTemplate>
                                                             <asp:LinkButton ID="btnRetrigger" runat="server" CommandName="Retrigger" CssClass="btn btn-warning btn-sm btn-block" OnClientClick="return confirm('Send high-priority reminder?');"><i class="fa fa-bell"></i> Remind</asp:LinkButton>
                                                             <asp:LinkButton ID="btnForceApprove" runat="server" CommandName="ForceApprove" CssClass="btn btn-success btn-sm btn-block" OnClientClick="return confirm('Approve ON BEHALF of host?');"><i class="fa fa-check"></i> Approve</asp:LinkButton>
-                                                            <asp:LinkButton ID="btnSoftDelete" runat="server" CommandName="SoftDelete" CssClass="btn btn-danger btn-sm btn-block" OnClientClick="return confirm('Delete this duplicate/invalid request?');"><i class="fa fa-trash"></i> Delete</asp:LinkButton>
+                                                            <asp:LinkButton ID="btnSoftDelete" runat="server" CommandName="SoftDelete" CssClass="btn btn-danger btn-sm btn-block" OnClientClick="return confirm('Soft-delete this duplicate/invalid request? The row is retained as Deleted.');"><i class="fa fa-trash"></i> Delete</asp:LinkButton>
                                                         </ItemTemplate>
                                                     </asp:TemplateField>
                                                 </Columns>
@@ -505,6 +519,46 @@
     </div>
 
     <script type="text/javascript">
+        function rememberAdminTab(tabId) {
+            var hf = document.getElementById('<%= hfActiveTab.ClientID %>');
+            if (hf && tabId) hf.value = tabId;
+        }
+
+        function showAdminTab(tabId) {
+            var target = tabId || 'tabPending';
+            rememberAdminTab(target);
+            var $link = $('#adminTabs a[href="#' + target + '"]');
+            if ($link.length && typeof $link.tab === 'function') {
+                $link.tab('show');
+            } else {
+                $('#adminTabs .nav-link, #adminTabs li').removeClass('active');
+                $link.addClass('active').closest('li').addClass('active');
+                $('.tab-content .tab-pane').removeClass('show active');
+                $('#' + target).addClass('show active');
+            }
+        }
+
+        function bindAdminTabMemory() {
+            $('#adminTabs a[data-toggle="tab"]').off('shown.bs.tab.adminPending').on('shown.bs.tab.adminPending', function (e) {
+                var href = $(e.target).attr('href') || '';
+                rememberAdminTab(href.replace('#', ''));
+            });
+        }
+
+        $(function () {
+            bindAdminTabMemory();
+            var hf = document.getElementById('<%= hfActiveTab.ClientID %>');
+            showAdminTab(hf && hf.value ? hf.value : 'tabPending');
+        });
+
+        if (typeof Sys !== 'undefined' && Sys.Application) {
+            Sys.Application.add_load(function () {
+                bindAdminTabMemory();
+                var hf = document.getElementById('<%= hfActiveTab.ClientID %>');
+                showAdminTab(hf && hf.value ? hf.value : 'tabPending');
+            });
+        }
+
         function applySmartTime(element, isoValue) {
             var dayBox = element.closest('.in-day, .out-day');
             var container = dayBox || element.closest('td');

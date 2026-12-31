@@ -199,6 +199,10 @@ The branch comes from the employee’s record. The person does not type a ticket
 
 The list can be filtered by request type, and a column click sorts the tickets already on screen.
 
+**Queue views and Branch filter (2026-12-31).** Each authorized view is a tab with its ticket count. All Open and Pending Approvals appear only when that person is allowed to see them. The Branch filter lists only branches that are enrolled and activated on Company Branches for that person's company.
+
+**Queue filter lists (2026-12-31).** Request Type, Priority, and Branch can take more than one value. Select All checks every item in that list. Clear All leaves the list empty, which means All.
+
 **Ticket page, what each person sees.** The number and the status. The title, request type, who raised it, who it is assigned to, the category path, the branch, impact and urgency, and when it was raised. Two clocks, Closure and Resolution, with the time left and the milestones. The actions that this person is allowed to take. A conversation. The mail queued for this ticket, as far as this person is allowed to see. The approval history, when there is one. The audit trail, newest first, with the employee code beside the name and the time since the step below.
 
 **Statuses.**
@@ -313,6 +317,10 @@ The list can be filtered by request type, and a column click sorts the tickets a
 **SLA Config.** Maintain the business-hours calendar, including the working days, the hours, and the holidays, and the response and resolution windows for each priority. Those windows are what the dials on the ticket count down. There is no view-only mode. Opening the page means you can change it.
 
 **Support Group Config.** Maintain the groups, their members, and which categories a group covers. An unassigned ticket in a group can be taken by a member of that group. Reassignment of a group ticket stays inside the group.
+
+**Additive HOD Team Leader handoff note (2026-12-31, working tree, uncommitted).** The Support Group Config lines above stay. A later chat request asked that when IT HOD reassigns a ticket to a Team Leader who has team members, that team can take ownership or reassign to the leader's team members. The working tree now does that: HOD may pick such a Team Leader; the ticket's working group becomes the leader's group; a team member may take ownership from the leader; reassignment then stays inside the leader's team. This note is not a signed SOP change and does not authorise a deployment.
+
+**Additive branch mapping home-branch override note (2026-12-31, working tree, uncommitted).** The default remains that a branch mapping names an agent based in that branch. A later chat request asked for a case-by-case override: an admin who can save Support Agent Mapping may allow one branch mapping to name an agent based elsewhere, with a reason. Routing then uses that agent until the mapping is switched off. This note is not a signed SOP change and does not authorise a schema run or a deployment.
 
 **Admin habits.** Change the catalogue and the clocks in these pages. Do not edit a live ticket’s status from a config page. Do not deactivate the IT Head while approvals still name that person, unless a replacement IT Head is already saved.
 

@@ -864,13 +864,17 @@ namespace AnmolDristi.ITSM.UI
             ddlReassignTo.Items.Add(new ListItem("-- Select Agent --", string.Empty));
 
             var listService = new TicketListService();
+            var pickerGroupId = dto == null
+                ? null
+                : (dto.WorkingSupportGroupId.HasValue ? dto.WorkingSupportGroupId : dto.SupportGroupId);
             if (dto != null
-                && dto.SupportGroupId.HasValue
+                && pickerGroupId.HasValue
                 && dto.CompanyId.HasValue)
             {
                 // R6: group-scoped tickets offer active group members only.
-                ddlReassignTo.DataSource = listService.GetGroupActiveMembers(
-                    dto.SupportGroupId.Value, dto.CompanyId.Value);
+                // HOD tickets also offer Team Leaders who have team members.
+                ddlReassignTo.DataSource = listService.GetReassignTargets(
+                    pickerGroupId.Value, dto.CompanyId.Value, GetActorCode(), dto.SupportGroupId);
             }
             else
             {
